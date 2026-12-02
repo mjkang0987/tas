@@ -197,7 +197,8 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
             }
         }
 
-        list.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+        // 최신 순 — 최근 방문이 '더 보기' 없이 맨 위에 보이게.
+        list.sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime));
         return list;
     }, [reservationMap, customer.id]);
 
@@ -207,11 +208,8 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
     // 그래서 예약 상세를 거쳐 링크를 찾아 들어가던 왕복을 여기서 한 번에 줄인다.
     const naverBookingUrl = useMemo(() => {
         if (!isEditing || normalizeTel(editForm.tel)) return null;
-        for (let i = customerReservations.length - 1; i >= 0; i -= 1) {
-            const url = customerReservations[i].naverBookingUrl;
-            if (url) return url;
-        }
-        return null;
+        // 최신 순이라 처음 찾은 것이 가장 최근 예약의 링크다.
+        return customerReservations.find((r) => r.naverBookingUrl)?.naverBookingUrl ?? null;
     }, [isEditing, editForm.tel, customerReservations]);
 
     const noshowCount = useMemo(() => customerReservations.filter((r) => r.status === 'noshow').length, [customerReservations]);
