@@ -121,6 +121,10 @@ const StyledReserveButton = styled.button <Props>`
     /* 세로 2px — 세 줄(시작시간·고객명·시술)이 30분 예약 높이(50px)에 들어가야 한다.
        4px 이면 4px 이 모자라 가장 흔한 길이의 카드가 모두 넘쳤다. */
     padding: 2px 6px;
+    /* 내용은 카드 맨 위부터 — 버튼 기본값은 세로 가운데라 긴 예약은 시간·이름이 왼쪽 눈금과 어긋나 보였다. */
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
     color: ${props => 'var(--dark-gray-color)'};
     font-size: var(--xsmall-font);
     overflow: hidden;
