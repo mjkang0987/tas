@@ -81,7 +81,7 @@ export const RevenueFilters = ({
 
             {/* Row 2: Assignee tabs — horizontal scroll */}
             <StyledAssigneeTabs>
-                <StyledAssigneeTab type="button" $active={assigneeKey === 'all'} onClick={() => setAssigneeKey('all')}>전체</StyledAssigneeTab>
+                <StyledAssigneeTab type="button" $active={assigneeKey === 'all'} onClick={() => setAssigneeKey('all')}>담당자 전체</StyledAssigneeTab>
                 {sortAssignees(assignees).map((assignee) => (
                     <StyledAssigneeTab
                         key={assignee.id}
