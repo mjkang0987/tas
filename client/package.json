@@ -1,6 +1,6 @@
 {
   "name": "client",
-  "version": "0.66.4",
+  "version": "0.66.5",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -39,7 +39,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "dotenv": "^17.4.2",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "next-auth": "5.0.0-beta.32",
     "nodemailer": "^10.1.7",
     "react": "19.2.7",
@@ -54,7 +54,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/styled-components": "^5.1.36",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "fsevents": "^2.3.3",
     "prisma": "^7.10.1",
     "typescript": "6.0.3",
