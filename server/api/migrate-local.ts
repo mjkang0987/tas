@@ -56,6 +56,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         await prisma.$transaction(async (tx) => {
+            // 문구 틀은 매장이 이미 고친 종류를 덮지 않고, 비어 있는 종류만 게스트 것으로 채운다
+            // (담당자·서비스가 없어 '빈 매장'으로 보는 매장도 설정에서 문구만 고쳤을 수 있다)
+            if (hasGuestTemplates) {
+                const row = await tx.store.findUnique({where: {id: storeId}, select: {messageTemplatesJson: true}});
+                await tx.store.update({
+                    where: {id: storeId},
+                    data: {messageTemplatesJson: {...guestTemplates, ...parseMessageTemplates(row?.messageTemplatesJson)}},
+                });
+            }
+
             if (!hasExistingData) {
                 // 빈 매장: 처음부터 생성. 이름이 없어도(건너뛴 게스트) onboarded는 표시한다.
                 await tx.store.update({
@@ -63,7 +73,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     data: {
                         onboarded: true,
                         ...(name ? {name, shopType: type} : {}),
-                        ...(hasGuestTemplates && {messageTemplatesJson: guestTemplates}),
                     },
                 });
 
@@ -151,15 +160,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 }
             } else {
                 // 기존 매장 (confirm=true): legacyId remap 후 append
-                // 문구 틀은 매장이 이미 고친 종류를 덮지 않고, 비어 있는 종류만 게스트 것으로 채운다
-                if (hasGuestTemplates) {
-                    const row = await tx.store.findUnique({where: {id: storeId}, select: {messageTemplatesJson: true}});
-                    await tx.store.update({
-                        where: {id: storeId},
-                        data: {messageTemplatesJson: {...guestTemplates, ...parseMessageTemplates(row?.messageTemplatesJson)}},
-                    });
-                }
-
                 const [maxAssigneeRow, maxCustomerRow, maxReservationRow] = await Promise.all([
                     tx.assignee.findFirst({where: {storeId}, orderBy: {legacyId: {sort: 'desc', nulls: 'last'}}, select: {legacyId: true}}),
                     tx.customer.findFirst({where: {storeId}, orderBy: {legacyId: {sort: 'desc', nulls: 'last'}}, select: {legacyId: true}}),
