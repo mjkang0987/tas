@@ -243,13 +243,13 @@ const StyledReserveButton = styled.button <Props>`
         cursor: grabbing;
     }
 
-    /* 좁은 칸(주·3일에서 겹친 날)은 **카드 폭**으로 이름만 남긴다. 화면 폭(640px)만 보면
-       태블릿 주 뷰(겹친 날 한 칸 40~60px)가 데스크톱 모양 그대로라 손잡이가 이름을 덮고
-       이름이 한 글자씩 줄바꿈됐다. 손잡이도 뺀다 — 이 폭에선 손가락으로 잡을 자리가 없다(모바일과 같다).
-       폭은 카드의 **내용 폭**(왼쪽 막대·좌우 여백 17px 을 뺀 값)이다. */
+    /* 좁은 칸(주·3일에서 겹친 날)은 **카드 폭**으로 줄인다. 화면 폭(640px)만 보면 태블릿 주 뷰
+       (겹친 날 한 칸 40~100px)가 데스크톱 모양 그대로라 손잡이가 이름을 덮고, 이름이 줄바꿈돼
+       30분 카드에서 시술 칩이 아래로 잘렸다. 폭은 카드의 **내용 폭**(왼쪽 막대·좌우 여백 17px 을 뺀 값)이다.
+       88px 이하: 이름을 한 줄 말줄임, 신규 배지는 뺀다(이름 자리를 반 먹는다).
+       72px 이하: 손잡이도 뺀다. 손잡이(24px)를 두면 이름 자리가 없다(모바일과 같다). 그 위로는 끌기를 남긴다. */
     container-type: inline-size;
     @container (max-width: 88px) {
-        .drag-handle,
         ${NewCustomerBadge} {
             display: none;
         }
@@ -258,6 +258,12 @@ const StyledReserveButton = styled.button <Props>`
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+        }
+    }
+
+    @container (max-width: 72px) {
+        .drag-handle {
+            display: none;
         }
     }
 
