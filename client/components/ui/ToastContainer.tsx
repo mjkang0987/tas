@@ -37,6 +37,8 @@ function ToastItem({toast, onDismiss}: {toast: Toast; onDismiss: (id: string) =>
         // 누른 버튼이 사라져 포커스가 body 로 떨어졌어도 창은 열려 있을 수 있다 — 문서에서 찾는다
         if (document.querySelector('[aria-modal="true"]')) return;
         if (active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+        // 이미 다른 토스트 안에 있으면 그대로 둔다 — 그 버튼은 곧 사라져 돌아갈 자리가 못 된다(Tab 으로 닿는다)
+        if (active?.closest('[data-toast]')) return;
         autoFocusingRef.current = true;
         actionRef.current?.focus();
         autoFocusingRef.current = false;
@@ -55,8 +57,10 @@ function ToastItem({toast, onDismiss}: {toast: Toast; onDismiss: (id: string) =>
     }, [paused, toast.action, close]);
 
     return (
-        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert"
-            onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert" data-toast
+            // 마우스만 — 휴대폰은 톡 누르면 hover 가 남아 안 닫힌다
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true); }}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false); }}
             // 우리가 옮긴 포커스로는 멈추지 않는다(안 그러면 영영 안 닫힌다). 사람이 들어오거나 키를 누르면 멈춘다.
             onFocus={() => { if (!autoFocusingRef.current) setPaused(true); }}
             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false); }}

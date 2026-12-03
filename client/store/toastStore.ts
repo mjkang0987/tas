@@ -5,6 +5,8 @@ export type ToastType = 'success' | 'error' | 'info';
 export interface ToastAction {
     label: string;
     onClick: () => void;
+    /** 같은 대상(예: 예약·안내 종류)이면 이미 떠 있는 것을 두고 다시 띄우지 않는다 */
+    key?: string;
 }
 
 export interface Toast {
@@ -33,6 +35,7 @@ export const useToastStore = create<ToastStore>((set, get) => ({
         // 죽으면 같은 안내가 여러 장 쌓인다. 오프라인에선 화면을 덮는다.
         // 동작 버튼이 붙은 토스트는 예약마다 따로다 — 같은 문구라도 막으면 뒤 예약의 안내를 잃는다.
         if (!action && get().toasts.some((t) => t.message === message && t.type === type && !t.action)) return;
+        if (action?.key && get().toasts.some((t) => t.action?.key === action.key)) return;
 
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         // 사라지는 시간은 ToastItem 이 센다 — 마우스를 올리거나 포커스가 들어가 있으면 멈춘다.

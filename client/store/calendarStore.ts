@@ -708,6 +708,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         useToastStore.getState().show(done, 'success', {
             label: '안내 보내기',
             onClick: () => useCalendarStore.getState().openMessageSheet(reservationId, kind),
+            key: `message-${reservationId}-${kind}`,
         });
     },
 

@@ -95,6 +95,10 @@ describe('안내 제안 시점', () => {
             useCalendarStore.getState().cancelReservation(other);
             expect(offers()).toEqual(['예약을 취소했어요', '예약을 취소했어요']);
 
+            // 같은 예약·같은 종류는 한 장만
+            useCalendarStore.getState().offerReservationMessage(8, 'cancel');
+            expect(offers()).toHaveLength(2);
+
             useToastStore.setState({toasts: []});
             seed(true);
             useCalendarStore.getState().cancelReservation(base);
