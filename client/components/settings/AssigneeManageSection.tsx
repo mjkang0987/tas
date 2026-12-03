@@ -191,7 +191,7 @@ const AssigneeCard = ({
                 </StyledAssigneeMetaGrid>
                 {/* 공개 예약 페이지 다국어 이름(선택). 비우면 위 담당자명이 그대로 표시. */}
                 {autoTranslate.supported === null ? null : autoTranslate.supported ? (
-                    <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                    <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label="담당자명 자동 번역" aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
                         onClick={() => autoTranslate.translate(assignee.name, (values) => onUpdateAssignee(did, {nameI18n: values}))}>
                         {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                     </ButtonSquare>

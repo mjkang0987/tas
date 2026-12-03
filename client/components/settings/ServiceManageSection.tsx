@@ -157,7 +157,7 @@ const ServiceEditModal = ({item, serviceCatalog, onSave, onDelete, onClose}: Ser
                             <StyledI18nTitle>다국어 이름 (선택)</StyledI18nTitle>
                             <StyledI18nHint>고객 예약 페이지에서 해당 언어로 보일 이름입니다. 비우면 위 이름이 그대로 표시됩니다.</StyledI18nHint>
                             {autoTranslate.supported === null ? null : autoTranslate.supported ? (
-                                <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                                <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`${labels.service}명 자동 번역`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
                                     onClick={() => autoTranslate.translate(name, applyI18n)}>
                                     {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                                 </ButtonSquare>
@@ -344,7 +344,7 @@ const ServiceAddModal = ({categories, serviceCatalog, onAdd, onClose}: ServiceAd
                             <StyledI18nTitle>다국어 이름 (선택)</StyledI18nTitle>
                             <StyledI18nHint>고객 예약 페이지에서 해당 언어로 보일 이름입니다. 비우면 위 이름이 그대로 표시됩니다.</StyledI18nHint>
                             {autoTranslate.supported === null ? null : autoTranslate.supported ? (
-                                <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                                <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`${labels.service}명 자동 번역`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
                                     onClick={() => autoTranslate.translate(form.name, applyI18n)}>
                                     {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                                 </ButtonSquare>

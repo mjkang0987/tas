@@ -28,7 +28,7 @@ interface Props {
     $lane?: { index: number; count: number } | undefined;
     'aria-label'?: string | undefined;
     type?: 'button' | 'submit' | undefined;
-    disabled?: boolean | undefined;
+    'aria-disabled'?: boolean | undefined;
     'aria-busy'?: boolean | undefined;
 }
 

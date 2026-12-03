@@ -153,6 +153,7 @@ export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) =
                                 onClick={() => {
                                     setEditStoreName(storeName);
                                     setEditShopType(getPrimaryIndustry(shopType)?.value ?? '');
+                                    setEditStoreNameI18n(storeNameI18n);
                                     setStoreInfoError('');
                                     setIsEditingStoreInfo(false);
                                 }}
@@ -183,7 +184,7 @@ export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) =
                             {useOnlineBooking && (
                                 <StyledAutoTranslateCell>
                                     {autoTranslate.supported === null ? null : autoTranslate.supported ? (
-                                        <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy}
+                                        <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label="매장명 자동 번역" aria-busy={autoTranslate.busy}
                                             onClick={() => autoTranslate.translate(editStoreName, setEditStoreNameI18n)}>
                                             {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                                         </ButtonSquare>
@@ -684,7 +685,7 @@ const StyledRangeInputWrap = styled.label`
     color: var(--dark-gray-color2);
 `;
 
-// 매장명 옆 칸: 버튼(또는 미지원 안내)을 입력칸 높이 아래쪽에 맞춘다.
+// 매장명 옆 칸: 버튼(또는 미지원 안내)을 입력칸 아래쪽에 맞춘다. 매장명 오류 줄이 뜨면 그 줄에 맞춰 조금 내려간다(드묾).
 const StyledAutoTranslateCell = styled.div`
     display: flex;
     align-items: flex-end;
