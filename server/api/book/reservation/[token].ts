@@ -4,9 +4,11 @@ import {
     findDeletedBookingByPublicToken,
     findReservationByPublicToken,
     loadBookingSettings,
+    loadServiceNameI18n,
 } from '../booking-helpers';
 import {prisma} from '../../../db/prisma';
-import {toDateKey} from '../../../db/mappers';
+import {parseI18nText, toDateKey} from '../../../db/mappers';
+import {splitServiceSummary} from '../../../../client/features/booking/i18n';
 import {loadCustomerBenefits} from '../../../db/customer-benefits';
 
 // 공개(비로그인) 예약 조회. 관리 링크 토큰으로만 접근하며, 고객 본인 예약의 최소 정보만 반환한다.
@@ -23,7 +25,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // (링크를 받은 고객에게 "찾을 수 없음"만 띄우면 취소인지 잘못된 링크인지 알 수 없다).
     if (!reservation) return respondDeleted(token, res);
 
-    const pendingChange = reservation.pendingAction === 'change' ? reservation.pendingPayloadJson : null;
+    const pendingPayload = reservation.pendingAction === 'change' ? reservation.pendingPayloadJson as {serviceSummary?: unknown} | null : null;
+    // 서비스명 번역(손님이 고른 언어로 보이게). 요약을 매장 서비스 이름으로 쪼개 번역을 붙인다.
+    const services = await loadServiceNameI18n(reservation.storeId);
+    const pendingChange = pendingPayload && typeof pendingPayload.serviceSummary === 'string'
+        ? {...pendingPayload, serviceNames: splitServiceSummary(pendingPayload.serviceSummary, services)}
+        : pendingPayload;
 
     // 상태별 오너 안내문구(#139): 확정(active)·취소(cancelled)일 때만 매장 설정에서 조회.
     // 알림 발송이 아니라, 고객이 이 조회 페이지를 열 때 상태에 맞춰 표시된다.
@@ -46,9 +53,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         startTime: reservation.startTime,
         endTime: reservation.endTime,
         serviceSummary: reservation.serviceSummary,
+        serviceNames: splitServiceSummary(reservation.serviceSummary, services),
         assigneeName: reservation.assignee?.name ?? null,
+        assigneeNameI18n: parseI18nText(reservation.assignee?.nameI18nJson),
         customerName: reservation.customer?.name ?? null,
         storeName: reservation.store.name,
+        storeNameI18n: parseI18nText(reservation.store.nameI18nJson),
         shopType: reservation.store.shopType,
         slug: reservation.store.bookingSlug,
         pendingAction: reservation.pendingAction,
@@ -73,11 +83,11 @@ async function respondDeleted(token: string, res: NextApiResponse) {
 
     const store = await prisma.store.findUnique({
         where: {id: deleted.storeId},
-        select: {name: true, shopType: true, bookingSlug: true},
+        select: {name: true, nameI18nJson: true, shopType: true, bookingSlug: true},
     });
     if (!store) return res.status(404).json({error: 'not_found'});
 
-    const settings = await loadBookingSettings(deleted.storeId);
+    const [settings, services] = await Promise.all([loadBookingSettings(deleted.storeId), loadServiceNameI18n(deleted.storeId)]);
 
     return res.status(200).json({
         status: 'cancelled',
@@ -85,9 +95,12 @@ async function respondDeleted(token: string, res: NextApiResponse) {
         startTime: deleted.startTime,
         endTime: deleted.endTime,
         serviceSummary: deleted.serviceSummary,
+        serviceNames: splitServiceSummary(deleted.serviceSummary, services),
         assigneeName: null,
+        assigneeNameI18n: null,
         customerName: null,
         storeName: store.name,
+        storeNameI18n: parseI18nText(store.nameI18nJson),
         shopType: store.shopType,
         slug: store.bookingSlug,
         pendingAction: 'none',

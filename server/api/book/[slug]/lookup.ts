@@ -3,7 +3,8 @@ import type {NextApiRequest, NextApiResponse} from 'next';
 import {prisma} from '../../../db/prisma';
 import {toDateKey} from '../../../db/mappers';
 import {normalizeTel} from '../../../../client/features/customers/model';
-import {findBookableStore, nowKst} from '../booking-helpers';
+import {findBookableStore, loadServiceNameI18n, nowKst} from '../booking-helpers';
+import {splitServiceSummary} from '../../../../client/features/booking/i18n';
 
 interface LookupBody {
     name?: unknown;
@@ -41,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const {todayStr} = nowKst();
     const today = new Date(`${todayStr}T00:00:00`);
 
-    const rows = await prisma.reservation.findMany({
+    const [rows, services] = await Promise.all([prisma.reservation.findMany({
         where: {
             storeId: store.id,
             customerId: {in: customers.map((c) => c.id)},
@@ -57,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             endTime: true,
             serviceSummary: true,
         },
-    });
+    }), loadServiceNameI18n(store.id)]);
 
     return res.status(200).json({
         reservations: rows.map((r) => ({
@@ -67,6 +68,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             startTime: r.startTime,
             endTime: r.endTime,
             serviceSummary: r.serviceSummary,
+            // 서비스명 번역(손님이 고른 언어로 보이게).
+            serviceNames: splitServiceSummary(r.serviceSummary, services),
         })),
     });
 }
