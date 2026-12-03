@@ -13,6 +13,7 @@ import {computeTargetDerived} from '../../utils/calendarDerived';
 import {setRouter} from '../../utils/router';
 
 import {pad} from '../../utils/timeRound';
+import {getRangeDates} from '../../utils/weekDates';
 
 import {
     ViewType
@@ -23,7 +24,7 @@ export const CalendarHeading = () => {
     const view = useCalendarStore((s) => s.view);
     const {type} = view;
     const currValue = useCalendarStore((s) => s.target);
-    const {full, fullYear, month, date, day} = currValue;
+    const {full, fullYear, month, date} = currValue;
     const curr = useMemo(() => computeTargetDerived(currValue), [currValue]);
     const setCurr = useCalendarStore((s) => s.setTargetFromDate);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -66,19 +67,12 @@ export const CalendarHeading = () => {
             return +month + 1;
         }
 
-        if (curr) {
-            const baseDate = new Date(+fullYear, +month, +date);
-            const startDate = new Date(baseDate);
-            const endDate = new Date(baseDate);
-
-            if (type === ViewType.Week) {
-                startDate.setDate(baseDate.getDate() - +day);
-                // 기준일이 아니라 주 시작일에서 더한다. 주가 달을 걸치면 기준일 달에 29+6 을 넣어 다음 달로 넘어갔다.
-                endDate.setTime(startDate.getTime());
-                endDate.setDate(startDate.getDate() + 6);
-            } else {
-                endDate.setDate(baseDate.getDate() + 2);
-            }
+        // 칸을 그리는 것과 같은 날짜 범위를 쓴다. 따로 계산하던 때 주 끝날을 기준일 달에 더해
+        // 달을 걸친 주가 '2026 / 11 - 2027 / 1' 로 보였다.
+        const range = getRangeDates(full, type);
+        if (curr && range.length > 0) {
+            const startDate = range[0];
+            const endDate = range[range.length - 1];
 
             if (startDate.getMonth() !== endDate.getMonth() || startDate.getFullYear() !== endDate.getFullYear()) {
                 const startLabel = startDate.getFullYear() !== endDate.getFullYear()
