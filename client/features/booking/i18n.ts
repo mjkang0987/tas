@@ -6,6 +6,7 @@ import {CATEGORY_LABELS, getPrimaryIndustry, type ShopCategory, type StoreLabels
 import type {BookLang} from './routing';
 import type {BenefitCoupon, BenefitMembership} from '../customers/benefits';
 import {toLocalDateKey} from '../reservations/model';
+import {joinServiceNames, parseServiceString} from '../services/model';
 
 // 언어 코드·공개 경로 생성은 미들웨어(Edge)도 쓰므로 routing.ts에 있다.
 // 기존 소비자가 계속 i18n.ts 하나만 import 하도록 여기서 재export한다.
@@ -21,6 +22,22 @@ export function pickI18n(i18n: I18nText, lang: BookLang, fallback: string): stri
     if (lang === 'ko' || !i18n) return fallback;
     const v = i18n[lang];
     return typeof v === 'string' && v.trim() ? v : fallback;
+}
+
+// 예약 요약('커트+펌')을 이루는 서비스 하나와 그 번역. 서버가 매장 서비스 목록으로 쪼개 붙여 준다.
+export type ServiceNameI18n = {name: string; nameI18n?: I18nText};
+
+// 예약 요약을 매장 서비스 이름으로 쪼개 각 이름의 번역을 붙인다('+' 가 든 서비스명도 보존).
+// 매장에 없는 이름(지워진 서비스 등)은 번역 없이 원문 그대로.
+export function splitServiceSummary(summary: string, services: readonly ServiceNameI18n[]): ServiceNameI18n[] {
+    const byName = new Map(services.map((s) => [s.name, s.nameI18n ?? null]));
+    return parseServiceString(summary, new Set(byName.keys())).map((name) => ({name, nameI18n: byName.get(name) ?? null}));
+}
+
+// 쪼갠 서비스 이름을 현재 언어로 다시 이어 붙인다(번역 없으면 한국어). 쪼갠 목록이 없으면 원문 요약.
+export function serviceSummaryL(names: readonly ServiceNameI18n[] | null | undefined, lang: BookLang, summary: string): string {
+    if (lang === 'ko' || !names?.length) return summary;
+    return joinServiceNames(names.map((n) => pickI18n(n.nameI18n, lang, n.name)));
 }
 
 // html lang 속성값(WCAG). ko/en/ja 그대로, zh만 zh-CN.
