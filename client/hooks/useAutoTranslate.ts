@@ -1,0 +1,41 @@
+import {useState, useSyncExternalStore} from 'react';
+
+import {getTranslator, translateToAll, type AutoTranslateValues} from '../features/translation/autoTranslate';
+import {useToastStore} from '../store/toastStore';
+
+export const AUTO_TRANSLATE_UNSUPPORTED = '자동 번역은 PC의 크롬·엣지에서 쓸 수 있어요';
+
+const noopSubscribe = () => () => {};
+
+/**
+ * 설정의 다국어 칸 "자동 번역" 버튼 공용 훅.
+ * supported: 서버 렌더·첫 하이드레이션은 null(버튼도 안내도 그리지 않는다), 그 뒤 true/false.
+ * translate: 누를 때만 번역해 apply 로 넘긴다. 결과는 늘 토스트로 알린다.
+ */
+export function useAutoTranslate() {
+    const supported = useSyncExternalStore(noopSubscribe, () => getTranslator() !== null, () => null);
+    const [busy, setBusy] = useState(false);
+
+    const translate = async (text: string, apply: (values: AutoTranslateValues) => void) => {
+        const {show} = useToastStore.getState();
+        const api = getTranslator();
+        if (!api || busy) return;
+        if (!text.trim()) {
+            show('먼저 한국어를 입력해 주세요.', 'info');
+            return;
+        }
+        setBusy(true);
+        const res = await translateToAll(text.trim(), api, () => show('번역 모델을 내려받고 있어요. 잠시만 기다려 주세요.', 'info'));
+        setBusy(false);
+        if (res.ok) {
+            apply(res.values);
+            show('번역해 채웠어요. 확인하고 고쳐 주세요.', 'success');
+        } else {
+            show(res.reason === 'unavailable'
+                ? '이 브라우저에서는 한국어 번역을 쓸 수 없어요.'
+                : '번역하지 못했어요. 잠시 뒤 다시 눌러 주세요.', 'error');
+        }
+    };
+
+    return {supported, busy, translate};
+}
