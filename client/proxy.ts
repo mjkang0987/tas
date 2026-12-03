@@ -75,6 +75,8 @@ function redirectToPreferredBookLang(req: NextRequest, base: string, origin: str
     url.search = req.nextUrl.search;
     const res = NextResponse.redirect(url, 307);
     res.headers.set('Vary', 'Accept-Language, Cookie');
+    // 손님마다 갈 곳이 달라 중간 캐시(Worker 등)가 한 손님의 이동을 굳히지 않게.
+    res.headers.set('Cache-Control', 'private, no-store');
     return res;
 }
 
