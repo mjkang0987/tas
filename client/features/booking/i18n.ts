@@ -48,6 +48,33 @@ export const HTML_LANG: Record<BookLang, string> = {
     ja: 'ja',
 };
 
+// 링크 미리보기 카드(og:locale) 값.
+export const OG_LOCALE: Record<BookLang, string> = {
+    ko: 'ko_KR',
+    en: 'en_US',
+    zh: 'zh_CN',
+    ja: 'ja_JP',
+};
+
+export interface BookOgMeta {
+    title: string;
+    description: string;
+    locale: string;
+    url: string;
+}
+
+// 손님에게 보내는 예약 링크의 미리보기 카드. 카톡 등 크롤러는 JS 를 안 돌리므로 서버에서 만들어
+// _document 가 사이트 공통 og 대신 싣는다. 매장 이름을 모르면(없는 매장·조회 실패) 일반 예약 문구.
+export function bookOgMeta(lang: BookLang, slug: string, storeName: string | null): BookOgMeta {
+    const t = BOOK_STRINGS[lang];
+    return {
+        title: storeName ? `${storeName} · ${t.onlineReservation}` : t.onlineReservation,
+        description: t.metaDescription,
+        locale: OG_LOCALE[lang],
+        url: `${BOOKING_ORIGIN}${bookHref(lang, slug, undefined, '')}`,
+    };
+}
+
 // 언어별 공개 주소(검색엔진 hreflang). x-default 는 한국어(언어 접두 없는) 주소.
 // 로컬·dev 에서 열어도 공개 주소(예약 서브도메인)를 가리킨다.
 export function bookAlternates(slug: string): {hrefLang: string; href: string}[] {

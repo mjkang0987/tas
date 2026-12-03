@@ -71,6 +71,7 @@ export function evaluateDateWindow(
 export interface PublicStore {
     id: string;
     name: string;
+    nameI18nJson: unknown; // 매장 이름 번역(미리보기 카드 제목용)
     shopType: string | null;
 }
 
@@ -79,7 +80,7 @@ export async function findBookableStore(slug: string): Promise<PublicStore | nul
     if (!slug) return null;
     return prisma.store.findFirst({
         where: {bookingSlug: slug.toLowerCase(), useOnlineBooking: true},
-        select: {id: true, name: true, shopType: true},
+        select: {id: true, name: true, nameI18nJson: true, shopType: true},
     });
 }
 
