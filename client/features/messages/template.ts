@@ -53,7 +53,8 @@ export function parseMessageTemplates(raw: unknown): MessageTemplates {
     for (const {kind} of MESSAGE_KINDS) {
         const value = (raw as Record<string, unknown>)[kind];
         if (typeof value !== 'string' || !value.trim()) continue;
-        const text = value.slice(0, MESSAGE_TEMPLATE_MAX_LENGTH);
+        // 글자(코드포인트) 단위로 자른다 — 이모지 반쪽이 남으면 JSONB 가 받지 않는다
+        const text = Array.from(value).slice(0, MESSAGE_TEMPLATE_MAX_LENGTH).join('');
         if (text !== DEFAULT_MESSAGE_TEMPLATES[kind]) out[kind] = text;
     }
     return out;
@@ -96,7 +97,8 @@ export function messageKindForStatusChange(
     const next = after.status ?? 'active';
     if (prev !== 'cancelled' && next === 'cancelled') return 'cancel';
     if (prev === 'requested' && next === 'active') return 'confirm';
-    if (next !== 'active' && next !== 'requested') return null;
+    // 아직 확정 전(확정대기)인 예약은 옮겨도 손님에게 알릴 '변경'이 아니다
+    if (next !== 'active') return null;
     const changed = before.date !== after.date
         || before.startTime !== after.startTime
         || (before.assigneeId ?? 0) !== (after.assigneeId ?? 0)

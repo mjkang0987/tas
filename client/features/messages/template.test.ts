@@ -52,6 +52,10 @@ describe('parseMessageTemplates', () => {
 
     it('길이를 자른다', () => {
         expect(parseMessageTemplates({confirm: 'a'.repeat(MESSAGE_TEMPLATE_MAX_LENGTH + 5)}).confirm).toHaveLength(MESSAGE_TEMPLATE_MAX_LENGTH);
+        // 이모지를 반으로 자르지 않는다
+        const cut = parseMessageTemplates({confirm: 'a'.repeat(MESSAGE_TEMPLATE_MAX_LENGTH - 1) + '😀😀'}).confirm ?? '';
+        expect(cut.endsWith('😀')).toBe(true);
+        expect(Array.from(cut)).toHaveLength(MESSAGE_TEMPLATE_MAX_LENGTH);
     });
 
     it('templateFor 는 없으면 기본 문구', () => {
@@ -109,5 +113,7 @@ describe('messageKindForStatusChange', () => {
         expect(messageKindForStatusChange(base, {...base})).toBeNull();
         expect(messageKindForStatusChange(base, {...base, status: 'completed'})).toBeNull();
         expect(messageKindForStatusChange(base, {...base, status: 'noshow', date: '2026-12-06'})).toBeNull();
+        // 확정대기인 채로 옮긴 것은 변경 안내가 아니다
+        expect(messageKindForStatusChange({...base, status: 'requested'}, {...base, status: 'requested', date: '2026-12-06'})).toBeNull();
     });
 });
