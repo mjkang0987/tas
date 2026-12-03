@@ -1,0 +1,105 @@
+// 손님에게 보낼 예약 안내 메시지(사장님이 직접 복사·문자·카카오톡으로 보낸다. 서버는 보내지 않는다).
+// 안드로이드(tas-android `domain/MessageTemplate.kt`)가 같은 기본 문구·규칙을 옮겨 쓴다.
+
+export type MessageKind = 'confirm' | 'change' | 'cancel';
+
+export const MESSAGE_KINDS: {kind: MessageKind; label: string}[] = [
+    {kind: 'confirm', label: '예약 확정'},
+    {kind: 'change', label: '예약 변경'},
+    {kind: 'cancel', label: '예약 취소'},
+];
+
+/** 사장님이 고친 종류만 담는다. 없는 종류는 기본 문구 */
+export type MessageTemplates = Partial<Record<MessageKind, string>>;
+
+export const MESSAGE_TEMPLATE_MAX_LENGTH = 1000;
+
+export const DEFAULT_MESSAGE_TEMPLATES: Record<MessageKind, string> = {
+    confirm: '[{매장명}] {고객명}님, 예약이 확정되었어요.\n일시: {날짜} {시간}\n서비스: {서비스}\n담당: {담당자}\n예약 조회: {예약 조회 링크}\n방문을 기다릴게요. 감사합니다.',
+    change: '[{매장명}] {고객명}님, 예약이 변경되었어요.\n바뀐 일시: {날짜} {시간}\n서비스: {서비스}\n담당: {담당자}\n예약 조회: {예약 조회 링크}\n확인 부탁드려요. 감사합니다.',
+    cancel: '[{매장명}] {고객명}님, {날짜} {시간} 예약이 취소되었어요.\n다음에 또 찾아 주세요. 감사합니다.',
+};
+
+export const MESSAGE_VARIABLES = ['고객명', '날짜', '시간', '서비스', '담당자', '매장명', '예약 조회 링크'] as const;
+export type MessageVariable = typeof MESSAGE_VARIABLES[number];
+export type MessageValues = Partial<Record<MessageVariable, string>>;
+
+const VARIABLE_PATTERN = /\{(고객명|날짜|시간|서비스|담당자|매장명|예약 조회 링크)\}/g;
+
+export function templateFor(templates: MessageTemplates | null | undefined, kind: MessageKind): string {
+    return templates?.[kind] ?? DEFAULT_MESSAGE_TEMPLATES[kind];
+}
+
+/**
+ * 문구 틀에 값을 채운다. 값이 비어 있는 변수만 있는 줄(예: 담당자 없는 "담당: {담당자}")은 통째로 뺀다.
+ * 모르는 중괄호 글자는 그대로 둔다.
+ */
+export function fillMessageTemplate(template: string, values: MessageValues): string {
+    return template
+        .split('\n')
+        .filter((line) => {
+            const vars = [...line.matchAll(VARIABLE_PATTERN)].map((m) => m[1] as MessageVariable);
+            return vars.length === 0 || vars.some((v) => (values[v] ?? '').trim() !== '');
+        })
+        .map((line) => line.replace(VARIABLE_PATTERN, (_, v: MessageVariable) => (values[v] ?? '').trim()))
+        .join('\n')
+        .trim();
+}
+
+/** 서버·기기에서 읽은 값 정리: 문자열이고 비지 않은 종류만, 길이 상한. 기본 문구와 같으면 저장하지 않는다 */
+export function parseMessageTemplates(raw: unknown): MessageTemplates {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: MessageTemplates = {};
+    for (const {kind} of MESSAGE_KINDS) {
+        const value = (raw as Record<string, unknown>)[kind];
+        if (typeof value !== 'string' || !value.trim()) continue;
+        const text = value.slice(0, MESSAGE_TEMPLATE_MAX_LENGTH);
+        if (text !== DEFAULT_MESSAGE_TEMPLATES[kind]) out[kind] = text;
+    }
+    return out;
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** '2026-12-05' → '12월 5일(토)' */
+export function formatMessageDate(dateKey: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+    if (!m) return dateKey;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return `${d.getMonth() + 1}월 ${d.getDate()}일(${WEEKDAYS[d.getDay()]})`;
+}
+
+/** 손님이 이름·전화번호로 예약을 찾는 화면. 예약 페이지를 켠 매장만 */
+export function bookingLookupUrl(origin: string, slug: string | null | undefined, useOnlineBooking: boolean): string {
+    if (!useOnlineBooking || !slug) return '';
+    return `${origin}/book/${encodeURIComponent(slug)}?m=lookup`;
+}
+
+/** 문자 앱을 여는 주소. 번호가 없으면 받는 사람 없이 연다(문자 앱에서 고른다) */
+export function smsHref(tel: string, body: string): string {
+    return `sms:${tel.replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`;
+}
+
+/** 휴대폰·태블릿 브라우저인지(문자 앱·공유 시트가 있는 기기). PC 는 복사로 대신한다 */
+export function isMobileUserAgent(userAgent: string, maxTouchPoints = 0): boolean {
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)) return true;
+    // iPadOS 13+ 사파리는 맥으로 보인다 — 터치가 있으면 아이패드
+    return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
+}
+
+/** 상태 변경 → 손님에게 보낼 안내 종류. 해당 없으면 null */
+export function messageKindForStatusChange(
+    before: {status?: string; date: string; startTime: string; endTime?: string; assigneeId?: number; service: string},
+    after: {status?: string; date: string; startTime: string; endTime?: string; assigneeId?: number; service: string},
+): MessageKind | null {
+    const prev = before.status ?? 'active';
+    const next = after.status ?? 'active';
+    if (prev !== 'cancelled' && next === 'cancelled') return 'cancel';
+    if (prev === 'requested' && next === 'active') return 'confirm';
+    if (next !== 'active' && next !== 'requested') return null;
+    const changed = before.date !== after.date
+        || before.startTime !== after.startTime
+        || (before.assigneeId ?? 0) !== (after.assigneeId ?? 0)
+        || before.service !== after.service;
+    return changed ? 'change' : null;
+}
