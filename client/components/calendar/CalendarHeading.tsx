@@ -73,6 +73,8 @@ export const CalendarHeading = () => {
 
             if (type === ViewType.Week) {
                 startDate.setDate(baseDate.getDate() - +day);
+                // 기준일이 아니라 주 시작일에서 더한다. 주가 달을 걸치면 기준일 달에 29+6 을 넣어 다음 달로 넘어갔다.
+                endDate.setTime(startDate.getTime());
                 endDate.setDate(startDate.getDate() + 6);
             } else {
                 endDate.setDate(baseDate.getDate() + 2);
