@@ -28,6 +28,7 @@ import {themeAttribute} from '../styles/theme';
 
 import LayoutComponent from '../components/layout/LayoutComponent';
 import {ToastContainer} from '../components/ui/ToastContainer';
+import {ReservationMessageLayer} from '../components/calendar/overlays/ReservationMessageLayer';
 import {GuestMigrationLayer} from '../components/modals/GuestMigrationLayer';
 import {ConsentDpaLayer} from '../components/modals/ConsentDpaLayer';
 import {ConfirmDialog} from '../components/ui/ConfirmDialog';
@@ -450,6 +451,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
             {isBooting && (
                 <LoadingOverlay backdrop="solid" zIndex={9998} text={bootStatusText} />
             )}
+            <ReservationMessageLayer />
             <ToastContainer />
             {migrationData && (
                 <GuestMigrationLayer

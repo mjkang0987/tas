@@ -34,7 +34,7 @@ describe('isSettingsMenuVisible — 게스트(로컬 모드)', () => {
 
     it('로컬로 쓸 수 있는 항목은 그대로 보인다', () => {
         const tabs = visibleTabs(GUEST);
-        expect(tabs).toEqual(expect.arrayContaining(['revenue', 'store', 'point', 'service', 'assignee', 'customers', 'my']));
+        expect(tabs).toEqual(expect.arrayContaining(['revenue', 'store', 'point', 'message', 'service', 'assignee', 'customers', 'my']));
     });
 
     it('로그인이 필요한 관리 항목은 감춘다', () => {

@@ -66,6 +66,7 @@ function getSettingsTabTitles(labels: StoreLabels): Record<string, string> {
         coupon: '쿠폰 관리',
         booking: '고객 예약 설정',
         notice: '공지사항 관리',
+        message: '안내 메시지',
         naver: '네이버예약 연동',
     };
 }
