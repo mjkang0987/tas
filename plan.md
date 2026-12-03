@@ -5,53 +5,24 @@
 
 ---
 
-## PR 대기 — 예약 안내 메시지 (`claude/reservation-notice-message`)
+## PR 대기 — 예약 안내 메시지 후속 (`claude/notice-followup`)
+> 예약 안내 메시지 본편(#323, 0.68.0)은 2026-12-03 머지·배포 끝. 운영 DB 0027 적용됨. 아래는 PM 결정으로 남긴 원래 있던 문제 두 가지.
 
-### 요구 (지시자 2026-12-03)
-- 무료라 서버가 문자·알림톡을 보내지 않는다. 사장님이 손님에게 보낼 안내문을 준비해 주고, 사장님이 **복사 / 자기 폰 문자 / 카카오톡**으로 보낸다.
-- 문구 틀 3종: 예약 확정 · 예약 변경 · 예약 취소. 기본 문구를 두고 설정에서 고친다. "기본 문구로 되돌리기"(확인 창 뒤 실행).
-- 넣을 수 있는 값: `{고객명}` `{날짜}` `{시간}` `{서비스}` `{담당자}` `{매장명}` `{예약 조회 링크}`(예약 페이지를 켠 매장만).
-- 예약 상세에 "안내 보내기". 확정·취소·변경 직후엔 토스트 버튼으로 제안(강제 아님).
-- 안드로이드는 이 PR 뒤 같은 모양으로. iOS 는 이번에 안 함.
+### 1. 게스트 → 로그인 이전에 문구 틀 싣기
+- `_app.tsx`·`GuestMigrationLayer.tsx` 가 `/api/migrate-local` 에 `messageTemplates` 를 함께 보낸다.
+- 서버(`server/api/migrate-local.ts`)는 `parseMessageTemplates` 로 정리한 뒤, 같은 트랜잭션 안에서 **매장이 이미 고친 종류는 두고 빈 종류만 게스트 것으로** 채운다(빈 매장·기존 매장 둘 다. 담당자·서비스가 없어 '빈 매장'으로 보는 매장도 설정에서 문구만 고쳤을 수 있어서).
+- 알려진 한계: 409 인데 게스트에 고객·예약·서비스·담당자가 하나도 없으면(온보딩 건너뛰고 문구만 고친 게스트가 이미 설정된 매장으로 로그인) 문구 틀은 버려진다. `hasRealData` 에 넣으면 병합 경로가 기본 담당자 '원장'을 하나 더 만들어 넣지 않았다. 드문 경우라 둔다.
 
-### 상태 → 문구 종류
-- 상태 enum 은 `requested`(확정대기) · `active` · `completed` · `cancelled` · `noshow`.
-- 확정: 확정대기 → 예약확정(승인). 취소: 취소 · 거절(신청 거절도 손님에겐 취소). 변경: 날짜·시간·담당자·서비스를 바꿔 저장.
-- 노쇼·예약완료·결제는 제안하지 않는다(손님에게 보낼 일이 드묾). 상세의 "안내 보내기"에서는 아무 종류나 고를 수 있다.
+### 2. 창 안에서 누른 버튼이 사라지면 포커스가 body 로 떨어지던 것
+- 예: 예약 상세에서 변경·취소를 누르면 화면(모드)이 바뀌며 그 버튼이 사라져 포커스가 body 로 갔다(WCAG 2.4.3).
+- 공통 `useDialogAccessibility`(`ModalStyles.ts`)에서 한 번에 고침: 창 안에서 마지막으로 포커스가 있던 칸이 DOM 에서 빠지고 포커스가 body 면 창 안 첫 칸(대개 헤더 닫기)으로 옮긴다. `preventScroll`(줄 지우기로 스크롤이 튀지 않게), 위에 다른 `aria-modal` 창이 떠 있으면 가려진 창으로 가져오지 않는다.
+- 맨 위 창은 DOM 순서가 아니라 z-index(자기 또는 가까운 조상)로 정한다. 같으면 뒤에 붙은 것.
+- 리뷰 중 발견해 같이 고침(원래 있던 버그): 예약 변경 이력 창(`ReservationHistoryLayer`)은 닫힌 채 먼저 마운트돼 `useDialogAccessibility` 가 창을 못 잡았다(Esc·Tab 가두기·첫 칸 포커스 전부 안 됨) → 열릴 때 마운트.
+- 범위 밖(원래 동작): React 가 같은 자리 버튼 노드를 재사용하면(편집 → 취소 뒤 첫 버튼이 '결제완료'로 바뀜) 포커스는 그 노드에 남는다. 사라진 게 아니라 이번 수정이 끼어들지 않는다.
 
-### 구현
-- 저장: 매장 단위 `Store.messageTemplatesJson`(JSON `{confirm?, change?, cancel?}`, 고친 종류만 저장, 없으면 기본 문구).
-  마이그레이션 `0027_store_message_templates`(`ADD COLUMN IF NOT EXISTS`, 가산만). **운영 적용은 사용자 허락 뒤, 머지 전에.**
-  `GET /api/store` 는 따로 try 로 읽어 컬럼이 없어도 부팅한다. `PATCH /api/store` 에 `messageTemplates`(오너).
-  게스트는 로컬 스냅샷(`messageTemplates`, 안드로이드 `local-db.v1.json` 과 같은 키).
-- 순수 모듈 `features/messages/template.ts`: 기본 문구, 값 목록, 채우기(값이 빈 변수만 있는 줄은 뺌), 저장값 정리, 문자 링크·기기 판단. + 테스트.
-- 화면
-  - 설정 메뉴 "안내 메시지"(`/settings/message`, 오너·게스트): 종류별 글 칸 + 넣을 값 버튼 안내 + 저장 + 기본 문구로 되돌리기(`ConfirmDialog`).
-  - 보내기 레이어(전역 하나, `_app` 에서 띄움 — 예약 상세가 다섯 화면에 따로 있어서): 종류 고르기(네이티브 라디오) · 미리보기 글 칸(그 자리에서 고침) · 복사하기 / 문자 보내기 / 카카오톡으로 보내기.
-  - 토스트에 동작 버튼 하나(선택). 동작이 있는 토스트는 더 오래 남긴다.
-  - 문자: 휴대폰은 `sms:번호?body=`. 번호가 없으면 받는 사람 없이 연다(문자 앱에서 고름). PC 는 복사 + "휴대폰 문자에 붙여 넣어 주세요".
-  - 카카오톡: 휴대폰 웹은 `navigator.share`(시스템 공유 시트에서 카카오톡 고름), PC·미지원은 복사 + "카카오톡에 붙여 넣어 주세요". Kakao SDK 안 씀.
-  - 예약 조회 링크 = `https://<지금 주소>/book/<슬러그>?m=lookup`(손님이 이름·전화로 조회). 예약별 관리 링크(`publicToken`)는 목록 응답에 없어 쓰지 않는다.
-- 승인·거절은 성공 뒤 페이지를 새로고침하므로 제안을 `sessionStorage` 에 남겼다가 새로고침 뒤 토스트로 띄운다.
-
-### 영향 파일
-- `server/prisma/schema.prisma` · `server/prisma/migrations/0027_store_message_templates/` · `server/api/store.ts`
-- `client/features/messages/template.ts`(+test) · `client/features/local-db/*` · `client/store/calendarStore*.ts` · `client/store/toastStore.ts` · `client/components/ui/ToastContainer.tsx`
-- `client/pages/_app.tsx` · `client/pages/settings.tsx` · `client/components/layout/settingsMenu.ts` · `AsideMenuIcon.tsx`
-- `client/components/settings/MessageTemplateSection.tsx`(새) · `client/components/calendar/overlays/ReservationMessageLayer.tsx`(새) · `ReservationDetail*.tsx`
-
-### 범위 밖
-- 게스트 → 로그인 이전(`/api/migrate-local`)에 문구 싣기. 예약 새로 만든 직후 제안. 다국어 문구.
-
-### 검증 (리뷰 3회 + 기능 확인 3회)
-- 리뷰 지적 반영: 동작 토스트가 열린 창 포커스를 뺏고 영영 안 닫히던 것, 서버 저장 전 제안, 새 번호로 옮길 때 시트, 지운 고객, 이모지 자르기, 오래 남는 새로고침 제안, 확정대기 이동, 같은 문구 동작 토스트 묶임, 잘못된 값이 저장 문구를 지우던 것, 저장 순서, 확정대기 상세 버튼, 휴대폰 탭으로 멈추던 것.
-- 게스트로 직접 눌러 봄(설정 저장·되돌리기, 상세 → 시트, 복사·문자·카카오톡 PC 안내, Esc·포커스 복귀, 취소·변경 → 토스트 → Enter 로 시트). 열린 상세 안에서 변경해도 포커스가 창에 남음.
-- 안드로이드 에뮬레이터 Chrome: 문자 버튼 → 메시지 앱이 번호·본문 채워 열림, 카카오톡 버튼 → 시스템 공유 창(카카오톡은 설치된 폰에서 이 목록에 나옴), 공유 창 닫으면 조용히 시트로.
-- 로그인 화면은 운영 소셜 로그인만 있어 못 눌러 봄 → 스토어 테스트(`calendarStore.messageOffer.test.ts`)로 저장 성공·실패 때 제안 여부 고정. API 는 임시 통합 테스트로 400·정리·왕복 확인.
-- 전체: vitest 368 통과, lint 오류 0, `next build` 성공.
-
-### 배포 순서
-- **운영 DB 에 0027(`ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "messageTemplatesJson" JSONB;`)을 먼저** 적용(사용자 허락, PM 이 여쭘) → 그 뒤 머지.
+### 검증
+- 로컬 DB 임시 통합 테스트(커밋 안 함): 빈 매장 싣기·잘못된 값 무시·빈 매장에서 매장 문구 유지·기존 매장 병합 4건 통과, 임시 매장 정리 확인.
+- 브라우저(게스트, 로컬 3011): 상세 변경 → 닫기에 포커스, 예약 취소 단계 → 닫기, 스크롤 0 유지, 위에 창을 하나 더 띄운 상태에선 아래 창이 포커스를 안 가져감(예약 상세 → 고객 이름으로 띄운 고객 창 포함), 변경 이력 창 열면 닫기에 포커스·Esc 로 이력만 닫히고 '변경 이력' 버튼으로 복귀.
 
 ---
 
