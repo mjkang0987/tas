@@ -107,6 +107,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     }), [customer, reservation, assignees, storeName, bookingSlug, useOnlineBooking]);
 
     const [kind, setKind] = useState<MessageKind>(initialKind);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [text, setText] = useState(() => fillMessageTemplate(templateFor(templates, initialKind), values));
     const tel = customer?.deleted ? '' : (customer?.tel ?? '').trim();
     const isMobile = isMobileUserAgent(navigator.userAgent, navigator.maxTouchPoints);
@@ -121,9 +122,15 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
         try {
             await navigator.clipboard.writeText(text);
             toast(done);
+            return;
         } catch {
-            toast('복사하지 못했어요. 글을 길게 눌러 직접 복사해 주세요.', 'error');
+            // 권한이 막힌 곳(앱 안 브라우저 등) — 아래 칸의 글을 골라 옛 방식으로 복사한다
         }
+        const field = textareaRef.current;
+        field?.select();
+        // execCommand 는 낡은 API 지만 Clipboard API 가 막힌 곳의 유일한 대안이다
+        const ok = !!field && document.execCommand('copy');
+        toast(ok ? done : '복사하지 못했어요. 글을 길게 눌러 직접 복사해 주세요.', ok ? 'success' : 'error');
     };
 
     const ensureText = () => {
@@ -164,9 +171,10 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
 
     const hint = !isMobile
         ? 'PC에서는 문자·카카오톡 버튼이 글을 복사해요. 휴대폰 문자나 카카오톡에 붙여 넣어 주세요.'
-        : !tel
-            ? '고객 전화번호가 없어요. 문자 앱에서 받는 사람을 골라 주세요.'
-            : '카카오톡은 공유 창에서 카카오톡을 고른 뒤 손님을 골라 주세요.';
+        : [
+            tel ? '' : '고객 전화번호가 없어요. 문자 앱에서 받는 사람을 골라 주세요.',
+            canShare ? '카카오톡은 공유 창에서 카카오톡을 고른 뒤 손님을 골라 주세요.' : '카카오톡 버튼은 글을 복사해요. 카카오톡에 붙여 넣어 주세요.',
+        ].filter(Boolean).join(' ');
 
     return (
         <StyledMessageOverlay onClick={onClose} role="dialog" aria-modal="true" aria-label="안내 보내기"
@@ -193,7 +201,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
                             ))}
                         </StyledKindTabs>
                         <StyledLabel htmlFor={`${layerId}-text`}>보낼 글 (여기서 고쳐도 문구 틀은 그대로예요)</StyledLabel>
-                        <StyledTextarea id={`${layerId}-text`} rows={9} value={text} onChange={(e) => setText(e.target.value)} />
+                        <StyledTextarea ref={textareaRef} id={`${layerId}-text`} rows={9} value={text} onChange={(e) => setText(e.target.value)} />
                         <StyledHint>
                             {hint}
                             {canEditTemplates ? (
