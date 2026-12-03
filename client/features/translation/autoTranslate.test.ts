@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {AVAILABILITY_TIMEOUT_MS, getTranslator, translateToAll, type TranslatorApi} from './autoTranslate';
 
@@ -28,6 +28,7 @@ describe('getTranslator', () => {
 });
 
 describe('translateToAll', () => {
+    afterEach(() => { vi.useRealTimers(); });
     it('ko 에서 en/ja/zh 를 한 번에 채운다', async () => {
         const {api, destroy} = mockApi();
         const onDownload = vi.fn();
@@ -61,6 +62,21 @@ describe('translateToAll', () => {
         const pending = translateToAll('커트', api);
         await vi.advanceTimersByTimeAsync(AVAILABILITY_TIMEOUT_MS);
         expect(await pending).toEqual({ok: false, reason: 'failed'});
-        vi.useRealTimers();
+    });
+    it('성공하면 시간 제한 타이머를 남기지 않는다', async () => {
+        vi.useFakeTimers();
+        const {api} = mockApi();
+        await translateToAll('커트', api);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+    it('한 언어만 못 써도 unavailable', async () => {
+        const {api} = mockApi();
+        api.availability = vi.fn(async ({targetLanguage}) => (targetLanguage === 'ja' ? 'unavailable' : 'available'));
+        expect(await translateToAll('커트', api)).toEqual({ok: false, reason: 'unavailable'});
+    });
+    it('빈 번역 결과가 있으면 채우지 않는다', async () => {
+        const {api} = mockApi();
+        api.create = vi.fn(async ({targetLanguage}) => ({translate: async () => (targetLanguage === 'zh' ? '  ' : 'x')}));
+        expect(await translateToAll('커트', api)).toEqual({ok: false, reason: 'failed'});
     });
 });

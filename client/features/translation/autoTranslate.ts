@@ -49,7 +49,9 @@ export async function translateToAll(
         // create 는 모델을 받을 때 사용자 클릭(일시 활성화)이 살아 있어야 해 셋을 동시에 연다.
         const translators = await Promise.all(pairs.map((p) => api.create(p)));
         try {
-            const out = await Promise.all(translators.map((t) => t.translate(text)));
+            const out = (await Promise.all(translators.map((t) => t.translate(text)))).map((v) => v.trim());
+            // 빈 결과가 하나라도 있으면 실패로 본다(직접 입력처럼 빈 키가 저장되지 않게, 그리고 전부 아니면 없음).
+            if (out.some((v) => !v)) return {ok: false, reason: 'failed'};
             return {ok: true, values: {en: out[0], ja: out[1], zh: out[2]}};
         } finally {
             translators.forEach((t) => t.destroy?.());
