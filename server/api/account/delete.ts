@@ -1,6 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {auth} from '../../../client/auth';
+import {getApiSession} from '../../auth/api-session';
 import {prisma} from '../../db/prisma';
 import {notifySlackOpsError} from '../../notify/slack';
 
@@ -11,15 +12,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return;
     }
 
-    const session = await auth(req, res);
-    if (!session?.user?.id) {
+    // 앱은 Bearer 토큰, 웹은 쿠키. 웹은 매장 없는(온보딩 전) 사용자도 탈퇴할 수 있어야 해 getApiSession(매장 필수) 대신 auth 를 그대로 쓴다.
+    const app = req.headers.authorization ? await getApiSession(req, res) : null;
+    const session = app ? null : await auth(req, res);
+    const userId = app?.userId ?? session?.user?.id;
+    if (!userId) {
         res.status(401).json({error: 'Unauthorized'});
         return;
     }
 
-    const userId = session.user.id;
-    const storeId = session.user.storeId;
-    const role = session.user.role;
+    const storeId = app?.storeId ?? session?.user?.storeId;
+    const role = app?.role ?? session?.user?.role;
 
     try {
         await prisma.$transaction(async (tx) => {
