@@ -197,7 +197,8 @@ export function ReservationViewSection({
                         )}
                     </StyledDesc>
                 </StyledDetailList>
-                {!customer?.deleted && (
+                {/* 확정대기는 아직 손님에게 알릴 결과가 없다(확정·거절하면 그때 권한다) */}
+                {!customer?.deleted && reservation.status !== 'requested' && (
                     <StyledHistorySection>
                         {/* 서버가 보내지 않는다 — 사장님이 복사·문자·카카오톡으로 보낼 글을 준비한다 */}
                         <StyledHistoryButton type="button"

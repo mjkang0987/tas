@@ -93,9 +93,9 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     const bookingSlug = useCalendarStore((s) => s.bookingSlug);
     const useOnlineBooking = useCalendarStore((s) => s.useOnlineBooking);
     const toast = useToastStore((s) => s.show);
-    const {data: session} = useSession();
-    // 문구 틀은 오너가 고친다(멤버 메뉴엔 없다). 게스트는 자기 기기 문구.
-    const canEditTemplates = !session?.user?.role || session.user.role === 'owner';
+    const {data: session, status} = useSession();
+    // 문구 틀은 오너가 고친다(멤버 메뉴엔 없다). 게스트는 자기 기기 문구. 역할을 읽는 동안엔 숨긴다.
+    const canEditTemplates = status !== 'loading' && (!session?.user?.role || session.user.role === 'owner');
     const {layerId, layerDataId} = useLayerInstanceId('reservation-message');
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
 
