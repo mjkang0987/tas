@@ -25,6 +25,9 @@ import {
 import {CloseIconButton} from '../ui/CloseIconButton';
 import {formControlStyle} from '../ui/FormControls';
 import {FieldError} from '../ui/FieldError';
+import {ButtonSquare} from '../ui/Buttons';
+import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
+import type {AutoTranslateValues} from '../../features/translation/autoTranslate';
 import {
     StyledServiceOverlay,
     StyledServiceModal,
@@ -92,6 +95,8 @@ const ServiceEditModal = ({item, serviceCatalog, onSave, onDelete, onClose}: Ser
     const [nameEn, setNameEn] = useState(item.nameI18n?.en ?? '');
     const [nameJa, setNameJa] = useState(item.nameI18n?.ja ?? '');
     const [nameZh, setNameZh] = useState(item.nameI18n?.zh ?? '');
+    const autoTranslate = useAutoTranslate();
+    const applyI18n = (v: AutoTranslateValues) => { setNameEn(v.en); setNameJa(v.ja); setNameZh(v.zh); };
     const [durationMinutes, setDurationMinutes] = useState(String(item.durationMinutes));
     const [price, setPrice] = useState(String(item.price));
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -151,6 +156,12 @@ const ServiceEditModal = ({item, serviceCatalog, onSave, onDelete, onClose}: Ser
                         <StyledI18nBlock>
                             <StyledI18nTitle>다국어 이름 (선택)</StyledI18nTitle>
                             <StyledI18nHint>고객 예약 페이지에서 해당 언어로 보일 이름입니다. 비우면 위 이름이 그대로 표시됩니다.</StyledI18nHint>
+                            {autoTranslate.supported === null ? null : autoTranslate.supported ? (
+                                <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                                    onClick={() => autoTranslate.translate(name, applyI18n)}>
+                                    {autoTranslate.busy ? '번역 중…' : '자동 번역'}
+                                </ButtonSquare>
+                            ) : <StyledI18nHint>{AUTO_TRANSLATE_UNSUPPORTED}</StyledI18nHint>}
                             <label htmlFor="service-edit-name-en">
                                 <StyledI18nLabel>English</StyledI18nLabel>
                                 <input id="service-edit-name-en" value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder="English" />
@@ -241,6 +252,8 @@ const ServiceAddModal = ({categories, serviceCatalog, onAdd, onClose}: ServiceAd
     const [nameEn, setNameEn] = useState('');
     const [nameJa, setNameJa] = useState('');
     const [nameZh, setNameZh] = useState('');
+    const autoTranslate = useAutoTranslate();
+    const applyI18n = (v: AutoTranslateValues) => { setNameEn(v.en); setNameJa(v.ja); setNameZh(v.zh); };
     const [error, setError] = useState('');
 
     const handleAdd = () => {
@@ -330,6 +343,12 @@ const ServiceAddModal = ({categories, serviceCatalog, onAdd, onClose}: ServiceAd
                         <StyledI18nBlock>
                             <StyledI18nTitle>다국어 이름 (선택)</StyledI18nTitle>
                             <StyledI18nHint>고객 예약 페이지에서 해당 언어로 보일 이름입니다. 비우면 위 이름이 그대로 표시됩니다.</StyledI18nHint>
+                            {autoTranslate.supported === null ? null : autoTranslate.supported ? (
+                                <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                                    onClick={() => autoTranslate.translate(form.name, applyI18n)}>
+                                    {autoTranslate.busy ? '번역 중…' : '자동 번역'}
+                                </ButtonSquare>
+                            ) : <StyledI18nHint>{AUTO_TRANSLATE_UNSUPPORTED}</StyledI18nHint>}
                             <label htmlFor="service-add-name-en">
                                 <StyledI18nLabel>English</StyledI18nLabel>
                                 <input id="service-add-name-en" value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder="English" />

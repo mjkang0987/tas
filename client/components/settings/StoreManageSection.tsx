@@ -10,6 +10,8 @@ import {useCalendarStore} from '../../store/calendarStore';
 import {PageHero} from '../ui/PageHero';
 import {formControlStyle, StyledFieldSelect} from '../ui/FormControls';
 import {FieldError} from '../ui/FieldError';
+import {ButtonSquare} from '../ui/Buttons';
+import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
 import {useToastStore} from '../../store/toastStore';
 import {SHOP_INDUSTRIES, CATEGORY_NAMES, getPrimaryIndustry, type ShopCategory} from '../../features/store-settings/labels';
 
@@ -23,6 +25,7 @@ const WEEKDAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 
 export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) => {
     const toast = useToastStore((s) => s.show);
+    const autoTranslate = useAutoTranslate();
     // 세션으로 판정한다. `shouldUseLocalDb()`는 SSR에 sessionStorage가 없어 항상 true라
     // 렌더 중 호출하면 서버/클라이언트 결과가 어긋난다(하이드레이션 불일치).
     const {data: session} = useSession();
@@ -177,6 +180,16 @@ export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) =
                                 />
                                 <FieldError variant="inline">{storeInfoError}</FieldError>
                             </StyledRangeInputWrap>
+                            {useOnlineBooking && (
+                                <StyledAutoTranslateCell>
+                                    {autoTranslate.supported === null ? null : autoTranslate.supported ? (
+                                        <ButtonSquare type="button" disabled={autoTranslate.busy} aria-busy={autoTranslate.busy}
+                                            onClick={() => autoTranslate.translate(editStoreName, setEditStoreNameI18n)}>
+                                            {autoTranslate.busy ? '번역 중…' : '자동 번역'}
+                                        </ButtonSquare>
+                                    ) : <StyledAutoTranslateHint>{AUTO_TRANSLATE_UNSUPPORTED}</StyledAutoTranslateHint>}
+                                </StyledAutoTranslateCell>
+                            )}
                             {useOnlineBooking && ([['en', 'English'], ['ja', '日本語'], ['zh', '中文']] as const).map(([code, label]) => (
                                 <StyledRangeInputWrap key={code} htmlFor={`store-edit-name-${code}`}>
                                     <span>매장명 {label}</span>
@@ -667,6 +680,19 @@ const StyledRangeInputWrap = styled.label`
     display: flex;
     flex-direction: column;
     gap: 4px;
+    font-size: var(--xsmall-font);
+    color: var(--dark-gray-color2);
+`;
+
+// 매장명 옆 칸: 버튼(또는 미지원 안내)을 입력칸 높이 아래쪽에 맞춘다.
+const StyledAutoTranslateCell = styled.div`
+    display: flex;
+    align-items: flex-end;
+    min-width: 0;
+`;
+
+const StyledAutoTranslateHint = styled.p`
+    margin: 0;
     font-size: var(--xsmall-font);
     color: var(--dark-gray-color2);
 `;
