@@ -19,7 +19,7 @@
 ### 구현
 - 순수 모듈 `features/translation/autoTranslate.ts`: 지원 감지(`'Translator' in scope`), ko→en/ja/zh 한 번에 번역(availability → create → translate → destroy).
 - 훅 `hooks/useAutoTranslate.ts`: 지원 여부(`useSyncExternalStore`, SSR 은 null), 진행 중 상태, 결과 토스트.
-- 버튼은 기존 `ButtonSquare`(type="button"), 미지원은 각 자리의 기존 안내 글자 스타일로 한 줄.
+- 버튼은 기존 `ButtonSquare`(type="button"), 미지원은 각 자리의 기존 안내 글자 스타일로 한 줄(매장 정보 카드만 맞는 스타일이 없어 `StyledAutoTranslateHint` 를 그 파일 안에 둠).
 - 덮어쓰기: 버튼을 누르면 세 칸을 번역 결과로 바꾼다(명시적 동작). 저장은 기존 흐름 그대로.
 
 ### 검증
