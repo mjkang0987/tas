@@ -128,7 +128,12 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
             if (!lastFocused || lastFocused.isConnected) return;
             lastFocused = null;
             if (document.activeElement && document.activeElement !== document.body) return;
-            (dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? dialog).focus();
+            // 위에 다른 창이 떠 있으면 그 창 몫이다 — 가려진 창으로 포커스를 가져오지 않는다
+            const modals = document.querySelectorAll('[aria-modal="true"]');
+            const top = modals[modals.length - 1];
+            if (top && !top.contains(dialog) && !dialog.contains(top)) return;
+            // 줄 지우기처럼 스크롤 아래에서 사라진 경우에도 화면이 맨 위로 튀지 않게
+            (dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? dialog).focus({preventScroll: true});
         });
         observer.observe(dialog, {childList: true, subtree: true});
 
