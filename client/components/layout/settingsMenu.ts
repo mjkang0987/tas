@@ -16,6 +16,7 @@ export const SETTINGS_SUBMENU: SettingsMenuItem[] = [
     {tab: 'coupon', href: '/settings/coupon', label: '쿠폰 관리', icon: 'coupon'},
     {tab: 'booking', href: '/settings/booking', label: '고객 예약 설정', icon: 'booking'},
     {tab: 'notice', href: '/settings/notice', label: '공지사항 관리', icon: 'notice'},
+    {tab: 'message', href: '/settings/message', label: '안내 메시지', icon: 'message'},
     {tab: 'service', href: '/settings/service', label: '서비스 관리', icon: 'service'},
     {tab: 'assignee', href: '/settings/assignee', label: '담당자 관리', icon: 'assignee'},
     {tab: 'customers', href: '/address', label: '고객 명단', icon: 'customers'},

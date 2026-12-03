@@ -13,6 +13,7 @@ import type {PaymentEntry, Reservation} from '../../../utils/reservations';
 import {formatPrice} from '../../../utils/services';
 import {ReservationStatusBadge} from '../../ui/ReservationStatusBadge';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
+import {useCalendarStore} from '../../../store/calendarStore';
 import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {describeBenefitCoupon, describeBenefitMembership} from '../../../features/customers/benefits';
 import {StyledBody, StyledBodyInner} from './ModalStyles';
@@ -49,6 +50,7 @@ export function ReservationViewSection({
 }: ReservationViewSectionProps) {
     const labels = useStoreLabels();
     const customer = customerMap[reservation.customerId];
+    const openMessageSheet = useCalendarStore((s) => s.openMessageSheet);
     const {benefits} = useCustomerBenefits(customer?.id);
     const isCancelled = reservation.status === 'cancelled';
     const isCompleted = reservation.status === 'completed';
@@ -195,6 +197,16 @@ export function ReservationViewSection({
                         )}
                     </StyledDesc>
                 </StyledDetailList>
+                {/* 확정대기는 아직 손님에게 알릴 결과가 없다(확정·거절하면 그때 권한다) */}
+                {!customer?.deleted && reservation.status !== 'requested' && (
+                    <StyledHistorySection>
+                        {/* 서버가 보내지 않는다 — 사장님이 복사·문자·카카오톡으로 보낼 글을 준비한다 */}
+                        <StyledHistoryButton type="button"
+                            onClick={() => openMessageSheet(reservation.id, reservation.status === 'cancelled' ? 'cancel' : 'confirm')}>
+                            손님에게 안내 보내기
+                        </StyledHistoryButton>
+                    </StyledHistorySection>
+                )}
                 {historyCount > 0 && (
                     <StyledHistorySection>
                         <StyledHistoryButton type="button" onClick={onOpenHistory}>

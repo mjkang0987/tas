@@ -19,6 +19,7 @@ import type {Assignee} from '../utils/assignees';
 import type {StoreSettings} from '../utils/storeSettings';
 import {groupByDate} from '../utils/reservations';
 import {toCustomerMap} from '../utils/customers';
+import {parseMessageTemplates} from '../features/messages/template';
 import {clearGuestEntryResolved, clearGuestTermsAgreed, createDefaultLocalDbSnapshot, getGuestTermsVersion, hasGuestData, isGuestConsentAck, isGuestEntryResolved, loadLocalDbSnapshot, markGuestEntryResolved, saveLocalDbSnapshot, setAuthenticated, shouldUseLocalDb} from '../lib/local-db';
 import {CURRENT_TERMS_VERSION} from '../utils/terms';
 import {SITE_TITLE} from '../lib/seo';
@@ -27,6 +28,7 @@ import {themeAttribute} from '../styles/theme';
 
 import LayoutComponent from '../components/layout/LayoutComponent';
 import {ToastContainer} from '../components/ui/ToastContainer';
+import {ReservationMessageLayer} from '../components/calendar/overlays/ReservationMessageLayer';
 import {GuestMigrationLayer} from '../components/modals/GuestMigrationLayer';
 import {ConsentDpaLayer} from '../components/modals/ConsentDpaLayer';
 import {ConfirmDialog} from '../components/ui/ConfirmDialog';
@@ -51,6 +53,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
     const setAssignees = useCalendarStore((s) => s.setAssignees);
     const setStoreInfo = useCalendarStore((s) => s.setStoreInfo);
     const setStoreFeatures = useCalendarStore((s) => s.setStoreFeatures);
+    const setMessageSettings = useCalendarStore((s) => s.setMessageSettings);
     const setStoreSettings = useCalendarStore((s) => s.setStoreSettings);
     const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
@@ -326,6 +329,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 naverBookingEnabled: false,
             });
             setStoreSettings(localDb.storeSettings);
+            setMessageSettings({messageTemplates: parseMessageTemplates(localDb.messageTemplates), bookingSlug: null});
             setReservationMap(groupByDate(localDb.reservations));
             setCustomerMap(toCustomerMap(localDb.customers));
             setReservationHistory(localDb.history);
@@ -348,7 +352,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 if (!customersRes.ok) throw new Error('Failed to load customers');
 
                 return Promise.all([
-                    storeRes.json() as Promise<StoreSettings & {storeName?: string; storeNameI18n?: {en?: string | null; ja?: string | null; zh?: string | null} | null; shopType?: string | null; usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean; naverBookingEnabled?: boolean}>,
+                    storeRes.json() as Promise<StoreSettings & {storeName?: string; storeNameI18n?: {en?: string | null; ja?: string | null; zh?: string | null} | null; shopType?: string | null; usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean; naverBookingEnabled?: boolean; bookingSlug?: string | null; messageTemplates?: unknown}>,
                     reservationsRes.json() as Promise<{
                         reservations: Array<Parameters<typeof groupByDate>[0][number]>;
                         history: Parameters<typeof setReservationHistory>[0];
@@ -365,6 +369,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                     useOnlineBooking: storeData.useOnlineBooking ?? false,
                     naverBookingEnabled: storeData.naverBookingEnabled ?? false,
                 });
+                setMessageSettings({messageTemplates: parseMessageTemplates(storeData.messageTemplates), bookingSlug: storeData.bookingSlug ?? null});
                 if (storeData && typeof storeData === 'object' && storeData.businessHours && Array.isArray(storeData.closedDates)) {
                     const rawPointSettings = storeData.pointSettings as StoreSettings['pointSettings'] & {mode?: string} | undefined;
                     setStoreSettings({
@@ -408,7 +413,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 // Keep the current in-memory data if loading fails.
                 setReservationsReady(true);
             });
-    }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
+    }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setMessageSettings, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
 
     // 데이터(서비스·담당자·예약)가 모두 준비될 때까지 오버레이로 가려 새로고침 플래시를 막음.
     // SSR/첫 렌더 모두 status==='loading'이라 하이드레이션 불일치가 없음.
@@ -446,6 +451,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
             {isBooting && (
                 <LoadingOverlay backdrop="solid" zIndex={9998} text={bootStatusText} />
             )}
+            <ReservationMessageLayer />
             <ToastContainer />
             {migrationData && (
                 <GuestMigrationLayer

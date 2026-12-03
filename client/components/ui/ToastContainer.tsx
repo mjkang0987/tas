@@ -1,7 +1,7 @@
-import {useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import styled, {keyframes, css} from 'styled-components';
-import {useToastStore, type Toast} from '../../store/toastStore';
+import {useToastStore, ACTION_TOAST_MS, TOAST_MS, type Toast} from '../../store/toastStore';
 
 export function ToastContainer() {
     const [mounted, setMounted] = useState(false);
@@ -22,18 +22,67 @@ export function ToastContainer() {
 
 function ToastItem({toast, onDismiss}: {toast: Toast; onDismiss: (id: string) => void}) {
     const ref = useRef<HTMLLIElement>(null);
+    const actionRef = useRef<HTMLButtonElement>(null);
+    const openerRef = useRef<HTMLElement | null>(null);
+    const autoFocusingRef = useRef(false);
+    const [paused, setPaused] = useState(false);
 
+    // 보통 토스트는 포커스를 가져가지 않는다 — 읽기는 aria-live 가 하고, 가져가면 쓰던 자리(입력 칸·레이어)를 잃는다.
+    // 버튼이 있는 토스트만 버튼으로 옮겨 키보드·낭독기로 바로 누르게 하고, 닫히면 원래 자리로 돌려준다.
+    // 다만 열린 창(aria-modal)이 있거나 입력 칸 안에 있으면 그 자리를 지킨다(WCAG 2.4.3) — 그때는 낭독과 창 안의 같은 버튼으로 간다.
     useEffect(() => {
-        ref.current?.focus();
-    }, []);
+        if (!toast.action) return;
+        const active = document.activeElement as HTMLElement | null;
+        openerRef.current = active;
+        // 누른 버튼이 사라져 포커스가 body 로 떨어졌어도 창은 열려 있을 수 있다 — 문서에서 찾는다
+        if (document.querySelector('[aria-modal="true"]')) return;
+        if (active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+        // 이미 다른 토스트 안에 있으면 그대로 둔다 — 그 버튼은 곧 사라져 돌아갈 자리가 못 된다(Tab 으로 닿는다)
+        if (active?.closest('[data-toast]')) return;
+        autoFocusingRef.current = true;
+        actionRef.current?.focus();
+        autoFocusingRef.current = false;
+    }, [toast.action]);
+
+    const close = useCallback(() => {
+        if (ref.current?.contains(document.activeElement) && openerRef.current?.isConnected) openerRef.current.focus();
+        onDismiss(toast.id);
+    }, [onDismiss, toast.id]);
+
+    // 마우스를 올리거나 포커스가 안에 있으면 시간을 멈춘다(WCAG 2.2.1).
+    useEffect(() => {
+        if (paused) return;
+        const timer = setTimeout(close, toast.action ? ACTION_TOAST_MS : TOAST_MS);
+        return () => clearTimeout(timer);
+    }, [paused, toast.action, close]);
 
     return (
-        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert">
+        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert" data-toast
+            // 마우스만 — 휴대폰은 톡 누르면 hover 가 남아 안 닫힌다
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true); }}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false); }}
+            // 우리가 옮긴 포커스로는 멈추지 않는다(안 그러면 영영 안 닫힌다). 사람이 들어오거나 키를 누르면 멈춘다.
+            onFocus={() => { if (!autoFocusingRef.current) setPaused(true); }}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false); }}
+            onKeyDown={(e) => {
+                if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+                setPaused(true);
+            }}>
             <ToastIcon type={toast.type} />
             <StyledMsg>{toast.message}</StyledMsg>
+            {toast.action ? (
+                <StyledAction ref={actionRef} type="button" onClick={() => {
+                    // 원래 자리로 먼저 돌려 둔다 — 열린 레이어가 그 자리를 기억했다가 닫힐 때 돌려준다(사라질 이 버튼 말고)
+                    if (openerRef.current?.isConnected) openerRef.current.focus();
+                    toast.action?.onClick();
+                    onDismiss(toast.id);
+                }}>
+                    {toast.action.label}
+                </StyledAction>
+            ) : null}
             <StyledClose
                 type="button"
-                onClick={() => onDismiss(toast.id)}
+                onClick={close}
                 aria-label="닫기"
             >×</StyledClose>
         </StyledItem>
@@ -112,6 +161,23 @@ const StyledItem = styled.li<{$type: Toast['type']}>`
 `;
 
 const StyledMsg = styled.span`flex: 1;`;
+
+// 흰 글자 토스트 위 테두리 버튼 — 바탕색과 상관없이 같은 모양
+const StyledAction = styled.button`
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    font-size: var(--small-font);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+`;
 
 const StyledClose = styled.button`
     background: none;

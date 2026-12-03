@@ -183,6 +183,13 @@ export const AsideMenuIcon = ({icon}: {icon: string}) => {
                     <path d="M12 7V12L15 15" />
                 </StyledMenuIcon>
             );
+        case 'message':
+            return (
+                <StyledMenuIcon viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 5.5H19C19.8 5.5 20.5 6.2 20.5 7V15C20.5 15.8 19.8 16.5 19 16.5H10L6 19.5V16.5H5C4.2 16.5 3.5 15.8 3.5 15V7C3.5 6.2 4.2 5.5 5 5.5Z" />
+                    <path d="M8 10H16M8 13H13" />
+                </StyledMenuIcon>
+            );
         case 'notice':
             return (
                 <StyledMenuIcon viewBox="0 0 24 24" aria-hidden="true">

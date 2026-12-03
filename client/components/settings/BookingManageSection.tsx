@@ -130,6 +130,8 @@ export function BookingManageSection() {
                 toast('저장 중 오류가 발생했습니다.');
                 return;
             }
+            // 안내 메시지의 {예약 조회 링크}가 바뀐 주소를 쓰게 한다.
+            useCalendarStore.setState({bookingSlug: trimmedSlug || null});
             toast('고객 예약 설정을 저장했습니다.');
         } catch {
             toast('네트워크 오류가 발생했습니다.');
