@@ -1,3 +1,4 @@
+import type {MessageTemplates} from '../features/messages/template';
 import type {Customer} from '../utils/customers';
 import {anonymizeCustomer, anonymizeCustomerReservation, mergeCustomersById} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
@@ -219,6 +220,16 @@ export function syncStoreInfo(
         jsonRequest('PATCH', storeNameI18n !== undefined ? {storeName, shopType, storeNameI18n} : {storeName, shopType}),
         '매장 정보 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.',
     );
+}
+
+export function syncMessageTemplates(messageTemplates: MessageTemplates): void {
+    if (shouldUseLocalDb()) {
+        updateLocalDbSnapshot((c) => ({...c, messageTemplates}));
+        return;
+    }
+
+    void requestServerSync('/api/store', jsonRequest('PATCH', {messageTemplates}),
+        '안내 메시지 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.');
 }
 
 export function syncStoreFeatures(patch: {usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean}): void {

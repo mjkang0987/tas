@@ -29,6 +29,7 @@ import {
     syncServiceSettings,
     syncStoreInfo,
     syncStoreFeatures,
+    syncMessageTemplates,
     syncStoreSettings,
     requestServerSync,
     jsonRequest,
@@ -62,6 +63,7 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
+import {messageKindForStatusChange, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
 
@@ -164,6 +166,12 @@ export interface CalendarState {
     naverBookingEnabled: boolean;
     storeSettings: StoreSettings;
     syncNotifications: SyncNotification[];
+    /** 예약 안내 메시지 문구 틀(고친 종류만, 없으면 기본 문구) */
+    messageTemplates: MessageTemplates;
+    /** 예약 페이지 주소(슬러그). 안내 메시지의 {예약 조회 링크}에 쓴다 */
+    bookingSlug: string | null;
+    /** 열린 안내 보내기 레이어(전역 하나) */
+    messageSheet: {reservationId: number; kind: MessageKind} | null;
 
     setToday: (v: FullType) => void;
     setTarget: (partial: Partial<DateType>) => void;
@@ -207,6 +215,12 @@ export interface CalendarState {
     }) => void;
     updateStoreFeatures: (patch: {usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean}) => void;
     setStoreSettings: (storeSettings: StoreSettings) => void;
+    setMessageSettings: (settings: {messageTemplates: MessageTemplates; bookingSlug: string | null}) => void;
+    updateMessageTemplates: (messageTemplates: MessageTemplates) => void;
+    openMessageSheet: (reservationId: number, kind: MessageKind) => void;
+    closeMessageSheet: () => void;
+    /** 상태를 바꾼 직후 "안내 보내기"를 토스트로 제안(강제 아님) */
+    offerReservationMessage: (reservationId: number, kind: MessageKind) => void;
     updateStoreBusinessHours: (hours: Partial<StoreSettings['businessHours']>) => void;
     updateStorePointSettings: (pointSettings: Partial<StoreSettings['pointSettings']>) => void;
     updateStoreClosedDates: (dates: string[]) => void;
@@ -460,6 +474,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     naverBookingEnabled: false,
     storeSettings: DEFAULT_STORE_SETTINGS,
     syncNotifications: [],
+    messageTemplates: {},
+    bookingSlug: null,
+    messageSheet: null,
 
     // 첫 진입에서만 기본 목록을 잡는다 — 그때 today 가 setView 보다 늦게 들어온다.
     // setToday 는 라우트가 바뀔 때마다 불리므로(LayoutComponent), 매번 잡으면
@@ -673,6 +690,20 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         syncStoreFeatures(patch);
     },
     setStoreSettings: (storeSettings) => set({storeSettings}),
+    setMessageSettings: ({messageTemplates, bookingSlug}) => set({messageTemplates, bookingSlug}),
+    updateMessageTemplates: (messageTemplates) => {
+        set({messageTemplates});
+        syncMessageTemplates(messageTemplates);
+    },
+    openMessageSheet: (reservationId, kind) => set({messageSheet: {reservationId, kind}}),
+    closeMessageSheet: () => set({messageSheet: null}),
+    offerReservationMessage: (reservationId, kind) => {
+        const done = kind === 'confirm' ? '예약을 확정했어요' : kind === 'cancel' ? '예약을 취소했어요' : '예약을 바꿨어요';
+        useToastStore.getState().show(done, 'success', {
+            label: '안내 보내기',
+            onClick: () => useCalendarStore.getState().openMessageSheet(reservationId, kind),
+        });
+    },
 
     updateStoreBusinessHours: (hours) =>
         set((state) => {
@@ -925,6 +956,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             return {...nextState, customerMap: nextCustomerMap};
         });
 
+        const offerKind = messageKindForStatusChange(prev, updated);
+        if (offerKind) useCalendarStore.getState().offerReservationMessage(updated.id, offerKind);
+
         if (nextReservationMap) {
             syncReservationState(nextReservationMap, nextHistory);
         }
@@ -1009,6 +1043,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             prevCustomerMap = state.customerMap;
             return {...nextState, customerMap: nextCustomerMap};
         });
+
+        const offerKind = messageKindForStatusChange(reservation, updated);
+        if (offerKind) useCalendarStore.getState().offerReservationMessage(updated.id, offerKind);
 
         if (nextReservationMap) {
             syncReservationState(nextReservationMap, nextHistory);

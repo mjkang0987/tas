@@ -31,6 +31,11 @@ function ToastItem({toast, onDismiss}: {toast: Toast; onDismiss: (id: string) =>
         <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert">
             <ToastIcon type={toast.type} />
             <StyledMsg>{toast.message}</StyledMsg>
+            {toast.action ? (
+                <StyledAction type="button" onClick={() => { toast.action?.onClick(); onDismiss(toast.id); }}>
+                    {toast.action.label}
+                </StyledAction>
+            ) : null}
             <StyledClose
                 type="button"
                 onClick={() => onDismiss(toast.id)}
@@ -112,6 +117,23 @@ const StyledItem = styled.li<{$type: Toast['type']}>`
 `;
 
 const StyledMsg = styled.span`flex: 1;`;
+
+// 흰 글자 토스트 위 테두리 버튼 — 바탕색과 상관없이 같은 모양
+const StyledAction = styled.button`
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    font-size: var(--small-font);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover { background: rgba(255, 255, 255, 0.15); }
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+`;
 
 const StyledClose = styled.button`
     background: none;
