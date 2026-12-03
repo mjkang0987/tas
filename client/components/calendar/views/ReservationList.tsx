@@ -79,7 +79,9 @@ const StyledList = styled.ul`
 
 /* 모바일 월 셀은 폭이 약 48px뿐이라 시간까지 넣으면 이름이 밀린다.
    담당자 색(왼쪽 굵은 테두리) + 고객명만 남겨 1줄로 눕히고, 나머지는 날짜 탭 → 예약 목록 레이어에서 본다. */
-const onMobile = (css: string) => `@media (max-width: 640px) { ${css} }`;
+// 태블릿에서 왼쪽 메뉴·목록을 펴면 칸이 모바일보다 좁아진다(768px 에서 약 42px). 그래서 창 폭만이 아니라
+// **칸 폭**(Month 의 칸이 container)이 이 선 아래여도 같은 모양으로 줄인다. 64px = 시간 32 + 간격 6 + 패딩 8 + 색바 5 + 이름 한 자.
+const onMobile = (css: string) => `@media (max-width: 640px) { ${css} } @container (max-width: 64px) { ${css} }`;
 
 const StyledItem = styled.button<{ $color: string; $inactive?: boolean; $noshow?: boolean }>`
     display: flex;
