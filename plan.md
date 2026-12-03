@@ -5,6 +5,46 @@
 
 ---
 
+## 진행 — 예약 안내 메시지 (`claude/reservation-notice-message`)
+
+### 요구 (지시자 2026-12-03)
+- 무료라 서버가 문자·알림톡을 보내지 않는다. 사장님이 손님에게 보낼 안내문을 준비해 주고, 사장님이 **복사 / 자기 폰 문자 / 카카오톡**으로 보낸다.
+- 문구 틀 3종: 예약 확정 · 예약 변경 · 예약 취소. 기본 문구를 두고 설정에서 고친다. "기본 문구로 되돌리기"(확인 창 뒤 실행).
+- 넣을 수 있는 값: `{고객명}` `{날짜}` `{시간}` `{서비스}` `{담당자}` `{매장명}` `{예약 조회 링크}`(예약 페이지를 켠 매장만).
+- 예약 상세에 "안내 보내기". 확정·취소·변경 직후엔 토스트 버튼으로 제안(강제 아님).
+- 안드로이드는 이 PR 뒤 같은 모양으로. iOS 는 이번에 안 함.
+
+### 상태 → 문구 종류
+- 상태 enum 은 `requested`(확정대기) · `active` · `completed` · `cancelled` · `noshow`.
+- 확정: 확정대기 → 예약확정(승인). 취소: 취소 · 거절(신청 거절도 손님에겐 취소). 변경: 날짜·시간·담당자·서비스를 바꿔 저장.
+- 노쇼·예약완료·결제는 제안하지 않는다(손님에게 보낼 일이 드묾). 상세의 "안내 보내기"에서는 아무 종류나 고를 수 있다.
+
+### 구현
+- 저장: 매장 단위 `Store.messageTemplatesJson`(JSON `{confirm?, change?, cancel?}`, 고친 종류만 저장, 없으면 기본 문구).
+  마이그레이션 `0027_store_message_templates`(`ADD COLUMN IF NOT EXISTS`, 가산만). **운영 적용은 사용자 허락 뒤, 머지 전에.**
+  `GET /api/store` 는 따로 try 로 읽어 컬럼이 없어도 부팅한다. `PATCH /api/store` 에 `messageTemplates`(오너).
+  게스트는 로컬 스냅샷(`messageTemplates`, 안드로이드 `local-db.v1.json` 과 같은 키).
+- 순수 모듈 `features/messages/template.ts`: 기본 문구, 값 목록, 채우기(값이 빈 변수만 있는 줄은 뺌), 저장값 정리, 문자 링크·기기 판단. + 테스트.
+- 화면
+  - 설정 메뉴 "안내 메시지"(`/settings/message`, 오너·게스트): 종류별 글 칸 + 넣을 값 버튼 안내 + 저장 + 기본 문구로 되돌리기(`ConfirmDialog`).
+  - 보내기 레이어(전역 하나, `_app` 에서 띄움 — 예약 상세가 다섯 화면에 따로 있어서): 종류 고르기(네이티브 라디오) · 미리보기 글 칸(그 자리에서 고침) · 복사하기 / 문자 보내기 / 카카오톡으로 보내기.
+  - 토스트에 동작 버튼 하나(선택). 동작이 있는 토스트는 더 오래 남긴다.
+  - 문자: 휴대폰은 `sms:번호?body=`. 번호가 없으면 받는 사람 없이 연다(문자 앱에서 고름). PC 는 복사 + "휴대폰 문자에 붙여 넣어 주세요".
+  - 카카오톡: 휴대폰 웹은 `navigator.share`(시스템 공유 시트에서 카카오톡 고름), PC·미지원은 복사 + "카카오톡에 붙여 넣어 주세요". Kakao SDK 안 씀.
+  - 예약 조회 링크 = `https://<지금 주소>/book/<슬러그>?m=lookup`(손님이 이름·전화로 조회). 예약별 관리 링크(`publicToken`)는 목록 응답에 없어 쓰지 않는다.
+- 승인·거절은 성공 뒤 페이지를 새로고침하므로 제안을 `sessionStorage` 에 남겼다가 새로고침 뒤 토스트로 띄운다.
+
+### 영향 파일
+- `server/prisma/schema.prisma` · `server/prisma/migrations/0027_store_message_templates/` · `server/api/store.ts`
+- `client/features/messages/template.ts`(+test) · `client/features/local-db/*` · `client/store/calendarStore*.ts` · `client/store/toastStore.ts` · `client/components/ui/ToastContainer.tsx`
+- `client/pages/_app.tsx` · `client/pages/settings.tsx` · `client/components/layout/settingsMenu.ts` · `AsideMenuIcon.tsx`
+- `client/components/settings/MessageTemplateSection.tsx`(새) · `client/components/calendar/overlays/ReservationMessageLayer.tsx`(새) · `ReservationDetail*.tsx`
+
+### 범위 밖
+- 게스트 → 로그인 이전(`/api/migrate-local`)에 문구 싣기. 예약 새로 만든 직후 제안. 다국어 문구.
+
+---
+
 ## PR 대기: 손님 예약 페이지 다국어 빈틈 (`claude/book-i18n-gaps`, v0.66.7)
 - 배경: 2026-12-03 손님용 실제 예약 페이지를 여는 방향. 예약 페이지는 이미 한·영·일·중(#134)인데 아래가 비어 있었다.
 - 한 것
