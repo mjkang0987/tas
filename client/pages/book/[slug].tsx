@@ -9,7 +9,7 @@ import {normalizeTel} from '../../features/customers/model';
 import {
     BOOK_STRINGS, formatBookDateLabel, formatDurationL, formatPriceL,
     localizedStoreLabels, lookupStatusL, dowLabelL, todayLabelL,
-    pickI18n, bookHref, bookRoute, type I18nText,
+    pickI18n, bookHref, bookRoute, serviceSummaryL, splitServiceSummary, type I18nText, type ServiceNameI18n,
 } from '../../features/booking/i18n';
 import {bookBaseForHost, resolveHostFromHeaders} from '../../features/booking/routing';
 import {SeoHead} from '../../components/ui/SeoHead';
@@ -77,6 +77,7 @@ interface LookupResult {
     startTime: string;
     endTime: string;
     serviceSummary: string;
+    serviceNames?: ServiceNameI18n[]; // 요약을 서비스별로 쪼갠 것 + 번역(표시용)
 }
 type BookView = 'home' | 'new' | 'lookup';
 // 하루 예약현황(용량표). /api/book/[slug]/day 응답.
@@ -445,7 +446,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
                     <StyledSummary>
                         <StyledSummaryRow><span>{t.date}</span><StyledSummaryValue>{result.date}</StyledSummaryValue></StyledSummaryRow>
                         <StyledSummaryRow><span>{t.time}</span><StyledSummaryValue>{result.startTime} ~ {result.endTime}</StyledSummaryValue></StyledSummaryRow>
-                        <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{result.serviceSummary}</StyledSummaryValue></StyledSummaryRow>
+                        <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{serviceSummaryL(splitServiceSummary(result.serviceSummary, info.services), lang, result.serviceSummary)}</StyledSummaryValue></StyledSummaryRow>
                     </StyledSummary>
                     <StyledNotice>{t.reserveDoneNoticePrefix}<strong>{t.reserveDoneNoticeStrong}</strong>{t.reserveDoneNoticeSuffix}</StyledNotice>
                     {doneDisplay && <StyledNotice>{doneDisplay}</StyledNotice>}
@@ -517,7 +518,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
                                             {lookupStatusL(r.status, lang)}
                                         </StyledLookupStatus>
                                         <StyledLookupWhen>{r.date} · {r.startTime}~{r.endTime}</StyledLookupWhen>
-                                        <StyledLookupSvc>{r.serviceSummary}</StyledLookupSvc>
+                                        <StyledLookupSvc>{serviceSummaryL(r.serviceNames, lang, r.serviceSummary)}</StyledLookupSvc>
                                     </StyledLookupItem>
                                 ))}
                             </StyledLookupList>

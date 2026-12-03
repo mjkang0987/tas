@@ -7,7 +7,7 @@ import styled from 'styled-components';
 
 import {
     BOOK_STRINGS, formatDurationL, formatPriceL, localizedStoreLabels,
-    statusLabelL, dowLabelL, todayLabelL, pickI18n, type I18nText,
+    statusLabelL, dowLabelL, todayLabelL, pickI18n, serviceSummaryL, type I18nText, type ServiceNameI18n,
     benefitTextL, benefitMembershipL, benefitCouponL,
 } from '../../../../features/booking/i18n';
 import type {CustomerBenefits} from '../../../../features/customers/benefits';
@@ -25,6 +25,7 @@ interface PendingChange {
     startTime: string;
     endTime: string;
     serviceSummary: string;
+    serviceNames?: ServiceNameI18n[];
 }
 interface ReservationView {
     status: 'active' | 'completed' | 'cancelled' | 'noshow' | 'requested';
@@ -32,9 +33,12 @@ interface ReservationView {
     startTime: string;
     endTime: string;
     serviceSummary: string;
+    serviceNames?: ServiceNameI18n[]; // 요약을 서비스별로 쪼갠 것 + 번역(표시용)
     assigneeName: string | null;
+    assigneeNameI18n?: I18nText;
     customerName: string | null;
     storeName: string;
+    storeNameI18n?: I18nText;
     shopType: string | null;
     slug: string | null;
     pendingAction: 'none' | 'cancel' | 'change';
@@ -49,8 +53,8 @@ interface ReservationView {
     benefits: CustomerBenefits | null;
 }
 
-interface BookServiceInfo {name: string; category: string; duration: number; price: number}
-interface BookAssigneeInfo {id: string; name: string; color: string | null; offDays: number[]}
+interface BookServiceInfo {name: string; nameI18n?: I18nText; category: string; duration: number; price: number}
+interface BookAssigneeInfo {id: string; name: string; nameI18n?: I18nText; color: string | null; offDays: number[]}
 interface BookBusinessHour {dayIndex: number; openTime: string; closeTime: string; enabled: boolean}
 interface BookStoreInfo {
     storeName: string;
@@ -255,11 +259,15 @@ export default function ReservationManagePage({bookBase}: ReservationManagePageP
             : reservation.status === 'cancelled' ? t.decisionCancelledDefault
             : '');
 
+    // 오너가 넣은 번역(없으면 한국어).
+    const storeDisplay = pickI18n(reservation.storeNameI18n, lang, reservation.storeName);
+    const assigneeDisplay = reservation.assigneeName ? pickI18n(reservation.assigneeNameI18n, lang, reservation.assigneeName) : '';
+
     return (
         <StyledWrap>
-            <SeoHead title={`${reservation.storeName} · ${t.myReservation}`} noindex />
+            <SeoHead title={`${storeDisplay} · ${t.myReservation}`} noindex />
             <StyledCard>
-                <StyledStore>{reservation.storeName}</StyledStore>
+                <StyledStore>{storeDisplay}</StyledStore>
                 <StyledTitle>{t.myReservation}</StyledTitle>
 
                 <StyledStatusBadge $status={reservation.status}>{statusLabelL(reservation.status, lang)}</StyledStatusBadge>
@@ -267,8 +275,8 @@ export default function ReservationManagePage({bookBase}: ReservationManagePageP
                 <StyledSummary>
                     <StyledSummaryRow><span>{t.date}</span><StyledSummaryValue>{reservation.date}</StyledSummaryValue></StyledSummaryRow>
                     <StyledSummaryRow><span>{t.time}</span><StyledSummaryValue>{reservation.startTime} ~ {reservation.endTime}</StyledSummaryValue></StyledSummaryRow>
-                    <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{reservation.serviceSummary}</StyledSummaryValue></StyledSummaryRow>
-                    {reservation.assigneeName && <StyledSummaryRow><span>{labels.assignee}</span><StyledSummaryValue>{reservation.assigneeName}</StyledSummaryValue></StyledSummaryRow>}
+                    <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{serviceSummaryL(reservation.serviceNames, lang, reservation.serviceSummary)}</StyledSummaryValue></StyledSummaryRow>
+                    {assigneeDisplay && <StyledSummaryRow><span>{labels.assignee}</span><StyledSummaryValue>{assigneeDisplay}</StyledSummaryValue></StyledSummaryRow>}
                 </StyledSummary>
 
                 {benefits && (benefits.memberships.length > 0 || benefits.coupons.length > 0) && (
@@ -317,7 +325,7 @@ export default function ReservationManagePage({bookBase}: ReservationManagePageP
                         {reservation.pendingAction === 'cancel' && t.pendingCancel}
                         {reservation.pendingAction === 'change' && reservation.pendingChange && (
                             <>{t.pendingChangePrefix}<br />
-                            {t.requestLabel}: {reservation.pendingChange.date} {reservation.pendingChange.startTime}~{reservation.pendingChange.endTime} ({reservation.pendingChange.serviceSummary})</>
+                            {t.requestLabel}: {reservation.pendingChange.date} {reservation.pendingChange.startTime}~{reservation.pendingChange.endTime} ({serviceSummaryL(reservation.pendingChange.serviceNames, lang, reservation.pendingChange.serviceSummary)})</>
                         )}
                     </StyledNotice>
                 )}
@@ -355,7 +363,7 @@ export default function ReservationManagePage({bookBase}: ReservationManagePageP
                                                 const off = date ? a.offDays.includes(clientDayIndex(date)) : false;
                                                 return (
                                                     <PillChip key={a.id} type="button" $on={assigneeId === a.id} aria-pressed={assigneeId === a.id} disabled={off} title={off ? t.dayOffTitle : undefined} onClick={() => pickChangeAssignee(a.id)}>
-                                                        {a.name}{off && <LabelBadge $tone="neutral">{t.dayOff}</LabelBadge>}
+                                                        {pickI18n(a.nameI18n, lang, a.name)}{off && <LabelBadge $tone="neutral">{t.dayOff}</LabelBadge>}
                                                     </PillChip>
                                                 );
                                             })}
@@ -385,7 +393,7 @@ export default function ReservationManagePage({bookBase}: ReservationManagePageP
                                         const on = selectedServices.includes(s.name);
                                         return (
                                             <ServiceChoiceChip key={s.name} type="button" $on={on} aria-pressed={on} onClick={() => toggleService(s.name)}>
-                                                <span className="nm">{s.name}</span>
+                                                <span className="nm">{pickI18n(s.nameI18n, lang, s.name)}</span>
                                                 <span className="mt">{formatDurationL(s.duration, lang)} · {formatPriceL(s.price, lang)}</span>
                                             </ServiceChoiceChip>
                                         );
