@@ -137,7 +137,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     const [lang, setLang] = useBookLang(bookBase);
     const t = BOOK_STRINGS[lang];
     // 언어별 설명·hreflang. 매장 정보는 클라이언트에서 받아오므로 서버 HTML(로딩 분기)에도 이것만은 싣는다.
-    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug) : undefined};
+    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug.toLowerCase()) : undefined};
 
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
@@ -821,7 +821,9 @@ export const getServerSideProps: GetServerSideProps<BookingPageProps> = async ({
     const lang = isBookLang(query.lang) ? query.lang : 'ko';
     const slug = typeof query.slug === 'string' ? query.slug.toLowerCase() : '';
     // 미리보기 카드 제목용 매장 이름만 읽는다. 조회가 실패해도 페이지는 일반 예약 문구로 뜬다.
-    const store = await findBookableStore(slug).catch(() => null);
+    // 브라우저 안 이동(탭·언어 전환의 데이터 요청)은 _document 를 다시 안 그려 카드가 쓰이지 않으니 DB 를 건너뛴다.
+    const isDataRequest = !!req.headers['x-nextjs-data'];
+    const store = isDataRequest ? null : await findBookableStore(slug).catch(() => null);
     const storeName = store ? pickI18n(parseI18nText(store.nameI18nJson), lang, store.name) : null;
     return {
         props: {

@@ -17,8 +17,8 @@ const {default: ReservationDocument} = await import('../../pages/_document');
 
 const STORE = {id: 's1', name: 'HAIR SALON 김은', nameI18nJson: {en: 'HAIR SALON KIMEUN', ja: 'ヘアサロン キムウン'}, shopType: null};
 
-async function ssr(query: Record<string, string>, page = '/book/[slug]') {
-    const ctx = {req: {headers: {host: 'localhost:3000'}}, query} as never;
+async function ssr(query: Record<string, string>, page = '/book/[slug]', headers: Record<string, string> = {}) {
+    const ctx = {req: {headers: {host: 'localhost:3000', ...headers}}, query} as never;
     const result = await getServerSideProps(ctx) as {props: unknown};
     const doc = new (ReservationDocument as unknown as new () => {props: unknown; render: () => unknown})();
     doc.props = {__NEXT_DATA__: {page, query, props: {pageProps: result.props}}};
@@ -62,6 +62,11 @@ describe('예약 페이지 서버 HTML 미리보기 카드', () => {
         findBookableStore.mockRejectedValue(new Error('db down'));
         const html = await ssr({slug: 'hairsalonkimeun'});
         expect(metas(html, 'og:title')).toEqual(['온라인 예약']);
+    });
+
+    it('브라우저 안 이동(데이터 요청)은 매장을 안 읽는다', async () => {
+        await ssr({slug: 'hairsalonkimeun', lang: 'en'}, '/book/[slug]', {'x-nextjs-data': '1'});
+        expect(findBookableStore).not.toHaveBeenCalled();
     });
 
     it('예약 관리 링크 등 og 가 없는 페이지는 사이트 공통 카드 그대로', async () => {
