@@ -3,11 +3,17 @@ import {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/router';
 import {useSession} from 'next-auth/react';
-import {useCalendarStore} from '../../../store/calendarStore';
+import {serverReservationId, useCalendarStore} from '../../../store/calendarStore';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
 
-import type {PaymentEntry, PaymentMethod, Reservation, ReservationHistoryEntry, ReservationMap, ReservationStatus} from '../../../utils/reservations';
-import {findOverlap, hasCompletedPayment, isOnlineReservation} from '../../../utils/reservations';
+import type {PaymentEntry, Reservation, ReservationHistoryEntry, ReservationMap, ReservationStatus} from '../../../utils/reservations';
+import {findOverlap, hasCompletedPayment, isOnlineReservation, isRevenuePaymentMethod} from '../../../utils/reservations';
+import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
+import {useToastStore} from '../../../store/toastStore';
+import {useSingleFlight} from '../../../hooks/useSingleFlight';
+import {computeCouponDiscount} from '../../../features/coupons/model';
+import type {BenefitCoupon, BenefitMembership} from '../../../features/customers/benefits';
+import {formatTimestamp} from '../../../features/reservations/model';
 import {isNewCustomerVisit} from '../../../utils/customers';
 import type {CustomerMap} from '../../../utils/customers';
 import {buildAssigneeNameMap, getAssigneeAvailabilityState, getAssigneeColor, splitAssigneesByStatus} from '../../../utils/assignees';
@@ -47,10 +53,8 @@ import {
 import {ReservationDetailHeader} from './ReservationDetailHeader';
 import {ReservationDetailFooterActions} from './ReservationDetailFooterActions';
 import {ReservationDetailPaymentLayer} from './ReservationDetailPaymentLayer';
-import type {PointAwardDraft, ReservationDetailMode} from './reservationDetailTypes';
+import type {PaymentEntryDraft, PointAwardDraft, ReservationDetailMode} from './reservationDetailTypes';
 import {
-    formatPaymentEntries,
-    formatTimestamp,
     getChangedFields,
     getHistoryDiffs,
     getPaymentEntries,
@@ -166,7 +170,7 @@ export const ReservationDetail = ({
     const [isPriceManual, setIsPriceManual] = useState(false);
     const draftReservation = buildDraftReservation(sourceReservation, form);
     const displayPrice = resolveReservationPrice(draftReservation);
-    const [paymentEntries, setPaymentEntries] = useState<Array<{ method: PaymentMethod | ''; amount: string }>>(
+    const [paymentEntries, setPaymentEntries] = useState<PaymentEntryDraft[]>(
         () => getPaymentEntryDrafts(sourceReservation, displayPrice, sourceReservation.naverDeposit ?? 0)
     );
     const [isPointAwardManual, setIsPointAwardManual] = useState(false);
@@ -205,7 +209,6 @@ export const ReservationDetail = ({
         : '#8E8E93';
     const normalizedPaymentEntries = getPaymentEntries(sourceReservation);
     const paymentCompleted = hasCompletedPayment(sourceReservation);
-    const paymentLines = formatPaymentEntries(normalizedPaymentEntries);
     const showPointAward = storeSettings.pointSettings.enableServiceRate;
 
     const handleChange = (field: keyof ReservationDetailFormState, value: string) => {
@@ -342,11 +345,12 @@ export const ReservationDetail = ({
         setMode('view');
     };
 
-    const syncPointAward = (entries: Array<{ method: PaymentMethod | ''; amount: string }>) => {
+    const syncPointAward = (entries: PaymentEntryDraft[]) => {
         if (!storeSettings.pointSettings.enableServiceRate || isPointAwardManual) return;
 
+        // 받은 돈에만 적립한다 — 적립금·할인(쿠폰)으로 낸 만큼은 빼고 계산.
         const nonPointPaidAmount = entries.reduce((sum, entry) => {
-            if (!entry.method || entry.method === '적립금') return sum;
+            if (!entry.method || !isRevenuePaymentMethod(entry.method)) return sum;
             return sum + (Number(entry.amount.replace(/[^0-9]/g, '')) || 0);
         }, 0);
 
@@ -357,13 +361,117 @@ export const ReservationDetail = ({
         }));
     };
 
-    const handlePaymentEntriesChange = (nextEntries: Array<{ method: PaymentMethod | ''; amount: string }>) => {
+    const handlePaymentEntriesChange = (nextEntries: PaymentEntryDraft[]) => {
         setPaymentEntries(nextEntries);
         syncPointAward(nextEntries);
         setError(null);
     };
 
-    const handlePaymentSave = () => {
+    // ── 쿠폰 ── 이 고객이 쓸 수 있는 쿠폰 + 이 예약에 이미 쓴 쿠폰(사용됨이라 목록엔 없다)
+    const {benefits} = useCustomerBenefits(customer?.id);
+    const usedCoupon = sourceReservation.usedCoupon;
+    const couponOptions = useMemo<BenefitCoupon[]>(() => {
+        const usable = benefits?.coupons ?? [];
+        return usedCoupon && !usable.some((c) => c.id === usedCoupon.id) ? [usedCoupon, ...usable] : usable;
+    }, [benefits, usedCoupon]);
+    const paymentExpectedAmount = displayPrice - (sourceReservation.naverDeposit ?? 0);
+    // 결제 줄 합계가 맞춰야 할 금액. '네이버 예약금' 줄이 있으면 그 줄이 예약금을 이미 담으니 서비스 금액 전체,
+    // 없으면 예약금을 뺀 실결제 금액. (기본 줄은 예약금 줄을 넣어 전체 금액이 되는데, 검사는 실결제만 받아 저장이 막혔다.)
+    // 금액이 0 인 줄은 저장 때 빠지므로 판정에서도 뺀다 — 자동 채우기와 저장 검사가 같은 기준을 쓰게.
+    const paymentTargetFor = (entries: Array<{method: string; amount: string | number}>) => (
+        entries.some((entry) => entry.method === '네이버 예약금' && Number(String(entry.amount).replace(/[^0-9]/g, '')) > 0)
+            ? displayPrice
+            : paymentExpectedAmount
+    );
+    const selectedCouponId = paymentEntries.find((entry) => entry.couponId)?.couponId ?? '';
+
+    // ── 회원권 ── 쓸 수 있는 회원권 + 이 예약에 이미 쓴 회원권
+    const usedMembership = sourceReservation.usedMembership;
+    const membershipOptions = useMemo<BenefitMembership[]>(() => {
+        const usable = benefits?.memberships ?? [];
+        return usedMembership && !usable.some((m) => m.id === usedMembership.id) ? [usedMembership, ...usable] : usable;
+    }, [benefits, usedMembership]);
+    const selectedMembershipId = paymentEntries.find((entry) => entry.membershipId)?.membershipId ?? '';
+    const toAmount = (value: string) => Number(value.replace(/[^0-9]/g, '')) || 0;
+
+    // 회원권을 고르면 남은 금액 전부를 '회원권' 줄로 낸다(쿠폰·네이버 예약금 줄은 그대로, 직접 입력 줄은 걷음).
+    // 빼면 남은 금액을 직접 입력 줄 하나로 돌려 놓는다.
+    const handleSelectMembership = (membershipId: string) => {
+        const kept = paymentEntries.filter((entry) => !entry.membershipId && (entry.couponId || entry.method === '네이버 예약금'));
+        const keptTotal = kept.reduce((sum, entry) => sum + toAmount(entry.amount), 0);
+        const remainder = String(Math.max(paymentTargetFor(kept) - keptTotal, 0));
+        handlePaymentEntriesChange(membershipId
+            ? [...kept, {method: '회원권', amount: remainder, membershipId}]
+            : [...kept, {method: '', amount: remainder}]);
+    };
+
+    // 쿠폰 줄을 넣거나 빼고, 직접 입력하는 결제 줄이 하나뿐이면 남은 금액으로 맞춘다(네이버 예약금·쿠폰 줄은 그대로).
+    const handleSelectCoupon = (couponId: string) => {
+        const others = paymentEntries.filter((entry) => !entry.couponId);
+        let discountEntry: PaymentEntryDraft | null = null;
+        if (couponId) {
+            const coupon = couponOptions.find((c) => c.id === couponId);
+            const discount = coupon ? computeCouponDiscount(coupon, paymentExpectedAmount) : null;
+            if (!coupon || discount == null) {
+                setError({field: 'general', message: '이 결제 금액에는 쓸 수 없는 쿠폰입니다.'});
+                return;
+            }
+            discountEntry = {method: '할인', amount: String(discount), couponId};
+        }
+        const editable = others.filter((entry) => entry.method !== '네이버 예약금');
+        const next = [...others];
+        if (editable.length === 1) {
+            const fixed = next
+                .filter((entry) => entry !== editable[0])
+                .reduce((sum, entry) => sum + (Number(entry.amount.replace(/[^0-9]/g, '')) || 0), 0);
+            const remainder = paymentTargetFor(next) - fixed - (discountEntry ? Number(discountEntry.amount) : 0);
+            next[next.indexOf(editable[0])] = {...editable[0], amount: String(Math.max(remainder, 0))};
+        }
+        handlePaymentEntriesChange(discountEntry ? [...next, discountEntry] : next);
+    };
+
+    // 결제 저장 중 연타 방지(쿠폰 사용 요청이 두 번 가지 않게).
+    const paymentFlight = useSingleFlight();
+    const toast = useToastStore((s) => s.show);
+    const postMembershipUse = async (membershipId: string, action: 'use' | 'restore') => {
+        // 방금 만든 예약이면 서버 번호가 정해질 때까지 기다린다 — 화면 번호가 다른 예약의 번호일 수 있다.
+        const reservationId = await serverReservationId(sourceReservation.id);
+        if (reservationId == null) return '예약이 아직 저장되지 않았습니다. 새로고침 후 다시 시도해 주세요.';
+        const res = await fetch('/api/membership-use', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({membershipId, action, reservationId}),
+        });
+        if (res.ok) return null;
+        const err = await res.json().catch(() => null) as {error?: string} | null;
+        return err?.error ?? '회원권 처리에 실패했습니다.';
+    };
+    const postCouponUse = async (couponId: string, action: 'use' | 'restore') => {
+        const reservationId = await serverReservationId(sourceReservation.id);
+        if (reservationId == null) return '예약이 아직 저장되지 않았습니다. 새로고침 후 다시 시도해 주세요.';
+        const res = await fetch('/api/coupon-use', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            // 되돌릴 때도 예약을 보낸다 — 서버가 이 예약에 쓴 쿠폰인지 확인한다(다른 예약에 다시 쓴 쿠폰을 풀지 않게).
+            body: JSON.stringify({couponId, action, reservationId}),
+        });
+        if (res.ok) return null;
+        const err = await res.json().catch(() => null) as {error?: string} | null;
+        return err?.error ?? '쿠폰 처리에 실패했습니다.';
+    };
+
+    const handlePaymentSave = () => paymentFlight.run(async () => {
+        // 금액은 있는데 결제종류를 안 고른 줄 — 그대로 두면 합계에서 조용히 빠져 "합계가 맞지 않는다"로만 보였다.
+        const unselectedAmount = paymentEntries
+            .filter((entry) => !entry.method)
+            .reduce((sum, entry) => sum + toAmount(entry.amount), 0);
+        if (unselectedAmount > 0) {
+            // 줄이 하나뿐이면 지울 수 없으니(지우면 빈 줄이 다시 생긴다) 고르라고만 한다.
+            const advice = paymentEntries.length > 1 ? '결제 종류를 선택하거나 그 줄을 삭제해 주세요.' : '결제 종류를 선택해 주세요.';
+            setError({field: 'general', message: `결제 종류를 선택하지 않은 금액(${formatPrice(unselectedAmount)})이 있습니다. ${advice}`});
+            return;
+        }
+
         const normalizedEntries = paymentEntries
             .map((entry) => ({
                 method: entry.method,
@@ -372,15 +480,27 @@ export const ReservationDetail = ({
             .filter((entry): entry is PaymentEntry => !!entry.method && entry.amount > 0);
 
         if (normalizedEntries.length === 0) {
-            setError({field: 'general', message: '결제종류와 금액을 입력해주세요.'});
+            setError({field: 'general', message: '결제 종류와 금액을 입력해 주세요.'});
             return;
         }
 
         const paymentTotal = normalizedEntries.reduce((sum, entry) => sum + entry.amount, 0);
-        const expectedAmount = displayPrice - (sourceReservation.naverDeposit ?? 0);
+        const expectedAmount = paymentTargetFor(normalizedEntries);
+        // 예약금 줄은 실제 네이버 예약금과 같아야 한다 — 다르면 합계는 맞아도 받은 돈이 틀린다.
+        const depositRows = normalizedEntries.filter((entry) => entry.method === '네이버 예약금');
+        const naverDeposit = sourceReservation.naverDeposit ?? 0;
+        if (naverDeposit > 0 && depositRows.length > 0 && depositRows.reduce((sum, entry) => sum + entry.amount, 0) !== naverDeposit) {
+            setError({field: 'general', message: `네이버 예약금은 ${formatPrice(naverDeposit)}입니다.`});
+            return;
+        }
 
         if (paymentTotal !== expectedAmount) {
-            setError({field: 'general', message: `결제 금액 합계(${formatPrice(paymentTotal)})가 ${labels.service} 금액(${formatPrice(expectedAmount)})과 일치하지 않습니다.`});
+            const gap = expectedAmount - paymentTotal;
+            setError({
+                field: 'general',
+                // 예약금을 뺀 실결제 기준이면 서비스 금액과 숫자가 달라 결제 레이어의 '실결제'와 같은 말로 부른다.
+                message: `결제 금액이 ${formatPrice(Math.abs(gap))} ${gap > 0 ? '부족합니다' : '많습니다'}. (입력 ${formatPrice(paymentTotal)} / ${expectedAmount === displayPrice ? `${labels.service} 금액` : '실결제 금액'} ${formatPrice(expectedAmount)})`,
+            });
             return;
         }
 
@@ -399,12 +519,49 @@ export const ReservationDetail = ({
             return;
         }
 
+        // 쿠폰이 바뀌었으면 새 쿠폰을 먼저 쓰고(실패하면 저장 중단), 그다음 예전 쿠폰을 되돌린다.
+        // 금액이 0 인 줄은 저장되지 않는다 — 그 줄의 쿠폰·회원권을 쓰면 결제 줄 없이 소모만 된다.
+        const nextCouponId = paymentEntries.find((entry) => entry.couponId && toAmount(entry.amount) > 0)?.couponId;
+        const prevCouponId = usedCoupon?.id;
+        if (nextCouponId !== prevCouponId) {
+            if (nextCouponId) {
+                const useError = await postCouponUse(nextCouponId, 'use');
+                if (useError) {
+                    setError({field: 'general', message: useError});
+                    return;
+                }
+            }
+            if (prevCouponId) {
+                const restoreError = await postCouponUse(prevCouponId, 'restore');
+                if (restoreError) toast(`이전 쿠폰을 되돌리지 못했습니다: ${restoreError}`, 'error');
+            }
+        }
+
+        // 회원권도 같은 순서 — 새 회원권 1회 사용(실패하면 저장 중단) → 예전 회원권 되돌리기.
+        const nextMembershipId = paymentEntries.find((entry) => entry.membershipId && toAmount(entry.amount) > 0)?.membershipId;
+        const prevMembershipId = usedMembership?.id;
+        if (nextMembershipId !== prevMembershipId) {
+            if (nextMembershipId) {
+                const useError = await postMembershipUse(nextMembershipId, 'use');
+                if (useError) {
+                    setError({field: 'general', message: useError});
+                    return;
+                }
+            }
+            if (prevMembershipId) {
+                const restoreError = await postMembershipUse(prevMembershipId, 'restore');
+                if (restoreError) toast(`이전 회원권을 되돌리지 못했습니다: ${restoreError}`, 'error');
+            }
+        }
+
         onUpdate(sourceReservation, {
             ...sourceReservation,
             paymentCompleted: true,
             paymentMethod: normalizedEntries[0].method,
             paymentEntries: normalizedEntries,
             pointEarned: nextPointEarned,
+            usedCoupon: nextCouponId ? couponOptions.find((c) => c.id === nextCouponId) : undefined,
+            usedMembership: nextMembershipId ? membershipOptions.find((m) => m.id === nextMembershipId) : undefined,
         });
 
         if (customer && (pointUsageDiff !== 0 || pointEarnDiff !== 0)) {
@@ -436,7 +593,7 @@ export const ReservationDetail = ({
 
         setError(null);
         setMode('view');
-    };
+    });
 
     const handleCancel = () => {
         const nextForm = buildReservationFormState(sourceReservation);
@@ -539,7 +696,7 @@ export const ReservationDetail = ({
                     displayAssigneeColor={displayAssigneeColor}
                     isNewCustomer={isNewCustomerVisit(customer?.firstVisitDate, sourceReservation.date)}
                     paymentCompleted={paymentCompleted}
-                    paymentLines={paymentLines}
+                    paymentEntries={normalizedPaymentEntries}
                     historyCount={thisHistory.length}
                     serviceColorMap={serviceColorMap}
                     onCustomerClick={onCustomerClick}
@@ -667,7 +824,22 @@ export const ReservationDetail = ({
                         }));
                         setError(null);
                     }}
+                    couponOptions={couponOptions}
+                    selectedCouponId={selectedCouponId}
+                    onSelectCoupon={handleSelectCoupon}
+                    membershipOptions={membershipOptions}
+                    selectedMembershipId={selectedMembershipId}
+                    onSelectMembership={handleSelectMembership}
                     onRemoveEntry={(index) => {
+                        // 쿠폰 줄을 지우면 쿠폰 선택도 푼다(남은 금액 다시 맞춤).
+                        if (paymentEntries[index]?.couponId) {
+                            handleSelectCoupon('');
+                            return;
+                        }
+                        if (paymentEntries[index]?.membershipId) {
+                            handleSelectMembership('');
+                            return;
+                        }
                         handlePaymentEntriesChange(
                             paymentEntries.length > 1
                                 ? paymentEntries.filter((_, itemIndex) => itemIndex !== index)
@@ -729,6 +901,7 @@ export const ReservationDetail = ({
                         isCompleted={isCompleted}
                         paymentCompleted={paymentCompleted}
                         isNaverBooking={isNaverBooking}
+                        isCustomerDeleted={!!customer?.deleted}
                         onConfirmBooking={() => openWithReason('approving')}
                         onApproveReservation={() => decideBooking('approve')}
                         onRejectBooking={() => openWithReason('rejecting')}
@@ -808,7 +981,7 @@ export const ReservationDetail = ({
                     <StyledActionButton type="button" $primary onClick={() => {
                         setIsRestoringOpen(false);
                         onRestore(sourceReservation);
-                    }}>확인</StyledActionButton>
+                    }}>예약전환</StyledActionButton>
                 </StyledFooter>
             </StyledRestoreModal>
         </StyledRestoreOverlay>

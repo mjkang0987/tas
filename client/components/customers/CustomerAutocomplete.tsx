@@ -113,7 +113,7 @@ const StyledSuggestionWrap = styled.div`
   z-index: 10;
   margin: 4px 0 0;
   max-height: 160px;
-  background-color: var(--white-color);
+  background-color: var(--surface-color);
   border: 1px solid var(--light-gray-color);
   border-radius: 4px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
@@ -157,6 +157,6 @@ const StyledSuggestionTel = styled.span`
 const StyledNoResult = styled.li`
   padding: 8px 10px;
   font-size: var(--small-font);
-  color: var(--gray-color);
+  color: var(--dark-gray-color2); /* 흰 바탕 4.7:1(예전 --gray-color 1.4) */
   text-align: center;
 `;

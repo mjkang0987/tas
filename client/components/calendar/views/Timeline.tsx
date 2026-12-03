@@ -17,9 +17,11 @@ import {buildAssigneeColorMap} from '../../../utils/assignees';
 import {isNewCustomerVisit} from '../../../utils/customers';
 import {buildServiceColorMap} from '../../../utils/services';
 import {getTimelineRange} from '../../../utils/timelineRange';
+import {getStoreClosedKind, STORE_CLOSED_LABEL, type StoreClosedKind} from '../../../features/store-settings/model';
+import {storeClosedCss} from './storeClosedCss';
 
 import type {Reservation} from '../../../utils/reservations';
-import {isOnlineReservation, toDateKey} from '../../../utils/reservations';
+import {toDateKey} from '../../../utils/reservations';
 import {TimelineCluster} from './TimelineCluster';
 import {TimelineClusterLayer, type TimelineClusterData} from './TimelineClusterLayer';
 import {
@@ -29,8 +31,9 @@ import {TimelineDragGhost, TimelineReservationCard} from './TimelineReservationC
 import type {PendingMove} from './timelineDrag';
 import {buildTimelineEntries} from './timelineEntries';
 import {useTimelineDrag} from './useTimelineDrag';
+import {useMediaQuery} from '../../../hooks/useMediaQuery';
 import {useTimelineScale} from '../../../hooks/useTimelineScale';
-import {cardDetailForHeight, cardHeightFor} from '../../../features/reservations/timeline-scale';
+import {cardHeightFor} from '../../../features/reservations/timeline-scale';
 
 export const Timeline = ({
                              fullYear,
@@ -60,13 +63,15 @@ export const Timeline = ({
     const calendarAssigneeId = useCalendarStore((s) => s.calendarAssigneeId);
 
     const dateKey = toDateKey(fullYear, month, date);
+    // 휴무(임시 휴업일·정기 휴무) 배경 표시. 표시 전용이며 휴무일에도 예약 생성은 막지 않는다(앱과 동일).
+    const closedKind = getStoreClosedKind(storeSettings, dateKey);
     // 시간축·블록·드래그·클릭생성이 공유하는 배율. 한 곳만 다른 값을 쓰면 화면이 예약 시각을 거짓말한다.
     const scale = useTimelineScale();
-    // 타임라인(일별/주별/3일)에서는 취소된 예약을 숨긴다(블록·건수 부풀림 방지).
-    // 단, 고객 예약 페이지 경유(온라인) 취소 건은 기록 추적을 위해 취소 상태로 남긴다.
+    // 취소된 예약도 그대로 보여준다. 전에는 블록이 겹쳐 좁아지는 것을 막으려 숨겼는데,
+    // 이제 겹친 수만큼 칸이 넓어지므로(Calendar 의 weekColumns) 숨길 이유가 없다.
+    // 취소·노쇼는 흐리게 + 취소선으로 구분한다(TimelineReservationCard).
     const reservations = (reservationMap[dateKey] || []).filter((reservation) => (
-        (calendarAssigneeId == null || (calendarAssigneeId === 0 ? !reservation.assigneeId : reservation.assigneeId === calendarAssigneeId))
-        && (reservation.status !== 'cancelled' || isOnlineReservation(reservation))
+        calendarAssigneeId == null || (calendarAssigneeId === 0 ? !reservation.assigneeId : reservation.assigneeId === calendarAssigneeId)
     ));
     const serviceColorMap = useMemo(
         () => buildServiceColorMap(serviceCatalog, categoryBaseColorMap),
@@ -80,8 +85,19 @@ export const Timeline = ({
     );
     // 카드/현재시간 바/클러스터의 세로 위치 오프셋. 축 눈금선(행 높이 50px의 중앙=+25)에 맞춤.
     // ⚠️ timelineInteractions.ts의 동일 상수와 반드시 일치시킬 것(클릭 역변환이 같은 좌표계).
-    const blockOffset = type === ViewType.Day ? 55 : 25;
-    const timelineEntries = useMemo(() => buildTimelineEntries(reservations), [reservations]);
+    const blockOffset = blockOffsetOf(type);
+    // 좁은 화면 대응. CSS 로는 못 한다 — 접을지 말지가 buildTimelineEntries 의 JS 분기다.
+    // 일 뷰는 겹침을 두 칸으로 나누고, 주 뷰는 한 칸이 약 47px 라 카드를 이름만으로 줄인다.
+    const isNarrow = useMediaQuery('(max-width: 640px)');
+    // 어느 뷰에서도 N건예약 으로 접지 않는다. 겹친 만큼 좌우로 나눠 전부 보여준다.
+    // 주 뷰는 칸이 겹친 수만큼 넓어지고(Calendar 의 weekColumns), 일·3일은 제 폭 안에서 나뉜다.
+    const splitUpTo = Number.MAX_SAFE_INTEGER;
+    // 3일도 주와 같이 이름만 — 칸을 셋으로 나누면 시술까지 넣을 가로 폭이 없다(앱도 같다).
+    const narrowColumn = isNarrow && (type === ViewType.Week || type === ViewType.Three);
+    const timelineEntries = useMemo(
+        () => buildTimelineEntries(reservations, {splitUpTo}),
+        [reservations, splitUpTo]
+    );
 
     // 현재시간 바: 렌더 1회 계산 + CSS 애니메이션에 의존하면 백그라운드 탭 스로틀·절전 이후
     // 애니메이션이 실제 경과만큼 진행되지 않아 바가 과거 시각에 멈춘다.
@@ -109,7 +125,45 @@ export const Timeline = ({
         + now.getMinutes() * scale.minuteHeight
         + now.getSeconds() * (scale.minuteHeight / 60);
     const timelineRef = useRef<HTMLDivElement | null>(null);
-    const [isTouchDevice, setIsTouchDevice] = useState(false);
+    const nowBarRef = useRef<HTMLSpanElement | null>(null);
+
+    // 오늘이면 열자마자 현재시각이 화면 위쪽에 오도록 스크롤한다.
+    //
+    // 타임라인은 영업시간 전체(예: 09~20시)를 세로로 펼치므로 첫 화면은 언제나 개점
+    // 시각이다. 오후에 열면 현재시각 바가 한참 아래에 있어 매번 손으로 내려야 했다.
+    // 위쪽 여백은 `StyledBar` 의 `scroll-margin-top` 이 정한다 — 가운데 두면 이미
+    // 지나간 시간대가 절반을 먹는다. 앞으로 올 예약이 더 보여야 한다.
+    //
+    // **높이가 확정된 뒤에 놓아야 한다.** 마운트 직후엔 콘텐츠가 짧아 스크롤이 그 시점의
+    // 최대치에 걸린다(측정: 목표 72px 인데 426px 에서 멈췄고, 나중에 최대치가 늘어도
+    // 그대로였다). 그래서 크기가 바뀔 때마다 다시 놓는다.
+    //
+    // 최초 1회만(deps: isToday). 매 30초 `now` 가 갱신될 때마다 스크롤하면 사용자가
+    // 다른 시간대를 보고 있어도 계속 끌려온다.
+    useEffect(() => {
+        if (!isToday) return;
+
+        const place = () => {
+            nowBarRef.current?.scrollIntoView({block: 'start', inline: 'nearest', behavior: 'auto'});
+        };
+
+        // 크기가 바뀔 때마다 다시 놓되, 짧은 창(1초) 뒤에는 관찰을 끝낸다.
+        // "더 이상 안 움직이면 정착"으로 판정했더니 `ResizeObserver` 가 관찰 시작 시
+        // 한 번 즉시 호출되는 바람에 콘텐츠가 커지기도 전에 끊겨, 최대치에 걸린
+        // 위치(72px 목표인데 426px)에 머물렀다.
+        const observer = new ResizeObserver(place);
+        const wrap = timelineRef.current;
+        if (wrap) observer.observe(wrap);
+        place();
+
+        const stop = window.setTimeout(() => observer.disconnect(), 1000);
+
+        return () => {
+            window.clearTimeout(stop);
+            observer.disconnect();
+        };
+    }, [isToday]);
+    const isTouchDevice = useMediaQuery('(pointer: coarse)');
     const [openClusterState, setOpenClusterState] = useState<{ dateKey: string; cluster: TimelineClusterData } | null>(null);
     const pendingClusterReservationRef = useRef<Reservation | null>(null);
     const [confirmedOffDayMoveState, setConfirmedOffDayMoveState] = useState<{ dateKey: string; move: PendingMove } | null>(null);
@@ -146,22 +200,6 @@ export const Timeline = ({
         }
     }, [openCluster, openReservationDetail]);
 
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-
-        const mediaQuery = window.matchMedia('(pointer: coarse)');
-        const update = () => setIsTouchDevice(mediaQuery.matches);
-        update();
-
-        if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', update);
-            return () => mediaQuery.removeEventListener('change', update);
-        }
-
-        mediaQuery.addListener(update);
-        return () => mediaQuery.removeListener(update);
-    }, []);
-
     const setMousePositionHandler = (e: React.MouseEvent<HTMLElement>) => {
         if (isTouchDevice) return;
         const target = e.target as HTMLElement | null;
@@ -191,7 +229,10 @@ export const Timeline = ({
 
     return (<StyledTimelineWrap ref={timelineRef}
                                 data-timeline-date={dateKey}
-                                $type={type}>
+                                $type={type}
+                                $hourHeight={scale.hourHeight}
+                                $closedKind={closedKind}>
+        {closedKind && <span className="a11y">{STORE_CLOSED_LABEL[closedKind]}</span>}
         {!isTouchDevice && (
             <StyledTimelineBackground
                 type="button"
@@ -199,7 +240,7 @@ export const Timeline = ({
                 onClick={setMousePositionHandler}
             />
         )}
-        {isToday && <StyledBar $top={barTop} />}
+        {isToday && <StyledBar ref={nowBarRef} $top={barTop} />}
         {timelineEntries.map((entry) => {
             if (entry.kind === 'cluster') {
                 const {cluster} = entry;
@@ -213,6 +254,7 @@ export const Timeline = ({
                         blockHeight={blockHeight}
                         assigneeColorMap={assigneeColorMap}
                         assigneeNameById={assigneeNameById}
+                        hideAssignees={narrowColumn}
                         onToggle={() => setOpenClusterState({dateKey, cluster})}
                     />
                 );
@@ -248,6 +290,8 @@ export const Timeline = ({
                     serviceColorMap={serviceColorMap}
                     hideOriginalBlock={hideOriginalBlock}
                     suppressClick={suppressCreateClick}
+                    lane={entry.lane}
+                    detail={narrowColumn ? 'name' : undefined}
                     onClick={() => openReservationDetail(r)}
                     onMouseDragStart={(e) => startMouseDrag(e, r, durationMinutes, blockTop, blockHeight)}
                     onTouchDragStart={(e) => startTouchDrag(e, r, durationMinutes, blockTop, blockHeight)}
@@ -311,9 +355,28 @@ export const Timeline = ({
         ) : null}
     </StyledTimelineWrap>);
 };
+/** 카드·정시선의 공통 세로 오프셋(타임라인 상단 기준). 시간축 라벨(TimelineTitle)이 이 값을 따라
+ *  칸 중앙을 정시선에 맞추므로, 바꾸면 축도 같이 움직인다. 일 뷰는 머리줄이 타임라인 안에 있어 더 크다. */
+export const blockOffsetOf = (type: string) => (type === ViewType.Day ? 55 : 25);
+
 const StyledTimelineWrap = styled.div<{
-    $type: string
+    $type: string,
+    $hourHeight: number,
+    $closedKind: StoreClosedKind | null
 }>`
+    ${props => storeClosedCss(props.$closedKind)}
+    /* 정시 가로선을 타임라인이 직접 그린다. 시간축(z-index 14)이 그리면 그 선이
+       예약 카드(z-index 1) 윗변을 덮어 "상단 보더가 잘린" 것처럼 보인다. */
+    background-image: repeating-linear-gradient(
+        to bottom,
+        var(--calendar-grid-line) 0,
+        var(--calendar-grid-line) 1px,
+        transparent 1px,
+        transparent ${props => props.$hourHeight}px
+    );
+    /* 선은 패딩이 아니라 카드와 같은 오프셋에 둔다 — 패딩값(30/40)으로 그리면
+       정시 선이 카드 윗변보다 아래로 내려가 카드가 제 시작시간보다 커 보인다. */
+    background-position: 0 ${props => blockOffsetOf(props.$type)}px;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -340,8 +403,11 @@ const StyledBar = styled.span<{ $top: number }>`
     left: 0;
     width: 100%;
     height: 2px;
-    background-color: var(--orange-color);
+    background-color: var(--orange-fill);
     pointer-events: none;
+    /* 자동 스크롤 시 화면 맨 위에 딱 붙지 않게 여백을 둔다.
+       바로 앞 시간대가 조금 보여야 "지금 어디쯤인지" 읽힌다. */
+    scroll-margin-top: 72px;
 
     &:before {
         content: "";
@@ -350,7 +416,7 @@ const StyledBar = styled.span<{ $top: number }>`
         left: 0;
         width: 10px;
         height: 10px;
-        background-color: var(--orange-color);
+        background-color: var(--orange-fill);
         border-radius: 100%;
     }
 `;

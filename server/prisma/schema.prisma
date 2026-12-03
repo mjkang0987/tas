@@ -9,20 +9,20 @@ datasource db {
 }
 
 model Store {
-  id                     String               @id @default(cuid())
+  id                     String                @id @default(cuid())
   name                   String
   // 공개 예약 페이지 다국어(오너 입력, {en?,ja?,zh?}). 없으면 name 폴백.
   nameI18nJson           Json?
   shopType               String?
-  onboarded              Boolean              @default(false)
-  usePointSystem         Boolean              @default(false)
-  useMembershipSystem    Boolean              @default(false)
-  useCouponSystem        Boolean              @default(false)
-  useOnlineBooking       Boolean              @default(false)
-  bookingSlug            String?              @unique
-  categoryBaseColorsJson Json                 @default("{}")
-  createdAt              DateTime             @default(now())
-  updatedAt              DateTime             @updatedAt
+  onboarded              Boolean               @default(false)
+  usePointSystem         Boolean               @default(false)
+  useMembershipSystem    Boolean               @default(false)
+  useCouponSystem        Boolean               @default(false)
+  useOnlineBooking       Boolean               @default(false)
+  bookingSlug            String?               @unique
+  categoryBaseColorsJson Json                  @default("{}")
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
   customers              Customer[]
   assignees              Assignee[]
   gmailConnection        GmailConnection?
@@ -40,6 +40,8 @@ model Store {
   couponProducts         CouponProduct[]
   customerCoupons        CustomerCoupon[]
   storeNotices           StoreNotice[]
+  syncNotifications      SyncNotification[]
+  benefitExpiryChecks    BenefitExpiryCheck[]
 }
 
 model User {
@@ -57,6 +59,7 @@ model User {
   invitesCreated     Invite[]          @relation("InviteCreatedBy")
   memberships        Membership[]
   gmailConnections   GmailConnection[] @relation("GmailConnectionConnectedBy")
+  syncNotificationReads SyncNotificationRead[]
 }
 
 model GmailConnection {
@@ -114,6 +117,8 @@ model Customer {
   tel            String
   points         Int                    @default(0)
   firstVisitDate DateTime?
+  /// 삭제(익명 처리)된 시각. null = 살아 있는 고객. 행은 예약(시술 내역·매출)을 붙들고 남고 개인정보는 비운다(0023).
+  deletedAt      DateTime?
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
   store          Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
@@ -145,6 +150,9 @@ model CustomerPointHistory {
   balance              Int
   description          String
   relatedReservationId String?
+  /// 충전 때 받은 금액·결제수단(보너스 포함 적립액 delta 와 다를 수 있음). 예전 충전·적립은 null (0024)
+  paidAmount    Int?
+  paymentMethod PaymentMethod?
   createdAt            DateTime         @default(now())
   customer             Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
   relatedReservation   Reservation?     @relation(fields: [relatedReservationId], references: [id])
@@ -201,44 +209,76 @@ model Service {
 }
 
 model Reservation {
-  id               String                    @id @default(cuid())
-  legacyId         Int?
-  storeId          String
-  customerId       String
-  assigneeId       String?
-  date             DateTime
-  startTime        String
-  endTime          String
-  serviceSummary   String
-  status           ReservationStatus         @default(active)
-  price            Int                       @default(0)
-  memo             String?
-  paymentCompleted Boolean                   @default(false)
-  pointEarned      Int                       @default(0)
-  naverBookingId   String?
-  naverBookingUrl  String?
-  naverDeposit     Int?
-  channel          ReservationChannel        @default(phone)
-  publicToken      String?                   @unique
-  pendingAction    ReservationPendingAction  @default(none)
+  id                 String                    @id @default(cuid())
+  legacyId           Int?
+  storeId            String
+  customerId         String
+  assigneeId         String?
+  date               DateTime
+  startTime          String
+  endTime            String
+  serviceSummary     String
+  status             ReservationStatus         @default(active)
+  price              Int                       @default(0)
+  memo               String?
+  paymentCompleted   Boolean                   @default(false)
+  pointEarned        Int                       @default(0)
+  naverBookingId     String?
+  naverBookingUrl    String?
+  naverDeposit       Int?
+  channel            ReservationChannel        @default(phone)
+  publicToken        String?                   @unique
+  pendingAction      ReservationPendingAction  @default(none)
   pendingPayloadJson Json?
   pendingRequestedAt DateTime?
   // 온라인 예약 승인/거절/취소 시 오너가 남기는 사유(선택). 고객 조회 페이지에 노출. 마지막 결정 사유로 덮어씀.
-  decisionReason   String?
-  createdAt        DateTime                  @default(now())
-  updatedAt        DateTime                  @updatedAt
-  pointHistories   CustomerPointHistory[]
-  customer         Customer                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  assignee         Assignee?                 @relation(fields: [assigneeId], references: [id])
-  store            Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  histories        ReservationHistory[]
-  paymentEntries   ReservationPaymentEntry[]
-  membershipUsages MembershipUsage[]
-  couponsUsed      CustomerCoupon[]
+  decisionReason     String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  pointHistories     CustomerPointHistory[]
+  customer           Customer                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignee           Assignee?                 @relation(fields: [assigneeId], references: [id])
+  store              Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  histories          ReservationHistory[]
+  paymentEntries     ReservationPaymentEntry[]
+  membershipUsages   MembershipUsage[]
+  couponsUsed        CustomerCoupon[]
 
   @@unique([storeId, legacyId])
   @@unique([storeId, naverBookingId])
   @@index([storeId, date])
+}
+
+// 예약페이지로 들어온 예약(publicToken 보유)을 오너가 영구 삭제했을 때 남기는 흔적.
+//
+// 예약 행 자체는 지금처럼 실제로 삭제한다(매장 화면·매출·슬롯 계산은 전부 무변경). 대신 고객이
+// 이미 받아 간 관리 링크(`/{slug}/r/{token}`)가 404로 죽지 않도록, 그 링크가 "취소됨"을 보여주는 데
+// 필요한 최소 정보만 여기 남긴다. 소프트 삭제(deletedAt)를 택하지 않은 이유는 예약을 읽는 모든
+// 경로에 필터를 심어야 하고 한 곳만 빠뜨려도 삭제한 예약이 슬롯을 막거나 매출에 되살아나기 때문.
+//
+// 고객 이름·전화번호는 담지 않는다 — 삭제의 취지를 거스르지 않기 위해서다.
+// publicToken 은 무작위 문자열이라 그 자체로 신원과 연결되지 않는다.
+// Store/Customer 관계(FK)를 걸지 않는 것은 마이그레이션을 순수 가산(CREATE only)으로 두기 위함
+// (CustomerMergeSkip 과 동일). 대신 정리는 각 삭제 경로가 명시적으로 한다.
+model DeletedBooking {
+  id             String   @id @default(cuid())
+  storeId        String
+  /// 흔적의 주인(Customer.id, 무작위 cuid). **이름·연락처가 아니라 정리용 열쇠다** —
+  /// 고객을 영구 삭제할 때 그 사람의 흔적까지 함께 지우려면 누구 것인지 알아야 한다.
+  /// 이것이 없으면 고객을 지워도 예전에 삭제한 예약의 링크만 계속 살아남는다.
+  /// 병합 시에는 예약과 같이 target 으로 옮긴다(`customers-merge.ts`).
+  customerId     String?
+  publicToken    String   @unique
+  date           DateTime
+  startTime      String
+  endTime        String
+  serviceSummary String
+  /// 오너가 마지막으로 남긴 사유(취소 시 입력분). 없으면 매장 취소 안내문구로 대체된다.
+  reason         String?
+  deletedAt      DateTime @default(now())
+
+  @@index([storeId])
+  @@index([customerId])
 }
 
 model ReservationPaymentEntry {
@@ -318,31 +358,31 @@ model StoreNotice {
 
 // 공개(고객) 온라인 예약 규칙. Store.useOnlineBooking ON일 때만 의미.
 model StoreBookingSettings {
-  id                  String   @id @default(cuid())
-  storeId             String   @unique
-  slotIntervalMin     Int      @default(30)
-  minLeadMinutes      Int      @default(60)
-  maxAdvanceDays      Int      @default(30)
-  allowAssigneeChoice Boolean  @default(true)
+  id                     String   @id @default(cuid())
+  storeId                String   @unique
+  slotIntervalMin        Int      @default(30)
+  minLeadMinutes         Int      @default(60)
+  maxAdvanceDays         Int      @default(30)
+  allowAssigneeChoice    Boolean  @default(true)
   // 고객 문의·개인정보 열람/삭제 요구를 받을 매장 연락처. 온라인 예약 사용 시 필수
   // (예약 설정 저장 시 서버가 검증). 정책 문서·공개 예약 페이지에 노출된다.
-  contactTel          String?
-  noticeText          String?
+  contactTel             String?
+  noticeText             String?
   // 공개 예약 페이지 안내문 다국어(오너 입력, {en?,ja?,zh?}). 없으면 noticeText 폴백.
-  noticeI18nJson      Json?
+  noticeI18nJson         Json?
   // 예약 상태별 오너 안내문구(#139). 각 텍스트 + 다국어({en?,ja?,zh?}). 없으면 미표시.
   //  done = 예약완료(신청 접수) 직후 화면, confirm = 조회 페이지 상태=확정, cancel = 조회 페이지 상태=취소.
-  doneText            String?
-  doneI18nJson        Json?
-  confirmText         String?
-  confirmI18nJson     Json?
-  cancelText          String?
-  cancelI18nJson      Json?
+  doneText               String?
+  doneI18nJson           Json?
+  confirmText            String?
+  confirmI18nJson        Json?
+  cancelText             String?
+  cancelI18nJson         Json?
   // (1c) 공개 노출 서비스 화이트리스트(서비스명 배열). null/미지정 = 전체 노출. 배선은 1c.
   bookableServiceIdsJson Json?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-  store               Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  store                  Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 model Invite {
@@ -385,6 +425,7 @@ enum PaymentMethod {
   points
   discount
   naver_deposit
+  membership
 }
 
 enum ReservationChannel {
@@ -420,6 +461,25 @@ model CustomerMergeHistory {
   addedMemoTagIds      Json     @default("[]")
   createdAt            DateTime @default(now())
 
+  @@index([storeId])
+}
+
+/// 병합 제안 '건너뛰기' 기록. 마스킹 고객 1명 : 실명 고객 1명 쌍 단위.
+///
+/// localStorage 에 두면 기기·관리자마다 따로 놀고 캐시를 지우면 사라진다.
+/// 중복예약 처리 이력(ConflictResolution)과 같은 이유로 서버에 둔다 —
+/// 한 사람이 "다른 사람이다" 라고 판단했으면 그건 매장의 판단이지 브라우저의 것이 아니다.
+model CustomerMergeSkip {
+  id          String   @id @default(cuid())
+  storeId     String
+  /// 프론트 id(= Customer.legacyId). Customer.id(cuid)가 아니다.
+  maskedId    Int
+  /// 프론트 id(= Customer.legacyId)
+  candidateId Int
+  skippedBy   String?
+  createdAt   DateTime @default(now())
+
+  @@unique([storeId, maskedId, candidateId])
   @@index([storeId])
 }
 
@@ -491,6 +551,9 @@ model CustomerMembership {
   name           String // 발급 시점 상품명 스냅샷
   totalCount     Int?
   remainingCount Int?
+  /// 판매 금액·결제수단. null 이면 기존 회원권 등록(시스템 이전 판매분 — 매출 없음) (0024)
+  salePrice         Int?
+  salePaymentMethod PaymentMethod?
   issuedAt       DateTime           @default(now())
   expiresAt      DateTime?
   status         String             @default("active") // active | expired | used_up | cancelled
@@ -517,22 +580,22 @@ model MembershipUsage {
 }
 
 model CouponProduct {
-  id             String           @id @default(cuid())
-  legacyId       Int?
-  storeId        String
-  name           String
-  discountType   String // amount | rate
-  discountValue  Int // 원(amount) 또는 %(rate)
-  maxDiscount    Int? // 정률 상한 (null=무제한)
-  minOrderAmount Int? // 최소 결제금액 (null=제한없음)
-  validDays      Int? // 발급일+유효일수 (null=무기한)
-  code           String? // 코드형이면 코드 (null=직접발급 전용)
-  oncePerCustomer Boolean         @default(false) // true=고객당 1장(미사용 보유 시 재발급 불가)
-  status         String           @default("active") // active | archived
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  issued         CustomerCoupon[]
+  id              String           @id @default(cuid())
+  legacyId        Int?
+  storeId         String
+  name            String
+  discountType    String // amount | rate
+  discountValue   Int // 원(amount) 또는 %(rate)
+  maxDiscount     Int? // 정률 상한 (null=무제한)
+  minOrderAmount  Int? // 최소 결제금액 (null=제한없음)
+  validDays       Int? // 발급일+유효일수 (null=무기한)
+  code            String? // 코드형이면 코드 (null=직접발급 전용)
+  oncePerCustomer Boolean          @default(false) // true=고객당 1장(미사용 보유 시 재발급 불가)
+  status          String           @default("active") // active | archived
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  store           Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  issued          CustomerCoupon[]
 
   @@unique([storeId, legacyId])
   @@unique([storeId, code])
@@ -562,4 +625,55 @@ model CustomerCoupon {
   reservation    Reservation?   @relation(fields: [reservationId], references: [id], onDelete: SetNull)
 
   @@unique([storeId, legacyId])
+}
+
+/// 네이버 예약 동기화 알림(확정·취소) — 매장 단위. 예전엔 동기화를 부른 브라우저의 localStorage 에만 남아
+/// PC 가 먼저 동기화하면 휴대폰엔 안 보였고, 서버가 혼자 부른 동기화(공개 예약 흐름)의 알림은 버려졌다.
+/// 중복예약 알림은 여기 없다(기기에서 계산, 해결 여부는 `ConflictResolution`). 30일 지나면 지운다.
+model SyncNotification {
+  id                  String                 @id @default(cuid())
+  storeId             String
+  /// "sync"(확정) | "cancel"(취소)
+  type                String
+  bookingId           String
+  /// 예약의 legacyId(프론트 번호) — 눌러서 상세를 연다
+  reservationLegacyId Int?
+  customerName        String
+  assigneeName        String
+  /// "YYYY-MM-DD" · "HH:mm" — 메일에 적힌 그대로(문자열)
+  appointmentDate     String
+  appointmentTime     String
+  createdAt           DateTime               @default(now())
+  store               Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  reads               SyncNotificationRead[]
+
+  @@index([storeId, createdAt])
+}
+
+/// 알림 읽음 — 사람별(사장님이 읽어도 다른 사람 목록에선 안 읽음).
+model SyncNotificationRead {
+  notificationId String
+  userId         String
+  readAt         DateTime         @default(now())
+  notification   SyncNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, userId])
+  @@index([userId])
+}
+
+/// 알림 목록 '확인할 일'의 쿠폰·회원권 만료 임박 체크 — **매장 단위**(사장님이 확인하면 직원 목록에서도 확인함).
+/// 만료 임박 목록 자체는 저장하지 않고 열 때마다 계산한다(`/api/expiring-benefits`). 혜택이 지워지면 이 줄은 목록에 안 걸려 의미가 없어진다.
+model BenefitExpiryCheck {
+  storeId   String
+  /// "coupon" | "membership"
+  kind      String
+  /// CustomerCoupon.id 또는 CustomerMembership.id
+  benefitId String
+  checkedBy String?
+  checkedAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([kind, benefitId])
+  @@index([storeId])
 }

@@ -1,6 +1,8 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {prisma} from '../db/prisma';
+import {createWithFreeLegacyId, isUniqueConflict, nextReservationLegacyId} from '../db/legacy-id';
+import {releaseReservationBenefits, type PointRefund} from '../db/reservation-benefits';
 import {getApiSession, requireRole} from '../auth/api-session';
 import {
     dbReservationToFrontend,
@@ -72,28 +74,37 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             amount: e.amount,
         }));
 
-        const created = await prisma.reservation.create({
-            data: {
-                storeId: session.storeId,
-                legacyId: reservation.id,
-                customerId,
-                assigneeId,
-                date: new Date(`${reservation.date}T00:00:00`),
-                startTime: reservation.startTime,
-                endTime: reservation.endTime,
-                serviceSummary: reservation.service,
-                status: frontendReservationStatusToDb(reservation.status),
-                price: reservation.price ?? 0,
-                memo: reservation.memo ?? null,
-                paymentCompleted: reservation.paymentCompleted ?? false,
-                pointEarned: reservation.pointEarned ?? 0,
-                ...(reservation.channel && { channel: frontendChannelToDb(reservation.channel) }),
-                paymentEntries: paymentEntries.length > 0
-                    ? {createMany: {data: paymentEntries}}
-                    : undefined,
-            },
-            select: reservationSelect,
-        });
+        // 번호는 서버가 최종으로 정한다 — 화면이 보낸 번호가 네이버 동기화·온라인 예약이 먼저 쓴 번호면
+        // 예전엔 P2002 로 500 이 나 예약이 사라졌다. 겹치면 DB 최대+1 로 다시 만들고 실제 번호를 응답한다.
+        let created;
+        try {
+            created = await createWithFreeLegacyId(reservation.id, true, () => nextReservationLegacyId(session.storeId), (legacyId) => prisma.reservation.create({
+                data: {
+                    storeId: session.storeId,
+                    legacyId,
+                    customerId,
+                    assigneeId,
+                    date: new Date(`${reservation.date}T00:00:00`),
+                    startTime: reservation.startTime,
+                    endTime: reservation.endTime,
+                    serviceSummary: reservation.service,
+                    status: frontendReservationStatusToDb(reservation.status),
+                    price: reservation.price ?? 0,
+                    memo: reservation.memo ?? null,
+                    paymentCompleted: reservation.paymentCompleted ?? false,
+                    pointEarned: reservation.pointEarned ?? 0,
+                    ...(reservation.channel && { channel: frontendChannelToDb(reservation.channel) }),
+                    paymentEntries: paymentEntries.length > 0
+                        ? {createMany: {data: paymentEntries}}
+                        : undefined,
+                },
+                select: reservationSelect,
+            }));
+        } catch (err) {
+            // 몇 번 다시 골라도 겹치면(동시에 여럿이 만드는 중) 500 대신 다시 시도하라고 알린다.
+            if (isUniqueConflict(err)) return res.status(409).json({error: 'Reservation id conflict'});
+            throw err;
+        }
 
         await notifySlackForStore(session.storeId,
             `🗓️ *새 예약*\n• 날짜: ${reservation.date}`
@@ -176,8 +187,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             amount: e.amount,
         }));
 
-        const [savedReservation] = await prisma.$transaction([
-            prisma.reservation.update({
+        // 결제 내역을 다시 쓴 뒤에 select 해야 새 내역이 응답에 실린다(먼저 하면 옛 내역이 돌아와 화면을 덮었다).
+        const savedReservation = await prisma.$transaction(async (tx) => {
+            await tx.reservationPaymentEntry.deleteMany({where: {reservationId: dbReservation.id}});
+            if (paymentEntries.length > 0) {
+                await tx.reservationPaymentEntry.createMany({
+                    data: paymentEntries.map((e) => ({reservationId: dbReservation.id, ...e})),
+                });
+            }
+            const saved = await tx.reservation.update({
                 where: {id: dbReservation.id},
                 data: {
                     customerId,
@@ -189,26 +207,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     status: frontendReservationStatusToDb(updated.status),
                     price: updated.price ?? 0,
                     memo: updated.memo ?? null,
+                    // 예약경로 — 빠져 있어 상세에서 바꿔도 새로고침하면 예전 경로였다(만들 때만 저장했다).
+                    ...(updated.channel && {channel: frontendChannelToDb(updated.channel)}),
                     paymentCompleted: updated.paymentCompleted ?? false,
                     pointEarned: updated.pointEarned ?? 0,
                 },
                 select: reservationSelect,
-            }),
-            prisma.reservationPaymentEntry.deleteMany({where: {reservationId: dbReservation.id}}),
-            ...(paymentEntries.length > 0
-                ? [prisma.reservationPaymentEntry.createMany({
-                    data: paymentEntries.map((e) => ({reservationId: dbReservation.id, ...e})),
-                })]
-                : []),
-            prisma.reservationHistory.create({
+            });
+            await tx.reservationHistory.create({
                 data: {
                     storeId: session.storeId,
                     reservationId: dbReservation.id,
                     beforeJson: prev as object,
                     afterJson: updated as object,
                 },
-            }),
-        ]);
+            });
+            return saved;
+        });
 
         const entry = {
             reservationId: prev.id,
@@ -255,7 +270,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const before = dbReservationToFrontend(dbReservation);
 
         // 상태 변경과 이력 기록을 한 트랜잭션으로 묶어 원자화(이력 생성 실패 시 상태도 롤백).
+        let pointRefund: PointRefund | null = null;
         const after = await prisma.$transaction(async (tx) => {
+            // 취소되면 그 예약에 쓴 쿠폰·회원권·적립금을 돌려주고 결제를 비운다(이미 취소였으면 다시 하지 않는다).
+            // 상태를 바꾸기 전에 해야 아래 select 가 비워진 결제를 담는다.
+            if (status === 'cancelled' && dbReservation.status !== 'cancelled') {
+                pointRefund = await releaseReservationBenefits(tx, session.storeId, dbReservation.id, {clearPayment: true});
+            }
+
             const updatedReservation = await tx.reservation.update({
                 where: {id: dbReservation.id},
                 data: {
@@ -302,7 +324,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             );
         }
 
-        return res.status(200).json({reservation: after, historyEntry: entry});
+        return res.status(200).json({reservation: after, historyEntry: entry, pointRefund});
     }
 
     if (req.method === 'DELETE') {
@@ -313,7 +335,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         const dbReservation = await prisma.reservation.findUnique({
             where: {storeId_legacyId: {storeId: session.storeId, legacyId: id}},
-            select: reservationSelect,
+            // publicToken·decisionReason 은 삭제 흔적에만 쓰므로 공유 select 를 넓히지 않고 여기서만 더한다
+            // (공유 select 를 넓히면 새 컬럼이 메인 예약 조회에 실려 배포순서 사고 위험이 생긴다).
+            select: {...reservationSelect, publicToken: true, decisionReason: true},
         });
 
         if (!dbReservation) {
@@ -323,7 +347,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const deleted = dbReservationToFrontend(dbReservation);
 
         // 결제내역·예약이력은 cascade 삭제, 포인트이력의 참조는 SET NULL 로 정리됨.
-        await prisma.reservation.delete({where: {id: dbReservation.id}});
+        //
+        // 예약페이지로 들어온 건(publicToken 보유)은 고객이 이미 관리 링크를 받아 갔다. 행을 그냥
+        // 지우면 그 링크가 404가 돼 고객은 취소된 건지 링크가 잘못된 건지 알 수 없다. 그래서
+        // 고객 조회에 필요한 최소 정보만 흔적으로 남기고 지운다(매장 화면에는 남지 않는다).
+        // 흔적 생성과 삭제는 한 트랜잭션 — 흔적만 남고 예약이 살아 있는 상태를 만들지 않는다.
+        const {publicToken} = dbReservation;
+        let pointRefund: PointRefund | null = null;
+        await prisma.$transaction(async (tx) => {
+            // 지우기 전에 쓴 쿠폰·회원권·적립금을 돌려준다 — 지우면 연결만 풀리고(SET NULL) 사용됨으로 남는다.
+            pointRefund = await releaseReservationBenefits(tx, session.storeId, dbReservation.id, {clearPayment: false});
+            if (publicToken) await tx.deletedBooking.create({
+                data: {
+                    storeId: session.storeId,
+                    customerId: dbReservation.customerId,
+                    publicToken,
+                    date: dbReservation.date,
+                    startTime: dbReservation.startTime,
+                    endTime: dbReservation.endTime,
+                    serviceSummary: dbReservation.serviceSummary,
+                    // 사유는 **이미 취소된 건**에서만 가져온다. decisionReason 은 취소 전용이 아니라
+                    // 승인 시에도 쓰이므로(book-requests.ts), 확정 상태 예약을 삭제하면 "취소됨 ·
+                    // 사유: 확정됐습니다" 처럼 승인 문구가 취소 사유로 둔갑한다.
+                    // 비우면 고객 페이지가 매장 취소 안내문구 → 기본 취소문구 순으로 대체한다.
+                    reason: dbReservation.status === 'cancelled' ? dbReservation.decisionReason : null,
+                },
+            });
+            await tx.reservation.delete({where: {id: dbReservation.id}});
+        });
 
         await notifySlackForStore(session.storeId,
             `🗑️ *예약 삭제*\n• 날짜: ${deleted.date}`
@@ -332,7 +383,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             + await customerNoteLine(dbReservation.customerId)
         );
 
-        return res.status(200).json({ok: true});
+        // 돌려준 적립금 — 화면이 잔액·이력을 이 값으로 맞춘다(다시 저장하지 않는다).
+        return res.status(200).json({ok: true, pointRefund});
     }
 
     res.setHeader('Allow', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);

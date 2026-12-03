@@ -5,8 +5,8 @@ import styled from 'styled-components';
 
 import {buildAssigneeColorMap, buildAssigneeNameMap} from '../../features/assignees/model';
 import {buildServiceColorMap} from '../../features/services/model';
-import {summarizeCustomerReservations} from '../../features/customers/merge-suggestion';
-import type {MergeSuggestion} from '../../hooks/useCustomerMergeSuggestion';
+import {mergeSources, summarizeCustomerReservations} from '../../features/customers/merge-suggestion';
+import type {MergeSelection} from '../../features/customers/merge-suggestion';
 import {useCalendarStore} from '../../store/calendarStore';
 import type {Customer} from '../../utils/customers';
 import {formatTel} from '../../utils/customers';
@@ -24,18 +24,47 @@ import {
     useDialogAccessibility,
 } from '../calendar/overlays/ModalStyles';
 import {CloseIconButton} from '../ui/CloseIconButton';
+import {LabelBadge} from '../ui/LabelBadge';
 import {ReservationInfoCard} from '../ui/ReservationInfoCard';
 import {NaverBookingInfo} from '../ui/NaverBookingInfo';
+import {tintChip} from '../../styles/theme';
 
 interface Props {
-    suggestion: MergeSuggestion;
+    selection: MergeSelection;
     reservationMap: Record<string, Reservation[]>;
     merging: boolean;
-    onMerge: (targetId: number) => void;
+    /** 없으면 병합 버튼을 숨긴다 — 병합 API 가 서버 전용이라 게스트 모드에서는 고를 수 없다 */
+    onMerge?: (targetId: number) => void;
+    /** 자동 제안은 '건너뛰기'(다시 안 뜸), 수동 병합은 '취소'(그냥 닫기) */
     onSkip: () => void;
     onDismiss: () => void;
     onReservationClick?: (reservation: Reservation) => void;
+    /**
+     * 고객정보 레이어 위에서 열 때 — 그 레이어(childDetail)보다 위로 올리고 고객명 링크를 끈다.
+     * 링크로 여는 고객정보는 childDetail 층이라 이 레이어 아래에 깔리기 때문이다.
+     */
+    overDetail?: boolean;
+    /** 닫기 버튼 문구를 바꾼다 — 자동 제안이 아닌데 '건너뛰기'(다시 안 뜸)는 맞지 않다 */
+    skipLabel?: string;
+    /** 제목·설명을 바꾼다 — 저장 시 번호 중복처럼 "같은 고객인가요?"보다 들어온 이유를 먼저 말해야 할 때 */
+    heading?: {title: string; description: string};
+    /** 병합 말고 고를 수 있는 다른 길(예: 다른 고객으로 저장). 닫기와 병합 사이에 둔다 */
+    secondaryAction?: {label: string; onClick: () => void};
 }
+
+/** 경로별 문구. 상단/하단 카드가 뜻하는 바가 달라 그대로 쓸 수 없다 */
+const COPY = {
+    suggestion: {
+        skipLabel: '건너뛰기',
+        guideMulti: '이름이 같은 고객이 여러 명입니다. 연락처·예약 내역을 보고 고르세요. 고르지 않은 고객은 그대로 남습니다.',
+        guideSingle: '병합 기준 고객의 이름·연락처가 유지되고, 위 고객의 예약·적립금이 옮겨집니다.',
+    },
+    manual: {
+        skipLabel: '취소',
+        guideMulti: '기준 고객의 이름·연락처가 유지되고, 삭제 표시된 고객의 예약·적립금이 모두 옮겨집니다.',
+        guideSingle: '기준 고객의 이름·연락처가 유지되고, 나머지 고객의 예약·적립금이 옮겨집니다.',
+    },
+} as const;
 
 function formatDate(dateStr: string | null | undefined): string {
     if (!dateStr) return '-';
@@ -43,27 +72,35 @@ function formatDate(dateStr: string | null | undefined): string {
 }
 
 export const CustomerMergeSuggestionModal = ({
-    suggestion,
+    selection,
     reservationMap,
     merging,
     onMerge,
     onSkip,
     onDismiss,
     onReservationClick,
+    overDetail = false,
+    skipLabel,
+    heading,
+    secondaryAction,
 }: Props) => {
     const noop = useCallback(() => {}, []);
     const dialogRef = useDialogAccessibility<HTMLDivElement>(noop);
 
-    const {masked, candidates} = suggestion;
+    const {mode, targetChoices} = selection;
     // 후보가 1명뿐이면 고를 것이 없다. 선택 컨트롤 자체를 띄우지 않는다.
-    const hasChoice = candidates.length > 1;
+    const hasChoice = targetChoices.length > 1;
+    const copy = COPY[mode];
 
-    const [selectedTargetId, setSelectedTargetId] = useState(suggestion.targetId);
+    const [selectedTargetId, setSelectedTargetId] = useState(selection.targetId);
+    // 흡수되어 사라질 고객. 수동 병합은 기준을 바꾸면 여기도 바뀐다.
+    const sources = mergeSources(selection, selectedTargetId);
 
     const serviceCatalog = useCalendarStore((s) => s.serviceCatalog);
     const categoryBaseColorMap = useCalendarStore((s) => s.categoryBaseColorMap);
     const assignees = useCalendarStore((s) => s.assignees);
     const openReservationDetail = useCalendarStore((s) => s.openReservationDetail);
+    const openCustomerDetail = useCalendarStore((s) => s.openCustomerDetail);
 
     const serviceColorMap = useMemo(
         () => buildServiceColorMap(serviceCatalog, categoryBaseColorMap),
@@ -73,18 +110,33 @@ export const CustomerMergeSuggestionModal = ({
     const assigneeColorMap = useMemo(() => buildAssigneeColorMap(assignees), [assignees]);
     // 카드마다 전체 예약을 두 번(건수·최근 예약) 훑던 것을 한 번으로 줄인다.
     const reservationSummary = useMemo(
-        () => summarizeCustomerReservations([masked.id, ...candidates.map((c) => c.id)], reservationMap),
-        [masked.id, candidates, reservationMap],
+        () => summarizeCustomerReservations(
+            [...(selection.maskedSource ? [selection.maskedSource.id] : []), ...targetChoices.map((c) => c.id)],
+            reservationMap,
+        ),
+        [selection.maskedSource, targetChoices, reservationMap],
     );
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees, true), [assignees]);
 
     const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
     if (!modalRoot) return null;
 
-    const canMerge = candidates.some((c) => c.id === selectedTargetId);
+    // 자동 제안은 "이 마스킹 고객이 누구냐"를 묻는다. 수동 병합은 고객을 이미 사람이
+    // 골라 왔으므로, 남길 기준이 누구인지만 물으면 된다.
+    const sourceNames = sources.map((c) => c.name).join(', ');
+    const title = mode === 'manual'
+        ? '고객 병합'
+        : (hasChoice ? '어느 고객인가요?' : '같은 고객인가요?');
+    const description = mode === 'manual'
+        ? `선택한 ${targetChoices.length}명 중 남길 기준 고객을 고르세요.`
+        : (hasChoice
+            ? `${sourceNames} 님을 합칠 고객을 선택하세요.`
+            : `${sourceNames} 님과 ${targetChoices[0].name} 님이 같은 분이면 합칩니다.`);
+
+    const canMerge = targetChoices.some((c) => c.id === selectedTargetId) && sources.length > 0;
 
     const handleMerge = () => {
-        if (!canMerge) return;
+        if (!canMerge || !onMerge) return;
         onMerge(selectedTargetId);
     };
 
@@ -95,6 +147,10 @@ export const CustomerMergeSuggestionModal = ({
             openReservationDetail(reservation);
         }
     };
+
+    const renderName = (customer: Customer) => (overDetail
+        ? <StyledCustomerName as="span">{customer.name}</StyledCustomerName>
+        : <StyledCustomerName type="button" onClick={() => openCustomerDetail(customer.id)}>{customer.name}</StyledCustomerName>);
 
     const renderCustomerDetail = (customer: Customer) => {
         const {count: resCount, last: lastRes} = reservationSummary[customer.id] ?? {count: 0, last: null};
@@ -157,46 +213,50 @@ export const CustomerMergeSuggestionModal = ({
     };
 
     return createPortal(
-        <StyledMergeOverlay role="dialog" aria-modal="true" aria-label="고객 병합 제안">
+        <StyledMergeOverlay $overDetail={overDetail} role="dialog" aria-modal="true"
+                            aria-label={mode === 'manual' ? '고객 병합' : '고객 병합 제안'}>
             <StyledMergeModal ref={dialogRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
                 <StyledHeader>
                     <StyledHeaderTitleGroup>
-                        <StyledMergeTitle>{hasChoice ? '어느 고객인가요?' : '같은 고객인가요?'}</StyledMergeTitle>
-                        <StyledHeaderTitleGroupText>
-                            {hasChoice
-                                ? `${masked.name} 님을 합칠 고객을 선택하세요.`
-                                : `${masked.name} 님과 ${candidates[0].name} 님이 같은 분이면 합칩니다.`}
-                        </StyledHeaderTitleGroupText>
+                        <StyledMergeTitle>{heading?.title ?? title}</StyledMergeTitle>
+                        <StyledHeaderTitleGroupText>{heading?.description ?? description}</StyledHeaderTitleGroupText>
                     </StyledHeaderTitleGroup>
                     <CloseIconButton onClick={onDismiss} />
                 </StyledHeader>
                 <StyledScrollArea>
-                    {/* 위 카드에는 구획 제목을 두지 않는다. 헤더가 이미 이 고객을 지목하고 있고,
-                        아래 화살표가 방향을 말한다. */}
-                    <StyledCustomerItem>
-                        <StyledIdentityRow>
-                            <StyledCustomerName>{masked.name}</StyledCustomerName>
-                            <StyledTel>{masked.tel ? formatTel(masked.tel) : '연락처 없음'}</StyledTel>
-                        </StyledIdentityRow>
-                        {renderCustomerDetail(masked)}
-                    </StyledCustomerItem>
+                    {/* 자동 제안은 흡수될 마스킹 고객이 고정이라 위에 따로 세우고 화살표로 방향을 말한다.
+                        수동 병합은 선택한 고객 전원이 기준 후보라, 같은 고객을 위아래에 두 번 그리게 된다.
+                        그래서 목록 하나만 두고 행마다 기준/삭제 배지로 방향을 표시한다. */}
+                    {mode === 'suggestion' && (
+                        <>
+                            {sources.map((source) => (
+                                <StyledCustomerItem key={source.id}>
+                                    <StyledIdentityRow>
+                                        {renderName(source)}
+                                        <StyledTel>{source.tel ? formatTel(source.tel) : '연락처 없음'}</StyledTel>
+                                    </StyledIdentityRow>
+                                    {renderCustomerDetail(source)}
+                                </StyledCustomerItem>
+                            ))}
 
-                    <StyledMergeArrow aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                            <path d="M10 3.5v13M4.5 11l5.5 5.5L15.5 11"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round" />
-                        </svg>
-                    </StyledMergeArrow>
+                            <StyledMergeArrow aria-hidden="true">
+                                <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path d="M10 3.5v13M4.5 11l5.5 5.5L15.5 11"
+                                          stroke="currentColor"
+                                          strokeWidth="2"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round" />
+                                </svg>
+                            </StyledMergeArrow>
+                        </>
+                    )}
 
                     <StyledSectionTitle id="merge-target-label">
                         {hasChoice ? '병합 기준 고객 선택' : '병합 기준 고객'}
                     </StyledSectionTitle>
                     <StyledCustomerList role={hasChoice ? 'radiogroup' : undefined}
                                         aria-labelledby={hasChoice ? 'merge-target-label' : undefined}>
-                        {candidates.map((customer) => {
+                        {targetChoices.map((customer) => {
                             const isTarget = customer.id === selectedTargetId;
                             return (
                                 <StyledCustomerItem key={customer.id} $isTarget={isTarget}>
@@ -210,7 +270,12 @@ export const CustomerMergeSuggestionModal = ({
                                                     onChange={() => setSelectedTargetId(customer.id)}
                                                 />
                                             )}
-                                            <StyledCustomerName>{customer.name}</StyledCustomerName>
+                                            {renderName(customer)}
+                                            {mode === 'manual' && (
+                                                <LabelBadge $tone={isTarget ? 'info' : 'danger'}>
+                                                    {isTarget ? '기준' : '삭제'}
+                                                </LabelBadge>
+                                            )}
                                         </StyledChoiceLabel>
                                         <StyledTel>{customer.tel ? formatTel(customer.tel) : '연락처 없음'}</StyledTel>
                                     </StyledIdentityRow>
@@ -219,19 +284,22 @@ export const CustomerMergeSuggestionModal = ({
                             );
                         })}
                     </StyledCustomerList>
-                    <StyledGuide>
-                        {hasChoice
-                            ? '이름이 같은 고객이 여러 명입니다. 연락처·예약 내역을 보고 고르세요. 고르지 않은 고객은 그대로 남습니다.'
-                            : '병합 기준 고객의 이름·연락처가 유지되고, 위 고객의 예약·적립금이 옮겨집니다.'}
-                    </StyledGuide>
+                    <StyledGuide>{hasChoice ? copy.guideMulti : copy.guideSingle}</StyledGuide>
                 </StyledScrollArea>
                 <StyledFooter>
                     <StyledActionButton type="button" onClick={onSkip} disabled={merging}>
-                        건너뛰기
+                        {skipLabel ?? copy.skipLabel}
                     </StyledActionButton>
-                    <StyledActionButton type="button" $primary onClick={handleMerge} disabled={merging || !canMerge}>
-                        {merging ? '병합 중...' : '병합'}
-                    </StyledActionButton>
+                    {secondaryAction && (
+                        <StyledActionButton type="button" onClick={secondaryAction.onClick} disabled={merging}>
+                            {secondaryAction.label}
+                        </StyledActionButton>
+                    )}
+                    {onMerge && (
+                        <StyledActionButton type="button" $primary onClick={handleMerge} disabled={merging || !canMerge}>
+                            {merging ? '병합 중...' : '병합'}
+                        </StyledActionButton>
+                    )}
                 </StyledFooter>
             </StyledMergeModal>
         </StyledMergeOverlay>,
@@ -239,8 +307,8 @@ export const CustomerMergeSuggestionModal = ({
     );
 };
 
-const StyledMergeOverlay = styled(StyledOverlay)`
-    z-index: ${OVERLAY_Z_INDEX.supporting};
+const StyledMergeOverlay = styled(StyledOverlay)<{$overDetail: boolean}>`
+    z-index: ${(p) => p.$overDetail ? OVERLAY_Z_INDEX.confirm : OVERLAY_Z_INDEX.supporting};
 `;
 
 const StyledMergeModal = styled(StyledDetail)`
@@ -249,7 +317,7 @@ const StyledMergeModal = styled(StyledDetail)`
 `;
 
 const StyledMergeTitle = styled.strong`
-    font-size: var(--big-font);
+    font-size: var(--modal-title-font);
 `;
 
 const StyledScrollArea = styled.div`
@@ -335,10 +403,23 @@ const StyledRadio = styled.input`
     accent-color: var(--blue-color);
 `;
 
-const StyledCustomerName = styled.span`
+/* 누르면 고객정보 레이어를 연다(포인트 탭 고객명 버튼과 같은 모양). 라디오 라벨 안에 있어도
+   라벨 안의 버튼은 라벨 활성화를 일으키지 않으므로 이름 클릭은 선택이 아니라 고객정보다. */
+const StyledCustomerName = styled.button`
+    padding: 0;
+    border: none;
+    background: none;
     font-size: var(--font);
     font-weight: 700;
-    color: #0f172a;
+    color: var(--black-color);
+    text-align: left;
+    cursor: pointer;
+
+    @media (hover: hover) and (pointer: fine) {
+        &:hover {
+            color: var(--blue-color);
+        }
+    }
 `;
 
 const StyledTel = styled.span`
@@ -392,7 +473,7 @@ const StyledDetailLabel = styled.dt`
 
 const StyledDetailValue = styled.dd`
     margin: 0;
-    color: #0f172a;
+    color: var(--black-color);
     font-weight: 600;
 `;
 
@@ -411,8 +492,7 @@ const StyledTag = styled.span<{$color: string}>`
     border-radius: 4px;
     font-size: var(--tiny-font);
     font-weight: 600;
-    background: ${(p) => p.$color}1a;
-    color: ${(p) => p.$color};
+    ${(p) => tintChip(p.$color, '1a')};
 `;
 
 const StyledNaverInfo = styled(NaverBookingInfo)`
@@ -424,7 +504,7 @@ const StyledGuide = styled.p`
     padding: 9px 10px;
     border-radius: 8px;
     background: rgba(45, 127, 249, 0.06);
-    color: #1e40af;
+    color: var(--info-color);
     font-size: var(--small-font);
     line-height: 1.45;
     word-break: keep-all;

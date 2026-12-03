@@ -7,6 +7,7 @@ import {sortAssignees} from '../../../utils/assignees';
 import type {RevenueFilterMode} from '../../../utils/revenue';
 import {DirectionIcon} from '../../ui/DirectionIcon';
 import {actionButtonStyle, StyledDateInput} from './revenue-styles';
+import {REVENUE_MAX_RANGE_DAYS, shiftDateKey} from './revenueChartUtils';
 
 import type {RevenueAssigneeKey, RevenueQuickRange} from './RevenueSection';
 
@@ -48,6 +49,9 @@ export const RevenueFilters = ({
     onExport,
 }: RevenueFiltersProps) => {
     const [showCriteriaHint, setShowCriteriaHint] = useState(false);
+    // 상한(1년)은 네이티브 min/max 로 건다 — 각 입력을 상대 날짜의 ±상한 안으로 가둔다.
+    const startBounds = {min: shiftDateKey(endDateKey, -REVENUE_MAX_RANGE_DAYS), max: shiftDateKey(endDateKey, REVENUE_MAX_RANGE_DAYS)};
+    const endBounds = {min: shiftDateKey(startDateKey, -REVENUE_MAX_RANGE_DAYS), max: shiftDateKey(startDateKey, REVENUE_MAX_RANGE_DAYS)};
 
     return (
         <StyledStickyArea>
@@ -63,11 +67,11 @@ export const RevenueFilters = ({
                         <DirectionIcon direction="left" />
                     </StyledRangeNavButton>
                     <StyledRangeInputWrap htmlFor="revenue-start-date">
-                        <StyledDateInput id="revenue-start-date" type="date" value={startDateKey} onChange={(e) => setStartDateKey(e.target.value)} />
+                        <StyledDateInput id="revenue-start-date" type="date" value={startDateKey} min={startBounds.min} max={startBounds.max} onChange={(e) => setStartDateKey(e.target.value)} />
                     </StyledRangeInputWrap>
                     <StyledRangeDivider>~</StyledRangeDivider>
                     <StyledRangeInputWrap htmlFor="revenue-end-date">
-                        <StyledDateInput id="revenue-end-date" type="date" value={endDateKey} onChange={(e) => setEndDateKey(e.target.value)} />
+                        <StyledDateInput id="revenue-end-date" type="date" value={endDateKey} min={endBounds.min} max={endBounds.max} onChange={(e) => setEndDateKey(e.target.value)} />
                     </StyledRangeInputWrap>
                     <StyledRangeNavButton type="button" onClick={() => onMoveRange('next')} aria-label="다음 기간">
                         <DirectionIcon direction="right" />
@@ -77,7 +81,7 @@ export const RevenueFilters = ({
 
             {/* Row 2: Assignee tabs — horizontal scroll */}
             <StyledAssigneeTabs>
-                <StyledAssigneeTab type="button" $active={assigneeKey === 'all'} onClick={() => setAssigneeKey('all')}>전체</StyledAssigneeTab>
+                <StyledAssigneeTab type="button" $active={assigneeKey === 'all'} onClick={() => setAssigneeKey('all')}>담당자 전체</StyledAssigneeTab>
                 {sortAssignees(assignees).map((assignee) => (
                     <StyledAssigneeTab
                         key={assignee.id}
@@ -149,7 +153,7 @@ const StyledStickyArea = styled.div`
     flex-direction: column;
     gap: 6px;
     padding-top: 8px;
-    background: rgba(255, 255, 255, .1); /* 살짝만 흰색 */
+    background: rgba(var(--surface-rgb), .1); /* 살짝만 흰색 */
     backdrop-filter: var(--sticky-backdrop);
 `;
 
@@ -171,7 +175,7 @@ const StyledQuickFilterButton = styled.button<{ $active: boolean }>`
     padding: 0 11px;
     border: 1px solid ${(p) => p.$active ? 'var(--blue-color)' : 'var(--light-gray-color)'};
     border-radius: 13px;
-    background: ${(p) => p.$active ? 'var(--blue-color)' : 'var(--white-color)'};
+    background: ${(p) => p.$active ? 'var(--blue-fill)' : 'var(--surface-color)'};
     color: ${(p) => p.$active ? 'var(--white-color)' : 'var(--dark-gray-color)'};
 `;
 
@@ -232,7 +236,7 @@ const StyledAssigneeTab = styled.button<{ $active: boolean }>`
     padding: 0 11px;
     border: 1px solid ${(p) => p.$active ? 'var(--blue-color)' : 'var(--light-gray-color)'};
     border-radius: 10px;
-    background: ${(p) => p.$active ? 'var(--blue-color)' : 'var(--white-color)'};
+    background: ${(p) => p.$active ? 'var(--blue-fill)' : 'var(--surface-color)'};
     color: ${(p) => p.$active ? 'var(--white-color)' : 'var(--dark-gray-color)'};
 `;
 
@@ -253,9 +257,9 @@ const StyledTabGroup = styled.div`
 const StyledViewTab = styled.button<{ $active: boolean; $mobileHide?: boolean }>`
     ${actionButtonStyle};
     white-space: nowrap;
-    border: 1px solid ${(p) => p.$active ? 'var(--black-color)' : 'var(--light-gray-color)'};
-    background: ${(p) => p.$active ? 'var(--black-color)' : 'var(--white-color)'};
-    color: ${(p) => p.$active ? 'var(--white-color)' : 'var(--dark-gray-color)'};
+    border: 1px solid ${(p) => p.$active ? 'var(--inverse-bg)' : 'var(--light-gray-color)'};
+    background: ${(p) => p.$active ? 'var(--inverse-bg)' : 'var(--surface-color)'};
+    color: ${(p) => p.$active ? 'var(--inverse-text)' : 'var(--dark-gray-color)'};
 
     @media (max-width: 640px) {
         min-width: 0;
@@ -270,7 +274,7 @@ const StyledFilterModeTab = styled.button<{ $active: boolean }>`
     padding: 0 11px;
     border: 1px solid ${(p) => p.$active ? 'var(--blue-color)' : 'var(--light-gray-color)'};
     border-radius: 10px;
-    background: ${(p) => p.$active ? 'var(--info-bg)' : 'var(--white-color)'};
+    background: ${(p) => p.$active ? 'var(--info-bg)' : 'var(--surface-color)'};
     color: ${(p) => p.$active ? 'var(--blue-color)' : 'var(--dark-gray-color)'};
     font-weight: ${(p) => p.$active ? 700 : 500};
 `;
@@ -284,7 +288,7 @@ const StyledInfoButton = styled.button`
     padding: 0;
     border: 1px solid var(--light-gray-color);
     border-radius: 50%;
-    background: var(--white-color);
+    background: var(--surface-color);
     font-size: var(--xsmall-font);
     font-weight: 700;
     color: var(--dark-gray-color2);
@@ -294,7 +298,7 @@ const StyledCriteriaHint = styled.p`
     margin: 0;
     padding: 6px 8px;
     border-radius: 8px;
-    background: #f6f8fc;
+    background: var(--gray-color2);
     font-size: var(--xsmall-font);
     color: var(--dark-gray-color2);
     line-height: 1.45;
@@ -309,7 +313,7 @@ const StyledExportButton = styled.button`
     padding: 0;
     border: 1px solid var(--light-gray-color);
     border-radius: 8px;
-    background: var(--white-color);
+    background: var(--surface-color);
     color: var(--dark-gray-color);
     transition: background-color 0.15s, border-color 0.15s;
 

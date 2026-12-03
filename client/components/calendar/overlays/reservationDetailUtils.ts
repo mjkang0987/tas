@@ -54,7 +54,15 @@ export function getPaymentEntryDrafts(
 ): PaymentEntryDraft[] {
     const entries = getPaymentEntries(reservation);
     if (entries.length > 0) {
-        return entries.map((entry) => ({method: entry.method, amount: String(entry.amount)}));
+        // 이 예약에 쓴 쿠폰이 있으면 첫 '할인' 줄이 그 쿠폰 줄이다(서버엔 결제 줄과 쿠폰 연결이 따로 없다).
+        const couponIndex = reservation.usedCoupon ? entries.findIndex((entry) => entry.method === '할인') : -1;
+        const membershipIndex = reservation.usedMembership ? entries.findIndex((entry) => entry.method === '회원권') : -1;
+        return entries.map((entry, index) => ({
+            method: entry.method,
+            amount: String(entry.amount),
+            ...(index === couponIndex && {couponId: reservation.usedCoupon!.id}),
+            ...(index === membershipIndex && {membershipId: reservation.usedMembership!.id}),
+        }));
     }
 
     if (naverDeposit > 0) {
@@ -95,6 +103,12 @@ export function getChangedFields(
                     before: formatPrice(beforePrice),
                     after: formatPrice(after.price)
                 });
+            }
+        } else if (key === 'channel') {
+            // 경로가 없던 옛 예약은 전화예약으로 본다(폼 기본값과 같게) — 빈 값과 비교하면 안 바꿔도 '예약경로 → 전화예약'이 잡혔다.
+            const beforeChannel = before.channel ?? '전화예약';
+            if (beforeChannel !== after.channel) {
+                fields.push({label: FIELD_LABELS[key], before: beforeChannel, after: after.channel});
             }
         } else if ((before[key] ?? '') !== (after[key] ?? '')) {
             fields.push({
@@ -173,6 +187,13 @@ export function getHistoryDiffs(entry: ReservationHistoryEntry, assigneeNameMap:
                     after: formatPrice(afterPrice)
                 });
             }
+        } else if (key === 'channel') {
+            // 경로가 없던 옛 예약은 전화예약으로 본다 — 변경하면 초안에 '전화예약'이 실려, 빈 값과 비교하면 안 바꾼 경로가 이력에 남았다.
+            const beforeChannel = entry.before.channel ?? '전화예약';
+            const afterChannel = entry.after.channel ?? '전화예약';
+            if (beforeChannel !== afterChannel) {
+                diffs.push({label: FIELD_LABELS[key], before: beforeChannel, after: afterChannel});
+            }
         } else if ((entry.before[key] ?? '') !== (entry.after[key] ?? '')) {
             diffs.push({
                 label: FIELD_LABELS[key],
@@ -183,12 +204,6 @@ export function getHistoryDiffs(entry: ReservationHistoryEntry, assigneeNameMap:
     });
 
     return diffs;
-}
-
-export function formatTimestamp(iso: string) {
-    const d = new Date(iso);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export const PAYMENT_METHOD_OPTIONS: PaymentMethod[] = ['현금', '현금+현금영수증', '카드', '네이버페이', '네이버 예약금', '지역화폐', '지역화폐+현금영수증', '상품권', '적립금', '할인'];
@@ -231,6 +246,8 @@ export function buildDraftReservation(reservation: Reservation, form: Reservatio
         service: form.service,
         price: form.price,
         memo: form.memo,
+        // 예약경로 — 빠져 있어 변경 확인 화면엔 바뀐다고 나오는데 저장은 예전 값이었다.
+        channel: form.channel,
         ...(form.assigneeId ? {assigneeId: form.assigneeId} : {assigneeId: undefined}),
     };
 }

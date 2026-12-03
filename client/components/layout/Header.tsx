@@ -1,4 +1,5 @@
 import {useCallback, useState} from 'react';
+import {createPortal} from 'react-dom';
 
 import {useRouter} from 'next/router';
 
@@ -17,11 +18,11 @@ import {CalendarDirection} from '../calendar/CalendarDirection';
 import {CalendarHeading} from '../calendar/CalendarHeading';
 import {ReservationDetail} from '../calendar/overlays/ReservationDetail';
 import {MobileViewTabs} from './MobileViewTabs';
-import {NaverSyncNotification} from './NaverSyncNotification';
-import {BookingRequestNotification} from './BookingRequestNotification';
+import {NotificationCenter} from './NotificationCenter';
 import {NaverSyncConflictModal} from '../modals/NaverSyncConflictModal';
 import {CustomerMergeSuggestionModal} from '../modals/CustomerMergeSuggestionModal';
 import {HeaderSearchLayer} from './HeaderSearchLayer';
+import {CustomerAddModal} from '../address/CustomerAddModal';
 import {
     StyledConflictBanner,
     StyledHeader,
@@ -46,6 +47,7 @@ import {
 const PAGE_TITLES: Record<string, string> = {
     '/address': '고객 명단',
     '/mypage': '계정 정보',
+    '/inquiry': '고객센터',
     '/logout': '로그아웃',
     '/menu': '설정',
 };
@@ -59,11 +61,30 @@ function getSettingsTabTitles(labels: StoreLabels): Record<string, string> {
         assignee: `${labels.assignee} 관리`,
         member: '멤버 관리',
         sns: 'SNS 연동',
+        // PageHero 제목을 걷어낸 뒤 헤더가 이 탭들의 유일한 제목이다 — 빠지면 '매출'로 보인다.
+        membership: '회원권 관리',
+        coupon: '쿠폰 관리',
+        booking: '고객 예약 설정',
+        notice: '공지사항 관리',
+        naver: '네이버예약 연동',
     };
 }
 
+// 모바일 '＋예약'·'＋고객' 알약의 ＋
+const PlusIcon = () => (
+    <svg viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         strokeWidth="2.3"
+         strokeLinecap="round"
+         aria-hidden="true">
+        <path d="M12 5v14M5 12h14" />
+    </svg>
+);
+
 export const Header = () => {
     const [isSearchOpen, setIsSearchOpen] = useState(false);
+    const [isCustomerAddOpen, setIsCustomerAddOpen] = useState(false);
     const router = useRouter();
     const labels = useStoreLabels();
     const aside = useCalendarStore((s) => s.aside);
@@ -84,6 +105,7 @@ export const Header = () => {
     const pathSegments = router.asPath.split('?')[0].split('/');
     const isRootPath = pathSegments.join('').length === 0;
     const isCalendarPage = isRootPath || isCalendar(pathSegments);
+    const isAddressPage = router.pathname === '/address';
     const settingsTab = typeof router.query.tab === 'string' ? router.query.tab : 'revenue';
     const isSettingsPage = router.pathname === '/settings' || router.pathname === '/settings/[tab]';
     const settingsTabTitles = getSettingsTabTitles(labels);
@@ -127,6 +149,7 @@ export const Header = () => {
     } = useCustomerMergeSuggestion();
 
     const customerMap = useCalendarStore((s) => s.customerMap);
+    const reservationHistory = useCalendarStore((s) => s.reservationHistory);
     const openCustomerDetail = useCalendarStore((s) => s.openCustomerDetail);
     const updateReservation = useCalendarStore((s) => s.updateReservation);
     const cancelReservation = useCalendarStore((s) => s.cancelReservation);
@@ -194,14 +217,7 @@ export const Header = () => {
                     <StyledMobileAddPill type="button"
                                          onClick={handleCreateReservation}
                                          aria-label="예약 추가">
-                        <svg viewBox="0 0 24 24"
-                             fill="none"
-                             stroke="currentColor"
-                             strokeWidth="2.3"
-                             strokeLinecap="round"
-                             aria-hidden="true">
-                            <path d="M12 5v14M5 12h14" />
-                        </svg>
+                        <PlusIcon />
                         예약
                     </StyledMobileAddPill>
                 </StyledCalendarRow>
@@ -257,16 +273,13 @@ export const Header = () => {
                             {syncing && <StyledSyncToast>동기화 중입니다</StyledSyncToast>}
                         </StyledSyncWrap>
                     )}
-                    {canUseSync && (
-                        <NaverSyncNotification notifications={visibleNotifications}
-                                               unreadCount={unreadCount}
-                                               markRead={markRead}
-                                               markAllRead={markAllRead}
-                                               reservationMap={reservationMap}
-                                               onSelectReservation={handleHeaderReservationClick}
-                                               onSelectConflict={openConflictByKey} />
-                    )}
-                    <BookingRequestNotification />
+                    <NotificationCenter canUseSync={canUseSync}
+                                        notifications={visibleNotifications}
+                                        unreadCount={unreadCount}
+                                        markRead={markRead}
+                                        markAllRead={markAllRead}
+                                        onSelectReservation={handleHeaderReservationClick}
+                                        onSelectConflict={openConflictByKey} />
                     <StyledCustomerSearchButton type="button"
                                                 id="tour-search"
                                                 onClick={() => setIsSearchOpen(true)}
@@ -305,16 +318,13 @@ export const Header = () => {
                         {syncing && <StyledSyncToast>동기화 중입니다</StyledSyncToast>}
                     </StyledSyncWrap>
                 )}
-                {canUseSync && (
-                    <NaverSyncNotification notifications={visibleNotifications}
-                                           unreadCount={unreadCount}
-                                           markRead={markRead}
-                                           markAllRead={markAllRead}
-                                           reservationMap={reservationMap}
-                                           onSelectReservation={handleHeaderReservationClick}
-                                           onSelectConflict={openConflictByKey} />
-                )}
-                <BookingRequestNotification />
+                <NotificationCenter canUseSync={canUseSync}
+                                    notifications={visibleNotifications}
+                                    unreadCount={unreadCount}
+                                    markRead={markRead}
+                                    markAllRead={markAllRead}
+                                    onSelectReservation={handleHeaderReservationClick}
+                                    onSelectConflict={openConflictByKey} />
                 <StyledCustomerSearchButton type="button"
                                             onClick={() => setIsSearchOpen(true)}
                                             aria-label="고객검색">
@@ -326,7 +336,21 @@ export const Header = () => {
                         <path d="M15.8 15.8L21 21" />
                     </StyledSearchIcon>
                 </StyledCustomerSearchButton>
+                {/* 모바일 고객 명단: 캘린더의 '＋예약' 자리에 '＋고객'(데스크톱은 aside의 고객추가) */}
+                {isAddressPage && (
+                    <StyledMobileAddPill type="button"
+                                         onClick={() => setIsCustomerAddOpen(true)}
+                                         aria-label="고객 추가">
+                        <PlusIcon />
+                        고객
+                    </StyledMobileAddPill>
+                )}
             </>}
+            {/* 헤더(z-index 20) 안에 그리면 모바일 탭바(40) 아래로 깔려 취소·추가가 가린다 — modal-root 로 꺼낸다 */}
+            {isCustomerAddOpen && createPortal(
+                <CustomerAddModal onClose={() => setIsCustomerAddOpen(false)} />,
+                document.getElementById('modal-root') ?? document.body,
+            )}
             {canUseSync && currentConflict && (
                 <NaverSyncConflictModal conflict={currentConflict}
                                         isConfirmed={currentConflictStatus === 'confirmed'}
@@ -338,7 +362,7 @@ export const Header = () => {
             )}
             {!(canUseSync && currentConflict) && currentSuggestion && (
                 <CustomerMergeSuggestionModal key={currentSuggestion.key}
-                                              suggestion={currentSuggestion}
+                                              selection={currentSuggestion}
                                               reservationMap={suggestionReservationMap}
                                               merging={mergeSuggestionMerging}
                                               onMerge={mergeSuggestion}
@@ -351,7 +375,7 @@ export const Header = () => {
                                    reservation={reservation}
                                    customerMap={customerMap}
                                    reservationMap={reservationMap}
-                                   history={[]}
+                                   history={reservationHistory}
                                    onClose={() => setHeaderReservations((prev) => prev.filter((r) => r.id !== reservation.id))}
                                    onCustomerClick={openCustomerDetail}
                                    onUpdate={(prev, updated) => {
@@ -369,7 +393,8 @@ export const Header = () => {
                                    onDelete={(res) => deleteReservation(res)} />
             ))}
             {isSearchOpen && <HeaderSearchLayer onClose={() => setIsSearchOpen(false)} />}
-            {gmailTokenExpired && (
+            {/* 헤더(z-index 20) 안의 fixed 는 모바일 탭바(40) 아래로 깔린다 — modal-root 로 꺼낸다 */}
+            {gmailTokenExpired && createPortal(
                 <StyledTokenExpiredToast>
                     <span>Google 인증이 만료되었습니다.</span>
                     <StyledTokenReconnect type="button" onClick={() => {
@@ -381,7 +406,8 @@ export const Header = () => {
                     <StyledTokenClose type="button" onClick={dismissGmailTokenExpired}>
                         ✕
                     </StyledTokenClose>
-                </StyledTokenExpiredToast>
+                </StyledTokenExpiredToast>,
+                document.getElementById('modal-root') ?? document.body,
             )}
         </StyledHeader>
         {conflictCount > 0 && firstConflictKey && (

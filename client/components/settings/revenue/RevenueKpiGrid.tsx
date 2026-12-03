@@ -10,6 +10,8 @@ interface RevenueKpiGridProps {
     newCustomerCount: number;
     returningCustomerCount: number;
     paidTotal: number;
+    /** 총 매출 중 예약 밖에서 받은 돈(회원권 판매·적립금 충전) */
+    salesTotal?: number;
     onMetricClick: (key: RevenueMetricKey) => void;
 }
 
@@ -19,12 +21,14 @@ export const RevenueKpiGrid = ({
     newCustomerCount,
     returningCustomerCount,
     paidTotal,
+    salesTotal = 0,
     onMetricClick,
 }: RevenueKpiGridProps) => (
     <StyledKpiGrid>
         <StyledKpiCard onClick={() => onMetricClick('sales')}>
             <StyledKpiLabel>총 매출</StyledKpiLabel>
             <StyledKpiValue>{formatPrice(total)}</StyledKpiValue>
+            {salesTotal > 0 && <StyledKpiSub>회원권·충전 {formatPrice(salesTotal)} 포함</StyledKpiSub>}
         </StyledKpiCard>
         <StyledKpiCard onClick={() => onMetricClick('count')}>
             <StyledKpiLabel>예약 건수</StyledKpiLabel>
@@ -47,6 +51,11 @@ export const RevenueKpiGrid = ({
 
 /* ── Styled ── */
 
+const StyledKpiSub = styled.span`
+    font-size: var(--xsmall-font);
+    color: var(--dark-gray-color2);
+`;
+
 const StyledKpiGrid = styled.div`
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -68,13 +77,13 @@ const StyledKpiCard = styled.div`
     padding: 10px 8px;
     border: 1px solid var(--light-gray-color);
     border-radius: 10px;
-    background: linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
+    background: var(--surface-color);
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
     cursor: pointer;
 
     @media (hover: hover) and (pointer: fine) {
         &:hover {
-        background: linear-gradient(180deg, #f5f8ff 0%, #edf2ff 100%);
+        background: var(--info-bg);
     }
     }
 `;

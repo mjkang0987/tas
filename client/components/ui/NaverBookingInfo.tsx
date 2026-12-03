@@ -41,7 +41,7 @@ const StyledPlatformTag = styled(LabelBadge).attrs({
 
 const StyledBookingLink = styled.a`
     font-size: var(--xsmall-font);
-    color: #03C75A;
+    color: var(--naver-link);
     font-weight: 600;
     text-decoration: none;
 

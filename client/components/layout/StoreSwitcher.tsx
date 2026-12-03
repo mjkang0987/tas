@@ -9,6 +9,7 @@ import styled from 'styled-components';
 import {StyledConfirmOverlay, StyledConfirmModal, StyledHeader, StyledHeaderTitle, StyledModalContent} from '../calendar/overlays/ModalStyles';
 import {actionButtonStyle} from '../settings/settings-styles';
 import {LabelBadge} from '../ui/LabelBadge';
+import {CloseIconButton} from '../ui/CloseIconButton';
 import {LoadingOverlay} from '../ui/LoadingOverlay';
 import {ROLE_LABELS} from '../../utils/labels';
 
@@ -76,7 +77,7 @@ export function StoreSwitcher({fallbackName, onNavigate}: StoreSwitcherProps) {
                     <StyledConfirmModal onClick={(e) => e.stopPropagation()}>
                         <StyledHeader>
                             <StyledHeaderTitle>매장 전환</StyledHeaderTitle>
-                            <button type="button" onClick={() => setOpen(false)}>닫기</button>
+                            <CloseIconButton onClick={() => setOpen(false)}/>
                         </StyledHeader>
                         <StyledModalContent>
                             <StyledStoreList>
@@ -136,7 +137,7 @@ const StyledName = styled.span`
 const StyledSwitchBtn = styled.button`
     ${actionButtonStyle};
     border: none;
-    background: var(--brand-color);
+    background: var(--brand-fill);
     color: var(--white-color);
 `;
 
@@ -154,7 +155,7 @@ const StyledStoreItem = styled.button<{$active: boolean}>`
     padding: 12px 14px;
     border: 1px solid ${(p) => p.$active ? 'var(--brand-color)' : 'var(--light-gray-color)'};
     border-radius: var(--radius-md);
-    background: ${(p) => p.$active ? 'var(--brand-color-bg)' : 'var(--white-color)'};
+    background: ${(p) => p.$active ? 'var(--brand-color-bg)' : 'var(--surface-color)'};
     cursor: ${(p) => p.$active ? 'default' : 'pointer'};
     text-align: left;
     transition: background-color 0.1s, border-color 0.1s;

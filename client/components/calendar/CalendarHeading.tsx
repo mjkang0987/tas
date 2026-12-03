@@ -95,11 +95,15 @@ export const CalendarHeading = () => {
         return `${+month + 1}`;
     }
 
+    const monthLabel = type !== ViewType.Year ? setMonth() : null;
+    // 해가 걸친 주·3일은 범위 글자가 연도를 이미 안는다("2025 / 12 - 2026 / 1") — 앞 연도를 또 쓰지 않는다.
+    const yearInLabel = typeof monthLabel === 'string' && monthLabel.includes(' / ');
+
     return (<StyledHeading>
             {full && <StyledDateWrap>
-                <StyledDateElement>{+fullYear}</StyledDateElement>
-                {type !== ViewType.Year && <StyledDateElement>
-                    {setMonth()}
+                {!yearInLabel && <StyledDateElement>{+fullYear}</StyledDateElement>}
+                {monthLabel !== null && <StyledDateElement $long={yearInLabel}>
+                    {monthLabel}
                 </StyledDateElement>}
                 {type === ViewType.Day && <StyledDateElement>{+date}</StyledDateElement>}
                 <StyledChevron viewBox="0 0 24 24" aria-hidden="true">
@@ -132,8 +136,14 @@ const StyledDateWrap = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px 3px 12px;
+  /* 오늘·좌우·전체보기와 같은 32px 로 맞춘다. */
+  height: 32px;
+  padding: 0 8px 0 12px;
   border-radius: 999px;
+
+  @media (max-width: 640px) {
+    padding: 0 6px 0 10px;
+  }
   background-color: var(--gray-color2);
   cursor: pointer;
 
@@ -156,9 +166,16 @@ const StyledChevron = styled.svg`
   pointer-events: none;
 `;
 
-const StyledDateElement = styled.span`
+const StyledDateElement = styled.span<{$long?: boolean}>`
   display: inline-flex;
   font-size: var(--big-font);
+  white-space: nowrap;
+
+  /* 일 뷰 제목이 가장 길어 좁은 화면에서 옆 버튼을 밀어낸다.
+     해가 걸친 주·3일("2025 / 12 - 2026 / 1")은 더 길어 한 단계 더 줄인다 — 안 그러면 두 줄로 꺾인다. */
+  @media (max-width: 640px) {
+    font-size: ${({$long}) => $long ? 'var(--medium-font)' : 'var(--large-font)'};
+  }
 
   & + & {
     &:before {
@@ -183,6 +200,12 @@ const StyledDateInput = styled.input`
   cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
+
+  /* 전역 input:hover 가 opacity 를 .8 로 올려, 마우스를 올리면 덮어둔 네이티브 날짜
+     입력이 글자 위로 드러났다. 이 요소는 언제나 투명해야 한다. */
+  &:hover {
+    opacity: 0;
+  }
 
   &::-webkit-calendar-picker-indicator {
     position: absolute;

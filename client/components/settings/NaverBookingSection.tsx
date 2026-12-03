@@ -11,6 +11,7 @@ import {fetchGmailStatus} from '../../lib/gmail-status';
 import type {GmailStatus} from '../../lib/gmail-status';
 import {PageHero} from '../ui/PageHero';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
+import {Emphasis} from '../ui/Emphasis';
 import {StyledSettingsCard, StyledSettingsCardTitle, StyledSaveBtn} from './settings-styles';
 import {
     StyledConfirmOverlay,
@@ -97,7 +98,7 @@ export function NaverBookingSection() {
 
     return (
         <div>
-            <PageHero eyebrow="설정" title="네이버예약 연동" subtitle="Gmail을 통해 네이버 예약을 자동으로 일정표에 반영합니다." />
+            <PageHero eyebrow="설정" subtitle="Gmail을 통해 네이버 예약을 자동으로 일정표에 반영합니다." />
 
             {isGuest && (
                 <StyledSettingsCard>
@@ -213,7 +214,7 @@ export function NaverBookingSection() {
             {showDisconnectConfirm && (
                 <ConfirmDialog
                     title="네이버예약 연동 해제"
-                    message={'Gmail 연동을 해제하면 예약이 더 이상 자동으로 동기화되지 않습니다.\n해제하시겠습니까?'}
+                    message={<>Gmail 연동을 해제하면 예약이 더 이상 <Emphasis>자동으로 동기화되지 않습니다.</Emphasis>{'\n'}해제하시겠습니까?</>}
                     confirmLabel="연동 해제"
                     confirmVariant="danger"
                     layerKey="naver-disconnect"
@@ -293,7 +294,7 @@ const StyledGhostBtn = styled.button<{$danger?: boolean}>`
     border-radius: var(--radius-md);
     font-size: var(--small-font);
     border: 1px solid ${(p) => (p.$danger ? 'var(--danger-color)' : 'var(--light-gray-color)')};
-    background: var(--white-color);
+    background: var(--surface-color);
     color: ${(p) => (p.$danger ? 'var(--danger-color)' : 'var(--dark-gray-color)')};
 
     &:disabled {

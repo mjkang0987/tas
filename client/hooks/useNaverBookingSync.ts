@@ -10,6 +10,7 @@ import {toCustomerMap} from '../utils/customers';
 import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
 import type {Customer} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
+import type {ServerSyncNotification} from '../features/sync-notifications/model';
 
 export interface ConflictInfo {
     newReservation: Reservation;
@@ -35,6 +36,8 @@ export interface SyncNotification {
     // 수동 처리 시 입력한 사유·메모 (내역 자체 완결 표시용)
     resolutionReason?: string;
     resolutionMemo?: string;
+    /** 'server' = 서버가 매장 단위로 저장한 알림(읽음도 서버로). 없으면 이 기기에서 만든 것. */
+    source?: 'server';
 }
 
 interface SyncedEntry {
@@ -93,32 +96,58 @@ function removeActiveConflictPair(key: string): void {
     localStorage.setItem(ACTIVE_CONFLICTS_KEY, JSON.stringify(next));
 }
 
+/** 현재 로드된 예약. `byId` 는 취소·노쇼 포함 전부, `resolvedIds` 는 그중 해소된 것 */
+interface LiveReservations {
+    byId: Map<number, Reservation>;
+    resolvedIds: Set<number>;
+}
+
+function readLiveReservations(): LiveReservations {
+    const reservationMap = useCalendarStore.getState().reservationMap;
+    const byId = new Map<number, Reservation>();
+    const resolvedIds = new Set<number>();
+
+    for (const r of Object.values(reservationMap).flat()) {
+        byId.set(r.id, r);
+        if (r.status === 'cancelled' || r.status === 'noshow') resolvedIds.add(r.id);
+    }
+
+    return {byId, resolvedIds};
+}
+
+/**
+ * 저장된 충돌쌍을 화면에 쓸 형태로 되살린다.
+ *
+ * 로드된 예약은 `reservationMap` 의 **현재 값**으로 갱신한다. 스냅샷을 그대로 쓰면
+ * 저장 이후 시간·담당자가 바뀌어도 옛 값이 모달에 뜬다.
+ *
+ * 미로드 예약은 스냅샷을 폴백으로 유지한다. 버리면 다른 날짜를 보고 있을 때
+ * 알림에서 모달을 열 수 없던 회귀가 재발한다.
+ */
+function toLiveConflict(stored: StoredConflictPair, live: LiveReservations): ConflictInfo {
+    return {
+        newReservation: live.byId.get(stored.newReservation.id) ?? stored.newReservation,
+        existingReservation: live.byId.get(stored.existingReservation.id) ?? stored.existingReservation,
+    };
+}
+
+/** 취소·노쇼로 해소된 것이 **확인된** 예약이 하나라도 있는가 (미로드는 확인 불가라 false) */
+function isResolvedPair(stored: StoredConflictPair, live: LiveReservations): boolean {
+    return live.resolvedIds.has(stored.newReservation.id)
+        || live.resolvedIds.has(stored.existingReservation.id);
+}
+
 function restoreConflictsFromPairs(): ConflictInfo[] {
     const pairs = loadActiveConflictPairs();
     if (pairs.length === 0) return [];
 
-    const reservationMap = useCalendarStore.getState().reservationMap;
-    // 현재 로드된 범위에서 '취소/노쇼로 해소된 것이 확인된' 예약 id만 모은다.
-    // 로드되지 않은(=확인 불가) 예약은 스냅샷을 그대로 유지해야, 다른 날짜를 보고 있어도
-    // 알림에서 해당 충돌 모달을 열 수 있다. (예전엔 미로드 예약을 '없는 것'으로 보고 버려서
-    // 다른 날짜로 이동하면 충돌이 영구히 안 열리던 회귀의 원인)
-    const resolvedIds = new Set(
-        Object.values(reservationMap).flat()
-            .filter((r) => r.status === 'cancelled' || r.status === 'noshow')
-            .map((r) => r.id),
-    );
+    const live = readLiveReservations();
     const conflicts: ConflictInfo[] = [];
 
     for (const stored of pairs) {
-        // 둘 중 하나라도 취소/노쇼로 확인되면 해소된 것으로 보고 제외
-        if (resolvedIds.has(stored.newReservation.id) || resolvedIds.has(stored.existingReservation.id)) {
-            continue;
-        }
-        // 원본 스냅샷을 유지 (변경 비교용 + 미로드 날짜에서도 모달 오픈 가능)
-        conflicts.push({
-            newReservation: stored.newReservation,
-            existingReservation: stored.existingReservation,
-        });
+        // 해소가 확인된 쌍은 더 띄울 충돌이 아니다.
+        if (isResolvedPair(stored, live)) continue;
+        conflicts.push(toLiveConflict(stored, live));
     }
 
     return conflicts;
@@ -319,6 +348,31 @@ export function useNaverBookingSync() {
 
     const isActive = canUseSync && gmailConnected;
 
+    // 서버에 저장된 매장 알림(네이버 확정·취소)을 받아 온다 — 어느 기기에서 열어도 같은 목록.
+    const setServerSyncNotifications = useCalendarStore((st) => st.setServerSyncNotifications);
+    const refreshServerNotifications = useCallback(async () => {
+        if (!canUseSync) return;
+        try {
+            const res = await fetch('/api/sync-notifications');
+            if (!res.ok) return;
+            const body = await res.json() as {notifications?: ServerSyncNotification[]};
+            setServerSyncNotifications(body.notifications ?? []);
+        } catch {
+            // 네트워크 실패 — 다음에 다시 받는다
+        }
+    }, [canUseSync, setServerSyncNotifications]);
+
+    // 처음 열 때 + 화면으로 돌아올 때 받아 온다. 휴대폰은 동기화를 PC 가 먼저 해 '바뀐 게 없음'이어도 목록이 보여야 한다.
+    useEffect(() => {
+        if (!canUseSync) return;
+        void refreshServerNotifications();
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') void refreshServerNotifications();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => document.removeEventListener('visibilitychange', onVisible);
+    }, [canUseSync, refreshServerNotifications]);
+
     const sync = useCallback(async () => {
         if (!isActive) return;
         if (isSyncingRef.current) return;
@@ -348,39 +402,16 @@ export function useNaverBookingSync() {
             localStorage.setItem('naver-sync-last', String(Date.now()));
             console.log('[naver-sync]', {synced: data.synced.length, cancelled: data.cancelled.length, skipped: data.skipped.length, errors: data.errors.length});
 
-            if (data.synced.length === 0 && data.cancelled.length === 0 && data.errors.length === 0) return;
+            if (data.synced.length === 0 && data.cancelled.length === 0 && data.errors.length === 0) {
+                // 이번엔 바뀐 게 없어도 다른 기기(또는 서버)가 먼저 가져간 알림이 있을 수 있다
+                await refreshServerNotifications();
+                return;
+            }
 
             const now = new Date();
-            const newNotifications: SyncNotification[] = data.synced.map((entry, i) => ({
-                id: `${Date.now()}-sync-${i}`,
-                bookingId: entry.bookingId,
-                customerName: entry.customerName,
-                assigneeName: entry.assigneeName,
-                appointmentDate: entry.appointmentDate,
-                appointmentTime: entry.appointmentTime,
-                reservationId: entry.reservationId,
-                timestamp: now,
-                read: false,
-            }));
-
-            const cancelNotifications: SyncNotification[] = data.cancelled.map((entry, i) => ({
-                id: `${Date.now()}-cancel-${i}`,
-                bookingId: entry.bookingId,
-                customerName: entry.customerName || '고객',
-                assigneeName: entry.assigneeName || '미지정',
-                appointmentDate: entry.appointmentDate || '',
-                appointmentTime: entry.appointmentTime || '',
-                reservationId: entry.reservationId,
-                timestamp: now,
-                read: false,
-                type: 'cancel' as const,
-            }));
-
-            const allNotifications = [...newNotifications, ...cancelNotifications];
-            if (allNotifications.length > 0) {
-                console.log('[naver-sync] adding notifications:', allNotifications.length);
-                addSyncNotifications(allNotifications);
-            }
+            // 확정·취소 알림은 서버가 동기화하면서 매장 단위로 저장했다 — 이 기기에 따로 만들지 않고 받아 온다
+            // (예전엔 여기서만 만들어 이 브라우저에만 남았다. 먼저 동기화한 PC 에만 보이고 휴대폰엔 0건이던 원인).
+            await refreshServerNotifications();
 
             if (data.synced.length > 0 || data.cancelled.length > 0) {
                 await reloadStoreData();
@@ -424,7 +455,7 @@ export function useNaverBookingSync() {
             isSyncingRef.current = false;
             setSyncing(false);
         }
-    }, [isActive]);
+    }, [isActive, refreshServerNotifications]);
 
     // 자동 동기화: 로그인 시 + 매 정시 (마지막 동기화 후 30분 이내면 건너뜀)
     useEffect(() => {
@@ -583,11 +614,12 @@ export function useNaverBookingSync() {
             const savedPair = loadActiveConflictPairs().find(
                 (p) => `${p.newReservation.id}-${p.existingReservation.id}` === key,
             );
+            // 스냅샷을 그대로 쓰지 않는다 — 로드된 예약은 현재 값으로 갱신해야
+            // 알림으로 연 모달에도 바뀐 시각이 뜬다.
+            // 여기선 해소 여부로 거르지 않는다: 사용자가 그 알림을 직접 눌렀고,
+            // 모달이 '처리 완료' 상태를 따로 그린다.
             if (savedPair) {
-                existing = {
-                    newReservation: savedPair.newReservation,
-                    existingReservation: savedPair.existingReservation,
-                };
+                existing = toLiveConflict(savedPair, readLiveReservations());
             } else {
                 const [newIdStr, existingIdStr] = key.split('-');
                 const newId = Number(newIdStr);

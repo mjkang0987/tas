@@ -102,9 +102,26 @@ export async function findReservationByPublicToken(token: string) {
             pendingPayloadJson: true,
             pendingRequestedAt: true,
             decisionReason: true,
-            store: {select: {name: true, shopType: true, bookingSlug: true, useOnlineBooking: true}},
+            store: {select: {name: true, shopType: true, bookingSlug: true, useOnlineBooking: true, useMembershipSystem: true, useCouponSystem: true}},
             assignee: {select: {name: true}},
-            customer: {select: {name: true, tel: true}},
+            customer: {select: {id: true, name: true, tel: true}},
+        },
+    });
+}
+
+// 오너가 영구 삭제한 온라인 예약의 흔적. 예약 행이 사라져도 고객이 받아 간 관리 링크가
+// 404로 죽지 않게 하려고 남겨 둔 최소 정보다(DeletedBooking). 없으면 null.
+export async function findDeletedBookingByPublicToken(token: string) {
+    if (!token) return null;
+    return prisma.deletedBooking.findUnique({
+        where: {publicToken: token},
+        select: {
+            storeId: true,
+            date: true,
+            startTime: true,
+            endTime: true,
+            serviceSummary: true,
+            reason: true,
         },
     });
 }

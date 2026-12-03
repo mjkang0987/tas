@@ -4,6 +4,9 @@ import styled, {css} from 'styled-components';
 
 import type {PaymentMethod} from '../../../utils/reservations';
 import {formatPrice} from '../../../utils/services';
+import {computeCouponDiscount, describeCouponDiscount} from '../../../features/coupons/model';
+import type {BenefitCoupon, BenefitMembership} from '../../../features/customers/benefits';
+import {describeBenefitMembership} from '../../../features/customers/benefits';
 import {StyledBody, StyledBodyInner} from './ModalStyles';
 import type {PaymentEntryDraft, PointAwardDraft} from './reservationDetailTypes';
 
@@ -20,6 +23,14 @@ type ReservationDetailPaymentLayerProps = {
     onChangeEntryAmount: (index: number, value: string) => void;
     onTogglePointAward: (enabled: boolean) => void;
     onChangePointAwardAmount: (value: string) => void;
+    /** 이 고객이 쓸 수 있는 쿠폰(+이 예약에 이미 쓴 쿠폰). 비어 있으면 쿠폰 칸을 숨긴다 */
+    couponOptions: BenefitCoupon[];
+    selectedCouponId: string;
+    onSelectCoupon: (couponId: string) => void;
+    /** 이 고객이 쓸 수 있는 회원권(+이 예약에 이미 쓴 회원권). 비어 있으면 회원권 칸을 숨긴다 */
+    membershipOptions: BenefitMembership[];
+    selectedMembershipId: string;
+    onSelectMembership: (membershipId: string) => void;
     onRemoveEntry: (index: number) => void;
     onAddEntry: () => void;
     onNavigateToPoints: () => void;
@@ -34,6 +45,12 @@ export function ReservationDetailPaymentLayer({
     paymentMethodOptions,
     totalPrice,
     naverDeposit,
+    couponOptions,
+    selectedCouponId,
+    onSelectCoupon,
+    membershipOptions,
+    selectedMembershipId,
+    onSelectMembership,
     onChangeEntryMethod,
     onChangeEntryAmount,
     onTogglePointAward,
@@ -61,15 +78,61 @@ export function ReservationDetailPaymentLayer({
                             </>
                         )}
                     </StyledExpectedAmount>
+                    {couponOptions.length > 0 && (
+                        <StyledCouponField htmlFor="payment-coupon">
+                            <span>쿠폰</span>
+                            <StyledPaymentEntrySelect
+                                id="payment-coupon"
+                                value={selectedCouponId}
+                                onChange={(e) => onSelectCoupon(e.target.value)}
+                            >
+                                <option value="">쿠폰 사용 안 함</option>
+                                {couponOptions.map((coupon) => {
+                                    // 최소 결제금액에 못 미치면 고를 수 없게 이유와 함께 막는다.
+                                    const usable = computeCouponDiscount(coupon, expectedAmount) != null;
+                                    return (
+                                        <option key={coupon.id} value={coupon.id} disabled={!usable}>
+                                            {coupon.name} · {describeCouponDiscount(coupon)}
+                                            {!usable && coupon.minOrderAmount != null ? ` (${formatPrice(coupon.minOrderAmount)} 이상)` : ''}
+                                        </option>
+                                    );
+                                })}
+                            </StyledPaymentEntrySelect>
+                        </StyledCouponField>
+                    )}
+                    {membershipOptions.length > 0 && (
+                        <StyledCouponField htmlFor="payment-membership">
+                            <span>회원권 (1회 차감 · 판매 때 매출로 잡혀 여기선 매출 제외)</span>
+                            <StyledPaymentEntrySelect
+                                id="payment-membership"
+                                value={selectedMembershipId}
+                                onChange={(e) => onSelectMembership(e.target.value)}
+                            >
+                                <option value="">회원권 사용 안 함</option>
+                                {membershipOptions.map((membership) => (
+                                    <option key={membership.id} value={membership.id}>
+                                        {membership.name} · {describeBenefitMembership(membership)}
+                                    </option>
+                                ))}
+                            </StyledPaymentEntrySelect>
+                        </StyledCouponField>
+                    )}
                     <StyledPaymentEntryList>
                         {paymentEntries.map((entry, index) => (
                             <StyledPaymentEntryRow key={`payment-entry-${index}`}>
                                 <StyledPaymentEntrySelect
                                     id={`payment-entry-${index}-method`}
                                     value={entry.method}
+                                    // 쿠폰 줄은 종류·금액을 쿠폰이 정한다 — 바꾸려면 위 쿠폰 칸에서.
+                                    disabled={!!entry.couponId || !!entry.membershipId}
+                                    aria-label={entry.couponId ? '쿠폰 할인' : entry.membershipId ? '회원권 결제' : `결제종류 ${index + 1}`}
                                     onChange={(e) => onChangeEntryMethod(index, e.target.value as PaymentMethod | '')}
                                 >
                                     <option value="">결제종류</option>
+                                    {/* '회원권'은 회원권 칸에서만 생긴다 — 그 줄에서만 보이게(직접 고르면 차감 없이 매출만 빠진다) */}
+                                    {entry.method && !paymentMethodOptions.includes(entry.method) && (
+                                        <option value={entry.method}>{entry.method}</option>
+                                    )}
                                     {paymentMethodOptions.map((option) => (
                                         <option key={option} value={option}>{option}</option>
                                     ))}
@@ -80,10 +143,14 @@ export function ReservationDetailPaymentLayer({
                                     inputMode="numeric"
                                     value={entry.amount}
                                     placeholder="금액"
+                                    aria-label={entry.couponId ? '쿠폰 할인 금액' : entry.membershipId ? '회원권 결제 금액' : `결제 금액 ${index + 1}`}
+                                    readOnly={!!entry.couponId}
                                     onChange={(e) => onChangeEntryAmount(index, e.target.value)}
                                 />
                                 <StyledPaymentRemoveButton
                                     type="button"
+                                    // 줄마다 '삭제'만 들리면 어느 줄인지 모른다 — 보이는 글자(삭제)는 이름에 그대로 둔다.
+                                    aria-label={`결제 ${index + 1} 삭제`}
                                     onClick={() => onRemoveEntry(index)}
                                 >
                                     삭제
@@ -116,12 +183,21 @@ export function ReservationDetailPaymentLayer({
                             />
                         </StyledPointAwardBox>
                     )}
-                    {error && <StyledPaymentError>{error}</StyledPaymentError>}
+                    {/* 저장을 누르고 나오는 안내 — 화면 낭독기도 바로 읽게 */}
+                    {error && <StyledPaymentError role="alert">{error}</StyledPaymentError>}
                 </StyledPaymentLayer>
             </StyledBodyInner>
         </StyledBody>
     );
 }
+
+const StyledCouponField = styled.label`
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--small-font);
+    color: var(--dark-gray-color2);
+`;
 
 const StyledPaymentLayer = styled.div`
     display: flex;
@@ -150,14 +226,14 @@ const StyledPointBalance = styled.button`
     padding: 0 10px;
     border: none;
     border-radius: 999px;
-    background: #f5efe3;
-    color: #8a5a00;
+    background: var(--warning-bg-soft);
+    color: var(--warning-text);
     font-size: var(--small-font);
     font-weight: 700;
 
     @media (hover: hover) and (pointer: fine) {
         &:hover {
-            background: #efe5d4;
+            background: var(--warning-border-soft);
         }
     }
 `;
@@ -173,8 +249,9 @@ const StyledPaymentEntryRow = styled.div`
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px;
 
+    /* 모바일: 결제종류는 윗줄 전체, 금액과 삭제는 아랫줄에 나란히 (삭제가 한 줄 전체 빨간 블록이 되지 않게) */
     @media (max-width: 640px) {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr) auto;
     }
 `;
 
@@ -183,7 +260,7 @@ const paymentEntryFieldStyles = css`
     padding: 0 10px 0 4px;
     border: 1px solid var(--light-gray-color);
     border-radius: 4px;
-    background: var(--white-color);
+    background: var(--surface-color);
     font-size: var(--small-font);
     color: var(--dark-gray-color);
     box-sizing: border-box;
@@ -191,6 +268,10 @@ const paymentEntryFieldStyles = css`
 
 const StyledPaymentEntrySelect = styled.select`
     ${paymentEntryFieldStyles}
+
+    @media (max-width: 640px) {
+        grid-column: 1 / -1;
+    }
 `;
 
 const StyledPaymentEntryInput = styled.input`
@@ -249,7 +330,7 @@ const StyledPointAwardInput = styled.input`
     padding: 0 10px;
     border: 1px solid var(--light-gray-color);
     border-radius: 8px;
-    background: var(--white-color);
+    background: var(--surface-color);
     font-size: var(--small-font);
     color: var(--dark-gray-color);
     box-sizing: border-box;
@@ -271,8 +352,8 @@ const StyledNaverDeposit = styled.span`
     min-height: 24px;
     padding: 0 8px;
     border-radius: 999px;
-    background: #e8f5e9;
-    color: #2e7d32;
+    background: var(--success-bg);
+    color: var(--success-text);
     font-size: var(--xsmall-font);
     font-weight: 700;
 `;
@@ -283,8 +364,8 @@ const StyledExpectedTotal = styled.span`
     min-height: 24px;
     padding: 0 8px;
     border-radius: 999px;
-    background: #e3f2fd;
-    color: #1565c0;
+    background: var(--info-bg);
+    color: var(--info-color);
     font-size: var(--xsmall-font);
     font-weight: 700;
 `;

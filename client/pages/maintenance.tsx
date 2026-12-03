@@ -1,5 +1,3 @@
-import Head from 'next/head';
-
 import styled from 'styled-components';
 
 import {SeoHead} from '../components/ui/SeoHead';
@@ -9,10 +7,7 @@ import {SeoHead} from '../components/ui/SeoHead';
 export default function MaintenancePage() {
     return (
         <>
-            <SeoHead title="점검 중" description="서비스 점검 중입니다. 잠시 후 다시 접속해 주세요." />
-            <Head>
-                <meta name="robots" content="noindex" />
-            </Head>
+            <SeoHead title="점검 중" description="서비스 점검 중입니다. 잠시 후 다시 접속해 주세요." noindex />
             <StyledPage>
                 <StyledCard>
                     <StyledIcon aria-hidden="true">🛠️</StyledIcon>
@@ -41,7 +36,7 @@ const StyledCard = styled.div`
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    background: var(--white-color);
+    background: var(--surface-color);
     border-radius: var(--card-radius);
     padding: 48px 40px;
     max-width: 400px;

@@ -95,11 +95,53 @@ export function sanitizeClosedWeekdays(value: unknown): number[] {
     return [...set].sort((a, b) => a - b);
 }
 
+// 캘린더 휴무 표시 구분. iOS 앱(`StoreClosedKind`)과 같은 규칙을 쓴다.
+export type StoreClosedKind = 'date' | 'weekday';
+
+// 표시는 글자가 아니라 배경 틴트다(좁은 셀에 글자가 들어가지 않는다). 이 문구는 색만으로는
+// 아무것도 전달되지 않는 경로 — 스크린리더·툴팁 — 에 쓴다.
+export const STORE_CLOSED_LABEL: Record<StoreClosedKind, string> = {
+    date: '휴업일',
+    weekday: '정기휴무',
+};
+
+// 해당 날짜(YYYY-MM-DD)가 휴무인지, 어떤 휴무인지. 휴무가 아니면 null.
+// 둘 다 해당하면 **임시 휴업일이 이긴다** — 오너가 직접 찍은 날이 매주 반복 설정보다 구체적인 의사표시다.
+// closedWeekdays 의 dayIndex 는 앱 공통 규칙(0=월 … 6=일)이라 getDay()(0=일)를 (day+6)%7 로 옮긴다.
+export function getStoreClosedKind(
+    settings: Pick<StoreSettings, 'closedDates' | 'closedWeekdays'>,
+    dateKey: string,
+): StoreClosedKind | null {
+    if (!dateKey) return null;
+    if (settings.closedDates?.includes(dateKey)) return 'date';
+
+    // 게스트 로컬 스냅샷은 closedWeekdays 가 추가되기 전 형태일 수 있어 방어적으로 본다.
+    const closedWeekdays = settings.closedWeekdays;
+    if (!closedWeekdays?.length) return null;
+
+    const day = new Date(`${dateKey}T00:00:00`).getDay();
+    if (Number.isNaN(day)) return null;
+
+    return closedWeekdays.includes((day + 6) % 7) ? 'weekday' : null;
+}
+
 // 공개 URL 슬러그: 소문자 영숫자·하이픈, 3~32자, 하이픈으로 시작/끝 불가.
 export const BOOKING_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
 
 export function isValidBookingSlug(value: string): boolean {
     return BOOKING_SLUG_PATTERN.test(value);
+}
+
+/** 저장된 설정에 기본값을 깐다.
+ *  게스트 로컬 스냅샷은 필드가 통째로 빠진 옛 형태일 수 있다(`pointSettings` 가 없던 시절 등).
+ *  읽는 쪽마다 `?.` 로 막으면 한 군데만 빠져도 터지므로, 들어오는 길목에서 모양을 맞춘다. */
+export function normalizeStoreSettings(stored: Partial<StoreSettings> | null | undefined): StoreSettings {
+    return {
+        ...DEFAULT_STORE_SETTINGS,
+        ...stored,
+        businessHours: {...DEFAULT_STORE_SETTINGS.businessHours, ...stored?.businessHours},
+        pointSettings: {...DEFAULT_STORE_SETTINGS.pointSettings, ...stored?.pointSettings},
+    };
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {

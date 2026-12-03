@@ -45,7 +45,7 @@ export const StyledBadge = styled.span`
     box-sizing: border-box;
     border-radius: 999px;
     color: var(--white-color);
-    background: var(--danger-color);
+    background: var(--danger-fill);
     font-size: var(--tiny-font);
     font-weight: 700;
     line-height: 1;
@@ -58,7 +58,7 @@ export const StyledPanel = styled.div`
     margin-top: 4px;
     width: 320px;
     max-height: 400px;
-    background: var(--white-color);
+    background: var(--surface-color);
     border: 1px solid var(--modal-border);
     border-radius: var(--modal-radius);
     box-shadow: var(--modal-shadow);
@@ -107,7 +107,7 @@ export const StyledSectionLabel = styled.div`
     font-weight: 700;
     color: var(--dark-gray-color2);
     letter-spacing: 0.02em;
-    background: var(--white-color);
+    background: var(--surface-color);
     border-bottom: 1px solid var(--gray-color2);
 `;
 
@@ -115,7 +115,7 @@ export const StyledUnreadDot = styled.span`
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--blue-color);
+    background: var(--blue-fill);
     flex-shrink: 0;
 `;
 
@@ -134,11 +134,18 @@ export const StyledEmpty = styled(StyledEmptyBase)`
     padding: 32px 12px;
 `;
 
-export const StyledItem = styled.div`
+export const StyledItem = styled.button`
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 4px;
+    width: 100%;
+    box-sizing: border-box;
     padding: 10px 12px;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     border-radius: var(--radius-md);
     background-color: var(--notification-unread-bg);
     margin-bottom: 4px;
@@ -151,7 +158,7 @@ export const StyledItem = styled.div`
     }
 `;
 
-export const StyledItemText = styled.div`
+export const StyledItemText = styled.span`
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -176,7 +183,7 @@ export const StyledItemText = styled.div`
     }
 `;
 
-export const StyledConflictItemText = styled.div`
+export const StyledConflictItemText = styled.span`
     display: flex;
     align-items: flex-start;
     flex-wrap: wrap;
@@ -280,13 +287,18 @@ export const StyledModalBodyInner = styled(StyledBodyInner)`
     padding: 0 0 30px 0;
 `;
 
-export const StyledModalItem = styled.div<{ $unread: boolean; $isConflict?: boolean }>`
+/* 키보드로도 열 수 있게 버튼 — 기본 버튼 모양은 지운다 */
+export const StyledModalItem = styled.button<{ $unread: boolean; $isConflict?: boolean }>`
     display: grid;
     grid-template-columns: ${({$isConflict}) => $isConflict ? '1fr' : '1fr 30px'};
     gap: 4px;
     width: 100%;
     box-sizing: border-box;
     padding: 4px 8px;
+    border: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     background-color: ${({$unread}) => $unread ? 'var(--notification-unread-bg)' : 'transparent'};
     border-bottom: 1px solid var(--gray-color2);
     cursor: pointer;

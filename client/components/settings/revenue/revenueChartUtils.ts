@@ -1,5 +1,5 @@
 import type {PaymentMethod} from '../../../utils/reservations';
-import {toDateKey} from '../../../utils/reservations';
+import {RECEIVED_PAYMENT_METHODS, toDateKey} from '../../../utils/reservations';
 
 export const CHANNEL_ORDER = ['전화예약', '현장방문', '네이버예약', '온라인예약'] as const;
 
@@ -7,7 +7,8 @@ export const CHANNEL_COLORS: Record<string, string> = {'전화예약': '#FB8C00'
 
 export const PAYMENT_METHOD_COLORS = ['#2D7FF9', '#00A896', '#FB8C00', '#E85D75', '#7E57C2', '#4C6EF5', '#8E8E93', '#34A853'] as const;
 
-export const PAYMENT_METHOD_ORDER: PaymentMethod[] = ['현금', '현금+현금영수증', '카드', '네이버페이', '지역화폐', '지역화폐+현금영수증', '상품권', '적립금'];
+// 결제수단 분포는 받은 돈만 — 적립금·할인·회원권은 매출이 아니라 뺀다(utils/revenue 의 결제 합계와 같은 기준).
+export const PAYMENT_METHOD_ORDER: PaymentMethod[] = [...RECEIVED_PAYMENT_METHODS];
 
 export function shiftDateKey(dateKey: string, days: number): string {
     const date = new Date(`${dateKey}T00:00:00`);
@@ -21,29 +22,25 @@ export function getDiffDays(fromDateKey: string, toDateKeyValue: string): number
     return Math.max(Math.round((to.getTime() - from.getTime()) / 86400000), 0);
 }
 
-export function buildRevenueLinePath(values: number[], width: number, height: number): {linePath: string; areaPath: string} {
-    if (values.length === 0) return {linePath: '', areaPath: ''};
-    const max = Math.max(...values, 1);
-    if (values.length === 1) {
-        const y = height - (values[0] / max) * height;
-        return {
-            linePath: `M 0 ${y} L ${width} ${y}`,
-            areaPath: `M 0 ${y} L ${width} ${y} L ${width} ${height} L 0 ${height} Z`,
-        };
-    }
-    const stepX = width / (values.length - 1);
-    const points = values.map((value, index) => ({
-        x: index * stepX,
-        y: height - (value / max) * height,
-    }));
-    const linePath = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
-    const areaPath = `${linePath} L ${points[points.length - 1].x} ${height} L ${points[0].x} ${height} Z`;
-    return {linePath, areaPath};
+/**
+ * 매출 기간 상한 — 시작~종료 간격(일). 365면 윤년을 포함한 만 1년이 들어간다.
+ * 차트만이 아니라 KPI·일별 목록·엑셀 내보내기가 같은 기간을 쓰므로, 연간 정산을 막지 않는 선이 하한선이다.
+ */
+export const REVENUE_MAX_RANGE_DAYS = 365;
+
+/** 상한을 넘는 기간을 최근 쪽으로 자른다 — 끝을 남기고 시작을 당긴다. */
+export function clampRevenueRange(startDateKey: string, endDateKey: string): {startDateKey: string; endDateKey: string} {
+    const ascending = startDateKey <= endDateKey;
+    const [from, to] = ascending ? [startDateKey, endDateKey] : [endDateKey, startDateKey];
+    if (getDiffDays(from, to) <= REVENUE_MAX_RANGE_DAYS) return {startDateKey, endDateKey};
+
+    const clamped = shiftDateKey(to, -REVENUE_MAX_RANGE_DAYS);
+    return ascending ? {startDateKey: clamped, endDateKey} : {startDateKey, endDateKey: clamped};
 }
 
 export function buildPaymentDonutGradient(colors: string[], totals: number[]): string {
     const sum = totals.reduce((acc, value) => acc + value, 0);
-    if (sum <= 0 || colors.length === 0) return 'conic-gradient(#E5E7EB 0deg 360deg)';
+    if (sum <= 0 || colors.length === 0) return 'conic-gradient(var(--light-gray-color) 0deg 360deg)';
     let angle = 0;
     const segments = totals.map((total, index) => {
         const start = angle;

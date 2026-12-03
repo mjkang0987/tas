@@ -13,9 +13,12 @@ import {
     detectMergeGroups,
     isMaskedName,
     isMaskedNameMatch,
+    mergeSources,
+    selectManualMergeTarget,
     selectMergeTarget,
     summarizeCustomerReservations,
 } from './merge-suggestion';
+import type {MergeSelection} from './merge-suggestion';
 import type {Customer} from './model';
 import type {Reservation, ReservationMap} from '../reservations/model';
 
@@ -48,7 +51,7 @@ describe('isMaskedNameMatch', () => {
 });
 
 describe('detectMergeGroups', () => {
-    it('실명 1명 + 마스킹 1명이면 그룹 하나', () => {
+    it('실명 1명 + 마스킹 1명이면 제안 하나', () => {
         const groups = detectMergeGroups([
             customer(1, '김민수'),
             customer(2, '김*수'),
@@ -59,26 +62,47 @@ describe('detectMergeGroups', () => {
         expect(groups[0].candidateIds).toEqual([1]);
     });
 
-    it('같은 이름의 실명이 여러 명이면 후보로 모두 남긴다 — 누구인지는 사용자가 고른다', () => {
+    it('후보가 여럿이면 후보 수만큼 1:1 로 쪼갠다 — 운영에서 이 조합이 통째로 사라졌다', () => {
+        const groups = detectMergeGroups([
+            customer(204, '이상민', '01094561234'),
+            customer(329, '이승민', '01043071234'),
+            customer(388, '이유민', '01044431234'),
+            customer(389, '이*민'),
+        ]);
+
+        expect(groups).toHaveLength(3);
+        expect(groups.map((g) => g.candidateIds[0])).toEqual([204, 329, 388]);
+        expect(groups.every((g) => g.maskedId === 389)).toBe(true);
+    });
+
+    it('동명이인도 1:1 로 쪼갠다 — 라디오로 고르게 하지 않는다', () => {
         const groups = detectMergeGroups([
             customer(1, '김민수', '01011112222'),
             customer(2, '김민수', '01033334444'),
             customer(3, '김*수'),
         ]);
 
-        expect(groups).toHaveLength(1);
-        expect(groups[0].maskedId).toBe(3);
-        expect(groups[0].candidateIds).toEqual([1, 2]);
+        expect(groups).toHaveLength(2);
+        expect(groups.map((g) => g.candidateIds[0])).toEqual([1, 2]);
     });
 
-    it('실명 이름이 2종 이상이면 제안하지 않는다 — 마스킹이 누구인지 판정 불가', () => {
+    it('연락처는 제안 여부를 가르지 않는다 — 1:1 이라 번호로 갈릴 일이 없다', () => {
+        const withTel = detectMergeGroups([customer(1, '김민수', '01011112222'), customer(2, '김*수')]);
+        const withoutTel = detectMergeGroups([customer(1, '김민수'), customer(2, '김*수')]);
+
+        expect(withTel).toHaveLength(1);
+        expect(withoutTel).toHaveLength(1);
+    });
+
+    it('후보 순서는 id 오름차순 — 큐에 뜨는 순서가 매번 같아야 한다', () => {
         const groups = detectMergeGroups([
-            customer(1, '김민수'),
-            customer(2, '김진수'),
-            customer(3, '김*수'),
+            customer(30, '김진수'),
+            customer(10, '김민수'),
+            customer(20, '김철수'),
+            customer(99, '김*수'),
         ]);
 
-        expect(groups).toEqual([]);
+        expect(groups.map((g) => g.candidateIds[0])).toEqual([10, 20, 30]);
     });
 
     it('마스킹이 2명이면 그룹도 2개로 따로 나온다 — 마스킹끼리는 묶지 않는다', () => {
@@ -95,17 +119,18 @@ describe('detectMergeGroups', () => {
         }
     });
 
-    it('실명 고객끼리는 같은 그룹에 들어가지 않는다 (전이 병합 방지)', () => {
+    it('실명 고객끼리는 절대 한 건에 들어가지 않는다 (전이 병합 방지)', () => {
         const groups = detectMergeGroups([
-            customer(1, '김민수'),
-            customer(2, '김민수'),
+            customer(1, '김민수', '01011112222'),
+            customer(2, '김민수', '01033334444'),
             customer(3, '김*수'),
         ]);
 
-        // 후보로는 둘 다 뜨지만, 그룹의 source 는 마스킹 1명뿐이라
-        // 병합해도 김민수끼리 합쳐지지 않는다.
-        expect(groups[0].maskedId).toBe(3);
-        expect(groups[0].candidateIds).not.toContain(3);
+        // 각 건의 source 는 언제나 마스킹 1명, target 은 실명 1명이다.
+        for (const g of groups) {
+            expect(g.maskedId).toBe(3);
+            expect(g.candidateIds).toHaveLength(1);
+        }
     });
 
     it('후보가 전부 마스킹이면 제안하지 않는다', () => {
@@ -236,3 +261,62 @@ describe('selectMergeTarget', () => {
         expect(target).toBe(2);
     });
 });
+
+describe('selectManualMergeTarget', () => {
+    const summary = (byId: Record<number, string | null>) => (
+        Object.fromEntries(Object.entries(byId).map(([id, date]) => [
+            id,
+            {count: date ? 1 : 0, last: date ? ({date, startTime: '10:00'} as Reservation) : null},
+        ]))
+    );
+
+    it('마스킹 이름은 기준에서 뺀다 — 합쳐도 `김*수` 가 남으면 병합할 이유가 없다', () => {
+        const target = selectManualMergeTarget(
+            [customer(1, '김*수'), customer(2, '김민수')],
+            summary({1: '2026-01-01', 2: '2026-05-01'}),
+        );
+
+        expect(target).toBe(2);
+    });
+
+    it('실명이 없으면 마스킹끼리 고른다 — 고를 것이 그것뿐이다', () => {
+        const target = selectManualMergeTarget(
+            [customer(1, '김*수'), customer(2, '김민*')],
+            summary({1: '2026-05-01', 2: '2026-01-01'}),
+        );
+
+        expect(target).toBe(2);
+    });
+
+    it('실명끼리는 자동 제안과 같은 규칙으로 고른다 — 연락처 가진 쪽', () => {
+        const customers = [customer(1, '김민수'), customer(2, '김민수', '01011112222')];
+        const s = summary({1: '2026-01-01', 2: '2026-05-01'});
+
+        expect(selectManualMergeTarget(customers, s)).toBe(selectMergeTarget(customers, s));
+    });
+});
+
+describe('mergeSources', () => {
+    const base = (mode: MergeSelection['mode'], maskedSource: MergeSelection['maskedSource']): MergeSelection => ({
+        key: 'k',
+        mode,
+        maskedSource,
+        targetChoices: [customer(1, '김민수'), customer(2, '김민수')],
+        targetId: 1,
+    });
+
+    it('자동 제안은 기준을 바꿔도 마스킹 고객 1명만 흡수한다', () => {
+        const selection = base('suggestion', customer(3, '김*수'));
+
+        expect(mergeSources(selection, 1).map((c) => c.id)).toEqual([3]);
+        expect(mergeSources(selection, 2).map((c) => c.id)).toEqual([3]);
+    });
+
+    it('수동 병합은 기준으로 고르지 않은 고객이 전부 흡수된다', () => {
+        const selection = base('manual', null);
+
+        expect(mergeSources(selection, 1).map((c) => c.id)).toEqual([2]);
+        expect(mergeSources(selection, 2).map((c) => c.id)).toEqual([1]);
+    });
+});
+

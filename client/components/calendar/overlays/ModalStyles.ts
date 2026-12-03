@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 
-import styled, {css} from 'styled-components';
+import styled, {css, keyframes} from 'styled-components';
 import {formControlStyle} from '../../ui/FormControls';
 import {LabelBadge} from '../../ui/LabelBadge';
 import {FieldError} from '../../ui/FieldError';
@@ -75,6 +75,8 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
         const dialog = dialogRef.current;
         if (!dialog) return;
 
+        // 닫히면 연 자리(저장 버튼 등)로 포커스를 돌려준다 — 안 하면 body 로 떨어져 키보드·스크린리더가 위치를 잃는다(WCAG 2.4.3)
+        const opener = document.activeElement as HTMLElement | null;
         const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
         const initialTarget = focusable[0] ?? dialog;
         initialTarget.focus();
@@ -82,6 +84,9 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
+                // 여기서 멈춘다 — 레이어가 겹쳐 있으면(상세 위 히스토리 등) 바깥 레이어도
+                // 같은 리스너를 걸고 있어, 올려 보내면 Esc 한 번에 여러 겹이 함께 닫힌다.
+                event.stopPropagation();
                 onCloseRef.current();
                 return;
             }
@@ -116,11 +121,29 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
         dialog.addEventListener('keydown', handleKeyDown);
         return () => {
             dialog.removeEventListener('keydown', handleKeyDown);
+            if (opener?.isConnected) opener.focus();
         };
     }, []);
 
     return dialogRef;
 }
+
+// 레이어 등장 애니메이션 — 뒤 화면은 서서히 어두워지고, 레이어는 살짝 떠오르며(모바일 시트는 아래에서 올라오며) 나타난다.
+// 새 레이어가 떴다는 걸 눈으로 구분하려는 것이라 짧게(0.2초 안팎) 둔다. 움직임 줄이기 설정이면 끈다.
+const overlayFadeIn = keyframes`
+    from { opacity: 0; }
+    to { opacity: 1; }
+`;
+
+const layerPopIn = keyframes`
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+`;
+
+const sheetSlideUp = keyframes`
+    from { opacity: 0.6; transform: translateY(32px); }
+    to { opacity: 1; transform: none; }
+`;
 
 export const StyledOverlay = styled.div`
     position: fixed;
@@ -134,10 +157,23 @@ export const StyledOverlay = styled.div`
     align-items: center;
     justify-content: center;
     padding: var(--overlay-padding);
-    background: radial-gradient(circle at top, rgba(255, 255, 255, 0.14), transparent 38%),
-    rgba(15, 23, 42, 0.1);
+    /* .1 은 뒤 화면(예약 카드·탭바)이 팝업과 섞여 보였다 — 팝업을 확실히 앞으로 띄운다 */
+    background: rgba(15, 23, 42, 0.4);
     backdrop-filter: blur(var(--overlay-backdrop-blur));
     box-sizing: border-box;
+    animation: ${overlayFadeIn} 0.18s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+
+    /* 모바일은 화면 아래에 붙는 시트 — && 로 확장 컴포넌트(z-index 등만 덮음)보다 우선 */
+    @media (max-width: 640px) {
+        && {
+            align-items: flex-end;
+            padding: 0;
+        }
+    }
 `;
 
 export const StyledDetail = styled.div<{ $width?: number | string }>`
@@ -147,18 +183,32 @@ export const StyledDetail = styled.div<{ $width?: number | string }>`
     max-height: 80dvh;
     display: flex;
     flex-direction: column;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, var(--bg-subtle-98) 100%);
+    background: linear-gradient(180deg, rgba(var(--surface-rgb), 0.98) 0%, var(--bg-subtle-98) 100%);
     border: 1px solid var(--modal-border);
     border-radius: var(--modal-radius);
     box-shadow: var(--modal-shadow);
     overflow: hidden;
+    animation: ${layerPopIn} 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 
+    /* 바텀시트: 전체 폭 + 위쪽만 둥글게. && 로 확장 모달들의 width/max-width 지정보다 우선한다.
+       모달이 아닌 확장(ReservationListSection 의 목록 패널)은 &&& 로 되돌려야 한다. */
     @media (max-width: 640px) {
-        width: 100%;
-        max-width: min(360px, 90vw);
-        max-height: 90vh;
-        max-height: 90dvh;
-        border-radius: var(--modal-radius-mobile);
+        && {
+            width: 100%;
+            max-width: none;
+            max-height: 90vh;
+            max-height: 90dvh;
+            border-bottom: 0;
+            border-radius: var(--modal-radius-mobile) var(--modal-radius-mobile) 0 0;
+            animation-name: ${sheetSlideUp};
+            animation-duration: 0.26s;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        && {
+            animation: none;
+        }
     }
 `;
 
@@ -170,7 +220,7 @@ export const StyledHeader = styled.div`
     gap: var(--modal-header-gap);
     padding: var(--modal-header-padding);
     border-bottom: 1px solid var(--modal-header-border);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, var(--bg-subtle-92) 100%);
+    background: linear-gradient(180deg, rgba(var(--surface-rgb), 0.88) 0%, var(--bg-subtle-92) 100%);
     backdrop-filter: blur(10px);
 
     > button:not([class]) {
@@ -179,7 +229,7 @@ export const StyledHeader = styled.div`
         padding: 0 10px;
         border: 1px solid var(--light-gray-color);
         border-radius: 8px;
-        background: var(--white-color);
+        background: var(--surface-color);
         font-size: var(--modal-subtitle-font);
         font-weight: 600;
         cursor: pointer;
@@ -237,7 +287,7 @@ export const scrollHintStyle = css`
         left: 0;
         width: 100%;
         height: 30px;
-        background: linear-gradient(to top, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0));
+        background: linear-gradient(to top, rgba(var(--surface-rgb), 1), rgba(var(--surface-rgb), 0));
         pointer-events: none;
         z-index: 1;
     }
@@ -304,11 +354,11 @@ export const StyledFieldRow = styled.div`
     flex-direction: column;
     gap: 10px;
 
+    /* 그룹 라벨 — StyledForm 의 label > strong 과 같은 모양(같은 폼 안에서 라벨이 섞여 있다) */
     > span, > strong {
-        font-size: var(--medium-font);
+        font-size: var(--small-font);
         color: var(--dark-gray-color);
-        font-weight: 500;
-        padding-top: 4px;
+        font-weight: 600;
     }
 `;
 
@@ -346,7 +396,7 @@ export const StyledModalMessage = styled.p<{ $color?: string }>`
     font-weight: 600;
     line-height: 1.55;
     text-align: left;
-    color: ${(p) => p.$color || '#111827'};
+    color: ${(p) => p.$color || 'var(--black-color)'};
 `;
 
 export const StyledModalContent = styled.div`
@@ -366,19 +416,19 @@ export const StyledInfoGridRow = styled.div`
     align-items: start;
     padding: var(--info-grid-cell-padding);
     border-radius: var(--info-grid-cell-radius);
-    background: rgba(248, 250, 252, 0.9); /* --bg-subtle 계열 (0.9 변형은 변수 없음) */
-    border: 1px solid rgba(226, 232, 240, 0.9);
+    background: var(--bg-subtle-90);
+    border: 1px solid var(--info-grid-border);
     font-size: var(--medium-font);
 `;
 
 export const StyledInfoGridTerm = styled.dt`
-    color: var(--gray-color);
+    color: var(--dark-gray-color2);
     font-weight: 600;
 `;
 
 export const StyledInfoGridDesc = styled.dd`
     margin: 0;
-    color: #111827;
+    color: var(--black-color);
     font-weight: 600;
     line-height: 1.45;
 `;
@@ -431,11 +481,12 @@ export const StyledFooter = styled.div`
     gap: var(--modal-footer-gap);
     padding: var(--modal-footer-padding);
     border-top: 1px solid var(--modal-footer-border);
-    background: linear-gradient(180deg, var(--bg-subtle-72) 0%, rgba(255, 255, 255, 0.96) 100%);
+    background: linear-gradient(180deg, var(--bg-subtle-72) 0%, rgba(var(--surface-rgb), 0.96) 100%);
 
     @media (max-width: 640px) {
         flex-wrap: wrap;
         justify-content: flex-end;
+        padding-bottom: calc(14px + env(safe-area-inset-bottom)); /* 시트가 화면 끝에 붙으므로 홈 인디케이터 회피 */
 
         > button {
             flex: 0 0 auto;
@@ -444,12 +495,34 @@ export const StyledFooter = styled.div`
     }
 `;
 
+/* 짧은 확인창은 모바일에서도 가운데 카드로 — 결정 순간이 눈에 띄도록 시트에서 제외한다.
+   기본(StyledOverlay/StyledDetail)의 모바일 && 보다 이기도록 &&& 로 덮는다. */
 export const StyledConfirmOverlay = styled(StyledOverlay)`
     z-index: ${OVERLAY_Z_INDEX.confirm};
+
+    @media (max-width: 640px) {
+        &&& {
+            align-items: center;
+            padding: var(--overlay-padding);
+        }
+    }
 `;
 
 export const StyledConfirmModal = styled(StyledDetail)`
     width: min(360px, 90vw);
+
+    @media (max-width: 640px) {
+        &&& {
+            width: min(360px, 90vw);
+            border-bottom: 1px solid var(--modal-border);
+            border-radius: var(--modal-radius-mobile);
+        }
+
+        /* 화면 끝에 붙지 않으므로 시트용 하단 안전영역 여백을 뺀다 */
+        && ${StyledFooter} {
+            padding-bottom: 14px;
+        }
+    }
 `;
 
 export const StyledChangeRow = styled.span`
@@ -480,7 +553,7 @@ export const StyledActionButton = styled.button<{ $primary?: boolean; $danger?: 
     padding: 0 var(--modal-button-padding-x);
     border: ${(props) => props.$dangerOutline ? '1px solid var(--danger-border)' : (props.$danger || props.$primary || props.$warning) ? 'none' : '1px solid var(--border-color)'};
     border-radius: var(--modal-button-radius);
-    background-color: ${(props) => props.$dangerOutline ? 'var(--white-color)' : props.$danger ? 'var(--danger-color)' : props.$warning ? 'var(--warning-color)' : props.$primary ? 'var(--brand-color)' : 'var(--white-color)'};
+    background-color: ${(props) => props.$dangerOutline ? 'var(--surface-color)' : props.$danger ? 'var(--danger-fill)' : props.$warning ? 'var(--warning-fill)' : props.$primary ? 'var(--brand-fill)' : 'var(--surface-color)'};
     color: ${(props) => props.$dangerOutline ? 'var(--danger-color)' : (props.$danger || props.$primary || props.$warning) ? 'var(--white-color)' : 'var(--dark-gray-color)'};
     font-size: var(--modal-button-font);
     font-weight: ${(props) => (props.$danger || props.$dangerOutline || props.$primary || props.$warning) ? 600 : 500};

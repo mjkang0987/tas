@@ -11,7 +11,7 @@ import {
     localizedStoreLabels, lookupStatusL, dowLabelL, todayLabelL,
     pickI18n, bookHref, bookRoute, type I18nText,
 } from '../../features/booking/i18n';
-import {bookBaseForHost, resolveRequestHost} from '../../features/booking/routing';
+import {bookBaseForHost, resolveHostFromHeaders} from '../../features/booking/routing';
 import {SeoHead} from '../../components/ui/SeoHead';
 import {PolicyViewLayer} from '../../components/policy/PolicyViewLayer';
 import type {PolicySlug} from '../../content/policies';
@@ -810,17 +810,22 @@ interface BookingPageProps {
 }
 
 export const getServerSideProps: GetServerSideProps<BookingPageProps> = async ({req}) => ({
-    props: {bookBase: bookBaseForHost(resolveRequestHost(req.headers['x-forwarded-host'] as string | undefined, req.headers.host))},
+    props: {bookBase: bookBaseForHost(resolveHostFromHeaders(req.headers))},
 });
 
 const StyledWrap = styled.div`
     min-height: 100%;
     display: flex;
     justify-content: center;
+    /* #__next 가 height:100% 고정 flex 컬럼이라, 이 래퍼는 그 flex 아이템이다.
+       flex-shrink 기본값(1)이면 내용보다 작게 찌그러져 문서가 화면보다 커지지 못하고,
+       넘친 만큼 하단이 잘린다(변경 요청 폼을 열면 버튼이 언어 바 뒤에 가려 있었다).
+       0 으로 고정해 내용 높이를 지켜야 페이지가 정상적으로 스크롤된다. */
+    flex-shrink: 0;
     /* 하단 여백은 고정 언어 바 높이만큼 확보(콘텐츠가 바에 가리지 않도록). */
     padding: 24px 16px ${LANG_BAR_OFFSET};
     box-sizing: border-box;
-    background: var(--white-color);
+    background: var(--surface-color);
     @media (max-width: 640px) { padding: 0 0 ${LANG_BAR_OFFSET}; }
 `;
 
@@ -840,14 +845,16 @@ const StyledCard = styled.div<{$flush?: boolean}>`
        그만큼 여백을 둬야 최하단 스크롤에서 요약 바가 natural 위치로 '풀려' 마지막 필드를
        가리지 않는다. (wrap 패딩은 카드 밖이라 sticky 해제에 기여 못 함) */
     ${(p) => (p.$flush ? `padding-bottom: ${LANG_BAR_OFFSET};` : '')}
-    background: var(--white-color);
+    background: var(--surface-color);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-md);
     @media (max-width: 640px) {
         max-width: none;
         border-radius: 0;
         box-shadow: none;
-        min-height: 100dvh;
+        /* 래퍼가 하단에 언어 바 높이를 패딩으로 두므로, 카드까지 100dvh 를 다 차지하면
+           짧은 화면에서도 그 패딩만큼 군더더기 스크롤이 생긴다. 바를 뺀 높이로 채운다. */
+        min-height: calc(100dvh - ${LANG_BAR_OFFSET});
         padding: 24px 18px;
         ${(p) => (p.$flush ? `padding-bottom: ${LANG_BAR_OFFSET};` : '')}
     }
@@ -898,7 +905,7 @@ const StyledNoticeChip = styled.span`
     background: var(--brand-color-bg);
 
     &[data-category='event'] { color: #8a4bb0; background: rgba(138, 75, 176, 0.12); }
-    &[data-category='info'] { color: #16a34a; background: rgba(22, 163, 74, 0.1); }
+    &[data-category='info'] { color: #137333; background: rgba(22, 163, 74, 0.1); }
 `;
 const StyledNoticeItemTitle = styled.span`
     min-width: 0;
@@ -1034,7 +1041,7 @@ const StyledStickyFooter = styled.div`
     display: flex;
     flex-direction: column;
     gap: 10px;
-    background: var(--white-color);
+    background: var(--surface-color);
     border-top: 1px solid var(--light-gray-color);
     box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.06);
     @media (max-width: 640px) {
@@ -1137,12 +1144,12 @@ const StyledError = styled.p`
 `;
 
 const StyledNextBtn = styled.button`
-    height: 50px;
+    height: 40px;
     border: none;
     border-radius: var(--radius-md);
-    background: var(--brand-color);
+    background: var(--brand-fill);
     color: var(--white-color);
-    font-size: var(--big-font);
+    font-size: var(--medium-font);
     font-weight: 700;
     cursor: pointer;
     &:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1166,7 +1173,7 @@ const StyledManageLink = styled.a`
     padding: 14px;
     border: 1px solid var(--brand-color);
     border-radius: var(--radius-md);
-    background: var(--white-color);
+    background: var(--surface-color);
     color: var(--brand-color);
     font-size: var(--small-font);
     font-weight: 700;
@@ -1190,7 +1197,7 @@ const StyledHomeBtn = styled.button<{$primary?: boolean}>`
     padding: 18px 20px;
     border: 1px solid ${(p) => (p.$primary ? 'var(--brand-color)' : 'var(--light-gray-color)')};
     border-radius: var(--radius-lg);
-    background: ${(p) => (p.$primary ? 'var(--brand-color)' : 'var(--white-color)')};
+    background: ${(p) => (p.$primary ? 'var(--brand-fill)' : 'var(--surface-color)')};
     cursor: pointer;
     text-align: left;
 
@@ -1230,7 +1237,7 @@ const StyledLookupItem = styled.a`
     padding: 14px;
     border: 1px solid var(--light-gray-color);
     border-radius: var(--radius-lg);
-    background: var(--white-color);
+    background: var(--surface-color);
     text-decoration: none;
 `;
 
@@ -1241,7 +1248,7 @@ const StyledLookupStatus = styled.span<{$status: 'requested' | 'active'}>`
     font-size: var(--xsmall-font);
     font-weight: 700;
     color: var(--white-color);
-    background: ${(p) => (p.$status === 'active' ? 'var(--brand-color)' : 'var(--caution-color)')};
+    background: ${(p) => (p.$status === 'active' ? 'var(--brand-fill)' : 'var(--caution-fill)')};
 `;
 
 const StyledLookupWhen = styled.strong`

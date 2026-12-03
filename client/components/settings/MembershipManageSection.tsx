@@ -1,19 +1,26 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 
 import styled from 'styled-components';
 
 import {PageHero} from '../ui/PageHero';
 import {formControlStyle, StyledFieldSelect} from '../ui/FormControls';
 import {FieldError} from '../ui/FieldError';
-import {cardSurfaceStyle, actionButtonStyle, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledEmpty, StyledSettingsCardTitle, EMPTY_TEXT} from './settings-styles';
+import {cardSurfaceStyle, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledEmpty, StyledSettingsCardTitle, EMPTY_TEXT, StyledTabRow, StyledTabButton} from './settings-styles';
 import {useToastStore} from '../../store/toastStore';
-import {useCalendarStore} from '../../store/calendarStore';
 import {shouldUseLocalDb} from '../../lib/local-db';
 import {formatPrice} from '../../utils/services';
 import {CustomerAutocomplete} from '../customers/CustomerAutocomplete';
+import {useIssueCustomerPicker} from '../customers/useIssueCustomerPicker';
+import {useSingleFlight} from '../../hooks/useSingleFlight';
 import type {MembershipProduct, CustomerMembership} from '../../features/memberships/model';
+import type {PaymentMethod} from '../../utils/reservations';
+import {RECEIVED_PAYMENT_METHODS, toLocalDateKey} from '../../utils/reservations';
+import {describeBenefitMembership} from '../../features/customers/benefits';
 
 type Tab = 'products' | 'issue';
+
+// 발급 내역은 이만큼씩 더 보기로 늘린다.
+const ISSUED_PAGE_SIZE = 20;
 
 interface DraftForm {
     name: string;
@@ -38,15 +45,8 @@ function describeProduct(p: Pick<MembershipProduct, 'totalCount' | 'validDays'>)
     return parts.join(' · ');
 }
 
-function describeBalance(m: CustomerMembership): string {
-    const count = m.totalCount != null ? `${m.remainingCount ?? 0}/${m.totalCount}회` : '무제한';
-    const expiry = m.expiresAt ? ` · ~${m.expiresAt.slice(0, 10)}` : '';
-    return `${count}${expiry}`;
-}
-
 export const MembershipManageSection = () => {
     const toast = useToastStore((s) => s.show);
-    const customerMap = useCalendarStore((s) => s.customerMap);
     const isLocal = shouldUseLocalDb();
 
     const [tab, setTab] = useState<Tab>('products');
@@ -61,12 +61,18 @@ export const MembershipManageSection = () => {
     const [error, setError] = useState('');
 
     // 발급 폼
-    const [issueCustomerId, setIssueCustomerId] = useState('');
-    const [issueCustomerQuery, setIssueCustomerQuery] = useState('');
-    const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
     const [issueProductId, setIssueProductId] = useState('');
+    // 판매 = 그날 매출(금액·결제수단), 기존 등록 = 시스템 쓰기 전에 판 회원권 옮겨 넣기(매출 없음, 남은 횟수·만료일 입력)
+    const [issueMode, setIssueMode] = useState<'sale' | 'carryover'>('sale');
+    const [issuePrice, setIssuePrice] = useState('');
+    const [issueMethod, setIssueMethod] = useState<PaymentMethod>('카드');
+    const [issueRemaining, setIssueRemaining] = useState('');
+    const [issueExpiresAt, setIssueExpiresAt] = useState('');
     const [issueError, setIssueError] = useState('');
-    const customerBlurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const issueCustomer = useIssueCustomerPicker(() => setIssueError(''));
+    // 발급·사용·복원·취소 중에는 다른 요청을 막는다(연타로 두 번 처리 방지).
+    const flight = useSingleFlight();
+    const [visibleCount, setVisibleCount] = useState(ISSUED_PAGE_SIZE);
 
     const fetchData = useCallback(async () => {
         if (isLocal) return;
@@ -89,40 +95,6 @@ export const MembershipManageSection = () => {
     }, [fetchData]);
 
     const activeProducts = useMemo(() => products.filter((p) => p.status === 'active'), [products]);
-    const customers = useMemo(
-        () => Object.values(customerMap).sort((a, b) => a.name.localeCompare(b.name, 'ko')),
-        [customerMap]
-    );
-    const customerName = useCallback(
-        (legacyId: number) => customerMap[legacyId]?.name ?? `#${legacyId}`,
-        [customerMap]
-    );
-    const filteredIssueCustomers = useMemo(() => (
-        issueCustomerQuery.trim()
-            ? customers.filter((c) => c.name.includes(issueCustomerQuery) || c.tel.includes(issueCustomerQuery))
-            : customers
-    ), [customers, issueCustomerQuery]);
-
-    const handleCustomerSelect = (id: number) => {
-        const c = customerMap[id];
-        setIssueCustomerId(String(id));
-        if (c) setIssueCustomerQuery(c.name);
-        setShowCustomerSuggestions(false);
-        setIssueError('');
-    };
-    const handleCustomerQueryChange = (value: string) => {
-        setIssueCustomerQuery(value);
-        setIssueCustomerId('');
-        setShowCustomerSuggestions(true);
-        setIssueError('');
-    };
-    const handleCustomerFocus = () => {
-        clearTimeout(customerBlurTimer.current);
-        setShowCustomerSuggestions(true);
-    };
-    const handleCustomerBlur = () => {
-        customerBlurTimer.current = setTimeout(() => setShowCustomerSuggestions(false), 150);
-    };
 
     // ── 상품 CRUD ──
     const resetForm = () => {
@@ -188,8 +160,12 @@ export const MembershipManageSection = () => {
     };
 
     // ── 발급 ──
-    const handleIssue = async () => {
-        if (!issueCustomerId) {
+    // 고른 상품이 기간권(횟수 없음)이면 기존 등록에 만료일이 꼭 있어야 한다. 상품을 아직 안 골랐으면 아니다.
+    const issueProduct = products.find((p) => p.id === issueProductId);
+    const isPeriodOnlyIssue = !!issueProduct && issueProduct.totalCount == null;
+
+    const handleIssue = () => flight.run(async () => {
+        if (!issueCustomer.customerId) {
             setIssueError('고객을 선택해 주세요.');
             return;
         }
@@ -197,25 +173,49 @@ export const MembershipManageSection = () => {
             setIssueError('회원권을 선택해 주세요.');
             return;
         }
+        const price = Number(issuePrice.replace(/[^0-9]/g, ''));
+        if (issueMode === 'sale' && issuePrice.trim() === '') {
+            setIssueError('판매 금액을 입력해 주세요.');
+            return;
+        }
+        const product = products.find((p) => p.id === issueProductId);
+        const remaining = Number(issueRemaining.replace(/[^0-9]/g, ''));
+        if (issueMode === 'carryover' && product?.totalCount != null && (!remaining || remaining > product.totalCount)) {
+            setIssueError(`남은 횟수를 1~${product.totalCount}회로 입력해 주세요.`);
+            return;
+        }
+        if (issueMode === 'carryover' && product && product.totalCount == null && !issueExpiresAt) {
+            setIssueError('기간권은 만료일을 입력해 주세요.');
+            return;
+        }
         try {
             const res = await fetch('/api/membership-issue', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({customerId: Number(issueCustomerId), productId: issueProductId}),
+                body: JSON.stringify(issueMode === 'sale'
+                    ? {customerId: issueCustomer.customerId, productId: issueProductId, mode: 'sale', salePrice: price, paymentMethod: issueMethod}
+                    : {customerId: issueCustomer.customerId, productId: issueProductId, mode: 'carryover',
+                        ...(product?.totalCount != null && {remainingCount: remaining}), expiresAt: issueExpiresAt || null}),
             });
-            if (!res.ok) throw new Error();
-            toast('회원권을 발급했습니다.');
-            setIssueCustomerId('');
-            setIssueCustomerQuery('');
+            if (!res.ok) {
+                const err = await res.json().catch(() => null) as {error?: string} | null;
+                setIssueError(err?.error ?? '발급에 실패했습니다.');
+                return;
+            }
+            toast(issueMode === 'sale' ? '회원권을 판매 발급했습니다.' : '기존 회원권을 등록했습니다.');
+            issueCustomer.reset();
             setIssueProductId('');
+            setIssuePrice('');
+            setIssueRemaining('');
+            setIssueExpiresAt('');
             setIssueError('');
             await fetchData();
         } catch {
             toast('발급에 실패했습니다.', 'error');
         }
-    };
+    });
 
-    const handleCancelMembership = async (m: CustomerMembership) => {
+    const handleCancelMembership = (m: CustomerMembership) => flight.run(async () => {
         try {
             const res = await fetch('/api/membership-issue', {
                 method: 'DELETE',
@@ -228,9 +228,9 @@ export const MembershipManageSection = () => {
         } catch {
             toast('취소에 실패했습니다.', 'error');
         }
-    };
+    });
 
-    const handleUse = async (m: CustomerMembership, action: 'use' | 'restore') => {
+    const handleUse = (m: CustomerMembership, action: 'use' | 'restore') => flight.run(async () => {
         try {
             const res = await fetch('/api/membership-use', {
                 method: 'POST',
@@ -246,13 +246,12 @@ export const MembershipManageSection = () => {
         } catch (err) {
             toast(err instanceof Error && err.message ? err.message : '처리에 실패했습니다.', 'error');
         }
-    };
+    });
 
     return (
         <StyledWrap>
             <PageHero
                 eyebrow="MEMBERSHIP"
-                title="회원권 관리"
                 subtitle="횟수·기간 회원권을 등록하고 고객에게 발급합니다."
             />
 
@@ -334,21 +333,18 @@ export const MembershipManageSection = () => {
                             <StyledFormCard>
                                 <StyledSettingsCardTitle>회원권 발급</StyledSettingsCardTitle>
                                 <StyledFieldGrid>
-                                    <CustomerAutocomplete
-                                        id="mi-customer"
-                                        query={issueCustomerQuery}
-                                        showSuggestions={showCustomerSuggestions}
-                                        filteredCustomers={filteredIssueCustomers}
-                                        selectedId={issueCustomerId ? Number(issueCustomerId) : 0}
-                                        onChangeQuery={handleCustomerQueryChange}
-                                        onFocus={handleCustomerFocus}
-                                        onBlur={handleCustomerBlur}
-                                        onSelect={handleCustomerSelect}
-                                    />
+                                    <CustomerAutocomplete id="mi-customer" {...issueCustomer.autocompleteProps} />
                                     <StyledField htmlFor="mi-product">
                                         <span>회원권</span>
                                         <StyledSelect id="mi-product" value={issueProductId}
-                                                      onChange={(e) => {setIssueProductId(e.target.value); setIssueError('');}}>
+                                                      onChange={(e) => {
+                                                          const next = products.find((p) => p.id === e.target.value);
+                                                          setIssueProductId(e.target.value);
+                                                          // 상품을 고르면 판매 금액·남은 횟수 기본값을 채운다(고칠 수 있음).
+                                                          setIssuePrice(next ? String(next.price) : '');
+                                                          setIssueRemaining(next?.totalCount != null ? String(next.totalCount) : '');
+                                                          setIssueError('');
+                                                      }}>
                                             <option value="">회원권 선택</option>
                                             {activeProducts.map((p) => (
                                                 <option key={p.id} value={p.id}>{p.name} ({describeProduct(p)})</option>
@@ -356,9 +352,59 @@ export const MembershipManageSection = () => {
                                         </StyledSelect>
                                     </StyledField>
                                 </StyledFieldGrid>
+                                <StyledModeFieldset>
+                                    <StyledModeLegend>발급 방식</StyledModeLegend>
+                                    <StyledModeOption htmlFor="mi-mode-sale">
+                                        <input id="mi-mode-sale" type="radio" name="mi-mode" checked={issueMode === 'sale'}
+                                               onChange={() => {setIssueMode('sale'); setIssueError('');}} />
+                                        <span>판매 <StyledModeHint>그날 매출로 잡힙니다</StyledModeHint></span>
+                                    </StyledModeOption>
+                                    <StyledModeOption htmlFor="mi-mode-carryover">
+                                        <input id="mi-mode-carryover" type="radio" name="mi-mode" checked={issueMode === 'carryover'}
+                                               onChange={() => {setIssueMode('carryover'); setIssueError('');}} />
+                                        <span>기존 회원권 등록 <StyledModeHint>이미 팔았던 회원권 — 매출 없이 남은 횟수만</StyledModeHint></span>
+                                    </StyledModeOption>
+                                </StyledModeFieldset>
+                                <StyledFieldGrid>
+                                    {issueMode === 'sale' ? (
+                                        <>
+                                            <StyledField htmlFor="mi-price">
+                                                <span>판매 금액(원)</span>
+                                                <StyledInput id="mi-price" type="text" inputMode="numeric" value={issuePrice} placeholder="상품 가격"
+                                                             onChange={(e) => {setIssuePrice(e.target.value.replace(/[^0-9]/g, '')); setIssueError('');}} />
+                                            </StyledField>
+                                            <StyledField htmlFor="mi-method">
+                                                <span>결제수단</span>
+                                                <StyledSelect id="mi-method" value={issueMethod}
+                                                              onChange={(e) => setIssueMethod(e.target.value as PaymentMethod)}>
+                                                    {RECEIVED_PAYMENT_METHODS.map((method) => (
+                                                        <option key={method} value={method}>{method}</option>
+                                                    ))}
+                                                </StyledSelect>
+                                            </StyledField>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {products.find((p) => p.id === issueProductId)?.totalCount != null && (
+                                                <StyledField htmlFor="mi-remaining">
+                                                    <span>남은 횟수</span>
+                                                    <StyledInput id="mi-remaining" type="text" inputMode="numeric" value={issueRemaining} placeholder="남은 횟수"
+                                                                 onChange={(e) => {setIssueRemaining(e.target.value.replace(/[^0-9]/g, '')); setIssueError('');}} />
+                                                </StyledField>
+                                            )}
+                                            <StyledField htmlFor="mi-expires">
+                                                {/* 기간권(횟수 없음)은 만료일이 곧 끝이라 비울 수 없다 — 서버도 거부한다. */}
+                                                <span>{isPeriodOnlyIssue ? '만료일' : '만료일(비우면 무기한)'}</span>
+                                                <StyledInput id="mi-expires" type="date" value={issueExpiresAt} min={toLocalDateKey(new Date().toISOString())}
+                                                             required={isPeriodOnlyIssue} aria-required={isPeriodOnlyIssue}
+                                                             onChange={(e) => {setIssueExpiresAt(e.target.value); setIssueError('');}} />
+                                            </StyledField>
+                                        </>
+                                    )}
+                                </StyledFieldGrid>
                                 <FieldError variant="inline">{issueError}</FieldError>
                                 <StyledActionRow>
-                                    <StyledSaveBtn type="button" onClick={handleIssue}>발급</StyledSaveBtn>
+                                    <StyledSaveBtn type="button" disabled={flight.busy} onClick={handleIssue}>{issueMode === 'sale' ? '판매 발급' : '등록'}</StyledSaveBtn>
                                 </StyledActionRow>
                             </StyledFormCard>
 
@@ -366,28 +412,33 @@ export const MembershipManageSection = () => {
                                 <StyledEmpty>{EMPTY_TEXT}</StyledEmpty>
                             ) : (
                                 <StyledList>
-                                    {memberships.map((m) => (
+                                    {memberships.slice(0, visibleCount).map((m) => (
                                         <StyledItem key={m.id}>
                                             <StyledItemMain>
-                                                <StyledItemName>{customerName(m.customerId)} · {m.name}</StyledItemName>
-                                                <StyledItemMeta>{describeBalance(m)} · {MEMBERSHIP_STATUS_LABEL[m.status]}</StyledItemMeta>
+                                                <StyledItemName>{issueCustomer.customerName(m.customerId)} · {m.name}</StyledItemName>
+                                                <StyledItemMeta>{describeBenefitMembership(m)} · {MEMBERSHIP_STATUS_LABEL[m.status]} · {m.salePrice != null ? `판매 ${formatPrice(m.salePrice)}${m.salePaymentMethod ? ` (${m.salePaymentMethod})` : ''}` : '기존 등록'}</StyledItemMeta>
                                             </StyledItemMain>
                                             {m.status !== 'cancelled' && (
                                                 <StyledItemActions>
                                                     {m.totalCount != null && (m.remainingCount ?? 0) > 0 && (
-                                                        <StyledEditBtn type="button" onClick={() => handleUse(m, 'use')}>사용</StyledEditBtn>
+                                                        <StyledEditBtn type="button" disabled={flight.busy} onClick={() => handleUse(m, 'use')}>사용</StyledEditBtn>
                                                     )}
                                                     {m.totalCount != null && (m.remainingCount ?? 0) < m.totalCount && (
-                                                        <StyledEditBtn type="button" onClick={() => handleUse(m, 'restore')}>복원</StyledEditBtn>
+                                                        <StyledEditBtn type="button" disabled={flight.busy} onClick={() => handleUse(m, 'restore')}>복원</StyledEditBtn>
                                                     )}
                                                     {m.status === 'active' && (
-                                                        <StyledDeleteBtn type="button" onClick={() => handleCancelMembership(m)}>취소</StyledDeleteBtn>
+                                                        <StyledDeleteBtn type="button" disabled={flight.busy} onClick={() => handleCancelMembership(m)}>취소</StyledDeleteBtn>
                                                     )}
                                                 </StyledItemActions>
                                             )}
                                         </StyledItem>
                                     ))}
                                 </StyledList>
+                            )}
+                            {!loading && memberships.length > visibleCount && (
+                                <StyledEditBtn type="button" onClick={() => setVisibleCount((n) => n + ISSUED_PAGE_SIZE)}>
+                                    더 보기 ({visibleCount}/{memberships.length})
+                                </StyledEditBtn>
                             )}
                         </>
                     )}
@@ -401,20 +452,6 @@ const StyledWrap = styled.div`
     display: flex;
     flex-direction: column;
     gap: 16px;
-`;
-
-const StyledTabRow = styled.div`
-    display: flex;
-    gap: 8px;
-`;
-
-const StyledTabButton = styled.button<{ $active: boolean }>`
-    ${actionButtonStyle};
-    min-width: 72px;
-    border: 1px solid ${(props) => props.$active ? 'var(--blue-color)' : 'var(--light-gray-color)'};
-    background: ${(props) => props.$active ? 'var(--info-bg)' : 'var(--white-color)'};
-    color: ${(props) => props.$active ? 'var(--blue-color)' : 'var(--dark-gray-color)'};
-    font-weight: ${(props) => props.$active ? 700 : 500};
 `;
 
 const StyledToolbar = styled.div`
@@ -453,6 +490,35 @@ const StyledInput = styled.input`
 `;
 
 const StyledSelect = styled(StyledFieldSelect)``;
+
+const StyledModeFieldset = styled.fieldset`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+`;
+
+const StyledModeLegend = styled.legend`
+    margin-bottom: 4px;
+    padding: 0;
+    font-size: var(--small-font);
+    color: var(--dark-gray-color2);
+`;
+
+const StyledModeOption = styled.label`
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--font);
+    cursor: pointer;
+`;
+
+const StyledModeHint = styled.span`
+    font-size: var(--small-font);
+    color: var(--dark-gray-color2);
+`;
 
 const StyledActionRow = styled.div`
     display: flex;

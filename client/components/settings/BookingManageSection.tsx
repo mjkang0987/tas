@@ -158,7 +158,6 @@ export function BookingManageSection() {
         <div>
             <PageHero
                 eyebrow="BOOKING"
-                title="고객 예약 설정"
                 subtitle="고객이 직접 예약하는 공개 예약 페이지의 주소와 규칙을 설정합니다."
             />
 
@@ -414,7 +413,7 @@ const StyledCheckBtn = styled.button`
     padding: 0 12px;
     border: 1px solid var(--blue-color);
     border-radius: var(--radius-md);
-    background: var(--white-color);
+    background: var(--surface-color);
     color: var(--blue-color);
     font-size: var(--small-font);
     font-weight: 600;

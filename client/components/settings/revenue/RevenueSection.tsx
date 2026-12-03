@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 
 import {PageHero} from '../../ui/PageHero';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
@@ -9,6 +9,7 @@ import {
     getRevenueInsights,
     isPaidReservationTarget,
     isRevenueReservationTarget,
+    resolveRevenue,
     type RevenueFilterMode,
 } from '../../../utils/revenue';
 import {formatPrice, getServiceColor, parseServiceString} from '../../../utils/services';
@@ -20,6 +21,9 @@ import type {CustomerMap} from '../../../utils/customers';
 
 import {exportRevenueToExcel} from '../../../utils/revenue-export';
 import {RevenueFilters, type RevenueViewTab} from './RevenueFilters';
+import {buildStoreSales, addSalesToRevenue, type StoreSale} from '../../../features/sales/model';
+import type {CustomerMembership, MembershipsPayload} from '../../../features/memberships/model';
+import {shouldUseLocalDb} from '../../../lib/local-db';
 import {RevenueKpiGrid, type RevenueMetricKey} from './RevenueKpiGrid';
 import {RevenueChartGrid, type ChartDetailKey} from './RevenueChartGrid';
 import {RevenueDailyList} from './RevenueDailyList';
@@ -37,10 +41,8 @@ import {
     PAYMENT_METHOD_ORDER,
     shiftDateKey,
     getDiffDays,
-    buildRevenueLinePath,
     buildPaymentDonutGradient,
 } from './revenueChartUtils';
-import {REVENUE_CHART_WIDTH, REVENUE_CHART_HEIGHT} from './revenue-chart-styles';
 
 export type RevenueAssigneeKey = 'all' | `${number}`;
 export type RevenueQuickRange = 'month' | 'week' | 'today';
@@ -100,8 +102,32 @@ export const RevenueSection = ({
         ? [startDateKey, endDateKey]
         : [endDateKey, startDateKey];
 
-    const rangeRevenue = getRangeRevenue(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
-    const revenueInsights = getRevenueInsights(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    // 예약 밖에서 받은 돈(회원권 판매·적립금 충전)도 받은 날 매출에 더한다. 담당자가 없는 매출이라 담당자 필터 중엔 뺀다.
+    // 회원권은 서버 전용 — 게스트는 충전분만.
+    const [memberships, setMemberships] = useState<CustomerMembership[]>([]);
+    useEffect(() => {
+        if (shouldUseLocalDb()) return;
+        let cancelled = false;
+        fetch('/api/memberships')
+            .then((res) => (res.ok ? res.json() as Promise<MembershipsPayload> : null))
+            .catch(() => null)
+            .then((data) => { if (!cancelled && data) setMemberships(data.memberships ?? []); });
+        return () => { cancelled = true; };
+    }, []);
+    const storeSales = useMemo(() => buildStoreSales(Object.values(customerMap), memberships), [customerMap, memberships]);
+    const baseRangeRevenue = getRangeRevenue(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    const baseRevenueInsights = getRevenueInsights(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    const salesForRange = selectedAssigneeId == null ? storeSales : [];
+    const makeEmptyDay = (dateKey: string) => ({dateKey, total: 0, count: 0});
+    const rangeWithSales = addSalesToRevenue(baseRangeRevenue.days, [], salesForRange, fromDateKey, toDateKeyValue, makeEmptyDay);
+    const insightsWithSales = addSalesToRevenue(baseRevenueInsights.series, baseRevenueInsights.payments, salesForRange, fromDateKey, toDateKeyValue, makeEmptyDay);
+    const rangeRevenue = {...baseRangeRevenue, days: rangeWithSales.days, total: baseRangeRevenue.total + rangeWithSales.salesTotal};
+    const revenueInsights = {
+        ...baseRevenueInsights,
+        series: insightsWithSales.days,
+        payments: insightsWithSales.payments,
+        paidTotal: baseRevenueInsights.paidTotal + insightsWithSales.paidSalesTotal,
+    };
     const operationInsights = getOperationInsights(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId);
     const days = [...rangeRevenue.days].sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
@@ -116,6 +142,14 @@ export const RevenueSection = ({
         ),
         [days, reservationMap, selectedAssigneeId, revenueFilterMode]
     );
+    const daySalesMap = useMemo(() => {
+        const map: Record<string, StoreSale[]> = {};
+        for (const sale of salesForRange) {
+            if (sale.dateKey < fromDateKey || sale.dateKey > toDateKeyValue) continue;
+            (map[sale.dateKey] ??= []).push(sale);
+        }
+        return map;
+    }, [salesForRange, fromDateKey, toDateKeyValue]);
 
     const openedDateKey = detailDateKey && detailDateKey >= fromDateKey && detailDateKey <= toDateKeyValue
         ? detailDateKey
@@ -177,16 +211,7 @@ export const RevenueSection = ({
             })),
         [operationInsights.assigneeCancellationRates, assigneeMap]
     );
-    const chartPath = buildRevenueLinePath(revenueInsights.series.map((item) => item.total), REVENUE_CHART_WIDTH, REVENUE_CHART_HEIGHT);
-    const lineMax = Math.max(...revenueInsights.series.map((item) => item.total), 1);
-    const chartPoints = useMemo(
-        () => revenueInsights.series.map((item, index) => ({
-            ...item,
-            xRatio: revenueInsights.series.length > 1 ? index / (revenueInsights.series.length - 1) : 0.5,
-            yRatio: 1 - (item.total / lineMax),
-        })),
-        [revenueInsights.series, lineMax]
-    );
+    const chartMax = Math.max(...revenueInsights.series.map((item) => item.total), 1);
     const paymentDonutGradient = buildPaymentDonutGradient(
         paymentChartItems.map((item) => item.color),
         paymentChartItems.map((item) => item.total)
@@ -322,7 +347,7 @@ export const RevenueSection = ({
         switch (chartDetailKey.kind) {
             case 'date': {
                 const dayReservations = metricReservations.filter((r) => r.date === chartDetailKey.dateKey);
-                const total = dayReservations.reduce((sum, r) => sum + (r.price ?? 0), 0);
+                const total = dayReservations.reduce((sum, r) => sum + resolveRevenue(r), 0);
                 return {
                     title: `${chartDetailKey.dateKey} 매출 상세`,
                     summary: `${dayReservations.length}건 · ${formatPrice(total)}`,
@@ -338,7 +363,10 @@ export const RevenueSection = ({
                     }
                     return r.paymentCompleted && r.paymentMethod === method;
                 });
-                const total = filtered.reduce((sum, r) => sum + (r.price ?? 0), 0);
+                // 이 결제수단으로 받은 금액만 더한다(차트 조각 금액과 같게). 결제 내역이 없는 옛 예약은 매출 전체.
+                const total = filtered.reduce((sum, r) => sum + (Array.isArray(r.paymentEntries) && r.paymentEntries.length > 0
+                    ? r.paymentEntries.filter((e) => e.method === method).reduce((s2, e) => s2 + e.amount, 0)
+                    : resolveRevenue(r)), 0);
                 return {
                     title: `${method} 결제 상세`,
                     summary: `${filtered.length}건 · ${formatPrice(total)}`,
@@ -349,7 +377,7 @@ export const RevenueSection = ({
             case 'assignee': {
                 const did = chartDetailKey.assigneeId;
                 const filtered = metricReservations.filter((r) => r.assigneeId === did);
-                const total = filtered.reduce((sum, r) => sum + (r.price ?? 0), 0);
+                const total = filtered.reduce((sum, r) => sum + resolveRevenue(r), 0);
                 const name = assigneeMap[did]?.name ?? '미지정';
                 return {
                     title: `${name} 매출 상세`,
@@ -386,7 +414,7 @@ export const RevenueSection = ({
             case 'channel': {
                 const ch = chartDetailKey.channel;
                 const filtered = metricReservations.filter((r) => (r.channel ?? '전화예약') === ch);
-                const total = filtered.reduce((sum, r) => sum + (r.price ?? 0), 0);
+                const total = filtered.reduce((sum, r) => sum + resolveRevenue(r), 0);
                 return {
                     title: `${ch} 상세`,
                     summary: `${filtered.length}건 · ${formatPrice(total)}`,
@@ -451,7 +479,7 @@ export const RevenueSection = ({
 
     return (
         <>
-            <PageHero eyebrow="REVENUE" title="매출" subtitle={`기간별 매출 현황과 ${labels.assignee}별 실적을 확인합니다.`} />
+            <PageHero eyebrow="REVENUE" subtitle={`기간별 매출 현황과 ${labels.assignee}별 실적을 확인합니다.`} />
             <RevenueFilters
                 startDateKey={startDateKey}
                 endDateKey={endDateKey}
@@ -486,15 +514,15 @@ export const RevenueSection = ({
                         newCustomerCount={revenueInsights.newCustomerCount}
                         returningCustomerCount={revenueInsights.returningCustomerCount}
                         paidTotal={revenueInsights.paidTotal}
+                        salesTotal={rangeWithSales.salesTotal}
                         onMetricClick={setMetricLayerKey}
                     />
                     <RevenueChartGrid
                         fromDateKey={fromDateKey}
                         toDateKeyValue={toDateKeyValue}
                         assigneeKey={assigneeKey}
-                        chartPath={chartPath}
-                        chartPoints={chartPoints}
-                        lineMax={lineMax}
+                        chartPoints={revenueInsights.series}
+                        chartMax={chartMax}
                         paidTotal={revenueInsights.paidTotal}
                         paymentDonutGradient={paymentDonutGradient}
                         paymentChartItems={paymentChartItems}
@@ -510,7 +538,6 @@ export const RevenueSection = ({
                         totalNoshowRate={operationInsights.totalNoshowRate}
                         onSelectCustomer={onSelectCustomer}
                         onChartDetailClick={setChartDetailKey}
-                        seriesLength={revenueInsights.series.length}
                     />
                 </StyledDashboard>
             )}
@@ -520,6 +547,7 @@ export const RevenueSection = ({
                     <RevenueDailyList
                         days={days}
                         dayReservationMap={dayReservationMap}
+                        daySalesMap={daySalesMap}
                         assigneeMap={assigneeMap}
                         customerMap={customerMap}
                         serviceColorMap={serviceColorMap}

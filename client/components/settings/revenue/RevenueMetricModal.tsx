@@ -68,7 +68,8 @@ function formatVisitGap(visitDate: string, prevVisitDate: string): string {
 
     if (diffDays < 7) return `${diffDays}일전`;
     if (diffDays < 28) return `${Math.floor(diffDays / 7)}주전`;
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)}달전`;
+    // 28~29일은 30으로 나누면 0 — '0달전'이 됐다. 최소 1달.
+    if (diffDays < 365) return `${Math.max(Math.floor(diffDays / 30), 1)}달전`;
     return `${Math.floor(diffDays / 365)}년전`;
 }
 
@@ -126,7 +127,7 @@ export const RevenueMetricModal = ({
                                     >
                                         <StyledCustomerRowHeader>
                                             <StyledCustomerName>
-                                                {metricLayerKey === 'new' && <NewCustomerBadge>N</NewCustomerBadge>}
+                                                {metricLayerKey === 'new' && <NewCustomerBadge>신규</NewCustomerBadge>}
                                                 <StyledCustomerTitle>{item.customer.name}</StyledCustomerTitle>
                                                 {metricLayerKey === 'returning' && item.prevVisitDate && (
                                                     <StyledVisitGapBadge>{formatVisitGap(item.visitDate, item.prevVisitDate)}</StyledVisitGapBadge>
@@ -210,7 +211,7 @@ const StyledCustomerRow = styled.button`
     border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 10px;
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.96) 100%);
+        linear-gradient(180deg, rgba(var(--surface-rgb), 0.96) 0%, var(--bg-subtle-96) 100%);
     box-shadow: 0 8px 18px rgba(15, 23, 42, 0.05);
     text-align: left;
     transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
@@ -238,7 +239,7 @@ const StyledCustomerTitle = styled.span`
     min-width: 0;
     font-size: var(--medium-font);
     font-weight: 700;
-    color: #0f172a;
+    color: var(--black-color);
     white-space: normal;
     line-height: 1.35;
     word-break: keep-all;

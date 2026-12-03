@@ -137,7 +137,7 @@ export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) =
 
     return (
         <StyledStoreSection>
-            <PageHero eyebrow="STORE" title="매장 관리" subtitle="영업시간과 휴업일을 설정합니다." />
+            <PageHero eyebrow="STORE" subtitle="영업시간과 휴업일을 설정합니다." />
             <StyledStoreCard>
                 <StyledStoreCardHeader>
                     <StyledStoreCardTitle>매장 정보</StyledStoreCardTitle>
@@ -635,7 +635,7 @@ const StyledWeekdayChip = styled.label`
     padding: 5px 2px;
     border: 1px solid var(--light-gray-color);
     border-radius: var(--chip-radius);
-    background: var(--white-color);
+    background: var(--surface-color);
     color: var(--black-color);
     font-size: var(--small-font);
     font-weight: 600;
@@ -651,8 +651,8 @@ const StyledWeekdayChip = styled.label`
     }
 
     &.is-on {
-        border-color: var(--brand-color);
-        background: var(--brand-color);
+        border-color: var(--brand-fill);
+        background: var(--brand-fill);
         color: var(--white-color);
     }
 

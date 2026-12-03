@@ -8,6 +8,21 @@
 // 그때 이 목록에 추가하고, 해당 마이그레이션이 선적용됐는지 확인한다.
 
 // dbReservationToFrontend가 필요로 하는 스칼라 + 관계. id는 update/delete/이력 기록에 쓰인다.
+const usedCouponSelect = {
+    where: {status: 'used'},
+    select: {id: true, name: true, discountType: true, discountValue: true, maxDiscount: true, minOrderAmount: true, expiresAt: true},
+    // 한 예약에 쿠폰이 둘 묶여 있으면(예전 되돌리기 실패) 가장 최근에 쓴 것 — 순서 없이 take 1 이면 매번 달라진다.
+    orderBy: {usedAt: 'desc'},
+    take: 1,
+} as const;
+
+const usedMembershipSelect = {
+    where: {type: 'use'},
+    select: {customerMembership: {select: {id: true, name: true, totalCount: true, remainingCount: true, expiresAt: true}}},
+    orderBy: {createdAt: 'desc'},
+    take: 1,
+} as const;
+
 export const reservationSelect = {
     id: true,
     legacyId: true,
@@ -27,6 +42,10 @@ export const reservationSelect = {
     naverDeposit: true,
     channel: true,
     paymentEntries: {select: {method: true, amount: true}},
+    // 이 예약 결제에 쓴 쿠폰(결제 레이어가 '이미 쓴 쿠폰'으로 보이고, 바꾸면 되돌린다).
+    couponsUsed: usedCouponSelect,
+    // 이 예약 결제에 쓴 회원권(결제에서 되돌리면 연결이 풀려 빠진다).
+    membershipUsages: usedMembershipSelect,
     customer: {select: {legacyId: true}},
     assignee: {select: {legacyId: true}},
 } as const;
@@ -51,6 +70,10 @@ export const reservationSelectWithNames = {
     naverDeposit: true,
     channel: true,
     paymentEntries: {select: {method: true, amount: true}},
+    // 이 예약 결제에 쓴 쿠폰(결제 레이어가 '이미 쓴 쿠폰'으로 보이고, 바꾸면 되돌린다).
+    couponsUsed: usedCouponSelect,
+    // 이 예약 결제에 쓴 회원권(결제에서 되돌리면 연결이 풀려 빠진다).
+    membershipUsages: usedMembershipSelect,
     customer: {select: {legacyId: true, name: true}},
     assignee: {select: {legacyId: true, name: true}},
 } as const;

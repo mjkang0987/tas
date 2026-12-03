@@ -1,54 +1,46 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-import {detectMergeGroups} from '../features/customers/merge-suggestion';
+import {
+    detectMergeGroups,
+    selectMergeTarget,
+    summarizeCustomerReservations,
+} from '../features/customers/merge-suggestion';
+import type {MergeSelection} from '../features/customers/merge-suggestion';
 import {useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {toCustomerMap} from '../utils/customers';
+import {getSelectableCustomers, toCustomerMap} from '../utils/customers';
 import type {Customer} from '../utils/customers';
 import type {Reservation} from '../utils/reservations';
 import {groupByDate} from '../utils/reservations';
 
-export interface MergeSuggestion {
-    key: string;
-    /** 합쳐져 사라질 마스킹 고객. 그룹당 정확히 1명이라 source 는 선택 대상이 아니다 */
-    masked: Customer;
-    /** 기준이 될 수 있는 실명 후보. 1명 이상이며 이름 값은 모두 같다 */
-    candidates: Customer[];
-    /** 기본 선택된 기준 고객 (후보가 1명이면 그 1명) */
-    targetId: number;
-}
+export type {MergeSelection} from '../features/customers/merge-suggestion';
 
-const REVIEWED_KEY = 'customer-merge-reviewed';
+// 건너뛰기 기록은 서버가 갖는다(`/api/customer-merge-skip`).
+// localStorage 에 두면 기기·관리자마다 따로 놀고(PC 에서 건너뛴 것이 태블릿에서 또 뜬다)
+// 캐시를 지우면 판단이 통째로 사라진다. 중복예약 처리 이력과 같은 이유다.
+//
+// 옛 localStorage 기록은 이전하지 않는다 — 아직 운영 매장이 없어 버려도 되는 값이고,
+// 이전 로직을 두면 기기마다 다른 기록이 서버로 섞여 들어온다. 남아 있던 키는 지운다.
+const LEGACY_REVIEWED_KEY = 'customer-merge-reviewed';
 
-function loadReviewedKeys(): Set<string> {
-    if (typeof window === 'undefined') return new Set();
-    try {
-        const raw = localStorage.getItem(REVIEWED_KEY);
-        return raw ? new Set(JSON.parse(raw)) : new Set();
-    } catch {
-        return new Set();
-    }
-}
-
-function saveReviewedKey(key: string): void {
+function dropLegacyReviewedKeys(): void {
     if (typeof window === 'undefined') return;
-    const keys = loadReviewedKeys();
-    keys.add(key);
-    localStorage.setItem(REVIEWED_KEY, JSON.stringify([...keys]));
+    localStorage.removeItem(LEGACY_REVIEWED_KEY);
 }
 
-/** 고객의 마지막 예약 날짜 조회 (없으면 '9999') */
-function getLastReservationDate(customerId: number, reservationMap: Record<string, Reservation[]>): string {
-    let last = '';
-    for (const reservations of Object.values(reservationMap)) {
-        for (const r of reservations) {
-            if (r.customerId === customerId && r.date > last) {
-                last = r.date;
-            }
-        }
-    }
-    return last || '9999';
+/** 건너뛴 쌍 집합. `${maskedId}-${candidateId}` 형태 */
+function pairKey(selection: MergeSelection): string | null {
+    const maskedId = selection.maskedSource?.id;
+    const candidateId = selection.targetChoices[0]?.id;
+    return maskedId === undefined || candidateId === undefined ? null : `${maskedId}-${candidateId}`;
+}
+
+async function fetchSkippedPairs(): Promise<Set<string>> {
+    const response = await fetch('/api/customer-merge-skip');
+    if (!response.ok) throw new Error(`${response.status}`);
+    const data = await response.json() as {skips?: {maskedId: number; candidateId: number}[]};
+    return new Set((data.skips ?? []).map((s) => `${s.maskedId}-${s.candidateId}`));
 }
 
 /** 고객의 예약 건수 */
@@ -62,54 +54,32 @@ function countReservations(customerId: number, reservationMap: Record<string, Re
     return count;
 }
 
-/**
- * 병합 기준 고객 자동 선정
- *
- * 후보는 전부 마스킹 없는 실명이고 이름 값도 같으므로, 이름으로는 갈리지 않는다.
- * 남는 차이는 어느 레코드가 살아남느냐다 — 병합 시 target 의 연락처만 유지되므로
- * 연락처를 가진 쪽을, 그다음으로는 더 오래된 단골을 기본값으로 둔다.
- */
-function selectTarget(
-    candidates: Customer[],
-    reservationMap: Record<string, Reservation[]>,
-): number {
-    // 1. 전화번호 있는 고객 필터
-    const withTel = candidates.filter((c) => c.tel && c.tel.trim());
-    if (withTel.length === 1) return withTel[0].id;
-
-    // 2. 마지막 예약이 더 과거인 고객 (= 기존 단골)
-    const pool = withTel.length > 0 ? withTel : candidates;
-    const target = pool.reduce((best, c) => {
-        const lastDate = getLastReservationDate(c.id, reservationMap);
-        const bestDate = getLastReservationDate(best.id, reservationMap);
-        return lastDate < bestDate ? c : best;
-    });
-    return target.id;
-}
-
 /** 마스킹 이름 패턴으로 중복 고객 그룹 감지 (규칙은 features/customers/merge-suggestion) */
 function detectDuplicates(
     customerMap: Record<number, Customer>,
     reservationMap: Record<string, Reservation[]>,
-): MergeSuggestion[] {
-    const groups = detectMergeGroups(Object.values(customerMap));
+    skipped: Set<string>,
+): MergeSelection[] {
+    // 삭제(익명 처리)된 고객은 제안에 넣지 않는다 — 서버도 병합을 거부한다.
+    const groups = detectMergeGroups(getSelectableCustomers(customerMap));
     if (groups.length === 0) return [];
 
-    const reviewed = loadReviewedKeys();
-    const suggestions: MergeSuggestion[] = [];
+    const suggestions: MergeSelection[] = [];
 
     for (const group of groups) {
-        if (reviewed.has(group.key)) continue;
+        if (skipped.has(`${group.maskedId}-${group.candidateIds[0]}`)) continue;
 
         const masked = customerMap[group.maskedId];
         const candidates = group.candidateIds.map((id) => customerMap[id]).filter(Boolean);
         if (!masked || candidates.length === 0) continue;
 
+        const summary = summarizeCustomerReservations(candidates.map((c) => c.id), reservationMap);
         suggestions.push({
             key: group.key,
-            masked,
-            candidates,
-            targetId: selectTarget(candidates, reservationMap),
+            mode: 'suggestion',
+            maskedSource: masked,
+            targetChoices: candidates,
+            targetId: selectMergeTarget(candidates, summary),
         });
     }
 
@@ -123,51 +93,78 @@ export function useCustomerMergeSuggestion() {
     const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const toast = useToastStore((s) => s.show);
 
-    const [suggestions, setSuggestions] = useState<MergeSuggestion[]>([]);
+    const [suggestions, setSuggestions] = useState<MergeSelection[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [merging, setMerging] = useState(false);
 
-    const detectedRef = useRef(false);
-    const prevCustomerCountRef = useRef(0);
+    const prevSignatureRef = useRef<string | null>(null);
+    // 서버에 저장된 '건너뛴 쌍'. 감지보다 먼저 확보돼야 이미 판단한 제안이 다시 뜨지 않는다.
+    const skippedRef = useRef<Set<string> | null>(null);
 
-    // customerMap 크기 증가 시 (= 동기화 후 새 고객 추가) 감지 실행
+    // 고객 목록의 '내용'이 바뀌면 다시 감지한다.
+    //
+    // 예전엔 `고객 수가 늘었을 때`만 다시 돌렸다. 그러면 마스킹 이름을 실명으로
+    // 고치는 것처럼 **수가 그대로인 변경**에는 반응하지 못해, 방금 만든 병합 대상이
+    // 새로고침 전까지 안 떴다.
+    //
+    // `customerMap` 객체 참조로 걸지 않는 이유 — 스토어가 무관한 갱신에도 새 객체를
+    // 만들어서 불필요하게 돌고, 감지 결과가 렌더를 부르면 루프가 될 수 있다.
+    // 판정에 실제로 쓰이는 값(id·이름·연락처)만 뽑아 비교한다.
     useEffect(() => {
         // 게스트/미인증 모드에서는 고객 병합 제안(네이버 동기화 기반 서버 기능)을 띄우지 않음
         if (shouldUseLocalDb()) {
             setSuggestions([]);
             return;
         }
-        const customerCount = Object.keys(customerMap).length;
-        if (customerCount === 0) return;
 
-        // 최초 로드 시에도 한 번 실행
-        if (!detectedRef.current || customerCount > prevCustomerCountRef.current) {
-            detectedRef.current = true;
-            prevCustomerCountRef.current = customerCount;
+        const customers = Object.values(customerMap);
+        if (customers.length === 0) return;
 
-            const detected = detectDuplicates(customerMap, reservationMap);
-            setSuggestions(detected);
+        const signature = customers.map((c) => `${c.id}:${c.name}:${c.tel}`).join('|');
+        if (signature === prevSignatureRef.current) return;
+
+        let cancelled = false;
+
+        // 건너뛴 쌍을 못 받으면 감지하지 않는다. 빈 집합으로 진행하면 이미 "다른 사람"
+        // 이라고 판단한 제안이 전부 다시 뜬다 — 조용히 틀리느니 안 띄우는 편이 낫다.
+        // (시그니처도 이때는 갱신하지 않아, 다음 변경에 다시 시도한다.)
+        const run = async () => {
+            const skipped = skippedRef.current ?? await fetchSkippedPairs();
+            if (cancelled) return;
+            skippedRef.current = skipped;
+            dropLegacyReviewedKeys();
+
+            prevSignatureRef.current = signature;
+            setSuggestions(detectDuplicates(customerMap, reservationMap, skipped));
             setCurrentIndex(0);
-        }
+        };
+
+        run().catch((error) => {
+            console.error('[merge-suggestion] 건너뛰기 기록 조회 실패:', error);
+        });
+
+        return () => {
+            cancelled = true;
+        };
     }, [customerMap, reservationMap]);
 
     // 큐에 담긴 제안은 감지 시점의 고객 스냅샷이다. 후보를 공유하는 제안이 연달아 뜨는 것이
     // 새 규칙에서는 정상 흐름이라(`김민수 + 김민* + 김*수` → 2건), 앞 병합으로 바뀐 적립금·
     // 첫방문이 다음 카드에 반영되지 않으면 오너가 낡은 값을 보고 기준을 고르게 된다.
     // 예약 건수는 살아있는 reservationMap 으로 계산되므로 그대로 두면 한 카드 안에서 값이 엇갈린다.
-    const currentSuggestion: MergeSuggestion | null = useMemo(() => {
+    const currentSuggestion: MergeSelection | null = useMemo(() => {
         const snapshot = suggestions[currentIndex];
         if (!snapshot) return null;
 
-        const masked = customerMap[snapshot.masked.id];
-        const candidates = snapshot.candidates.map((c) => customerMap[c.id]).filter(Boolean);
+        const masked = snapshot.maskedSource ? customerMap[snapshot.maskedSource.id] : null;
+        const targetChoices = snapshot.targetChoices.map((c) => customerMap[c.id]).filter(Boolean);
         // 병합·삭제로 사라졌으면 제안 자체가 무효다.
-        if (!masked || candidates.length === 0) return null;
+        if (!masked || targetChoices.length === 0) return null;
 
-        const targetId = candidates.some((c) => c.id === snapshot.targetId)
+        const targetId = targetChoices.some((c) => c.id === snapshot.targetId)
             ? snapshot.targetId
-            : candidates[0].id;
-        return {...snapshot, masked, candidates, targetId};
+            : targetChoices[0].id;
+        return {...snapshot, maskedSource: masked, targetChoices, targetId};
     }, [suggestions, currentIndex, customerMap]);
 
     const advance = useCallback(() => {
@@ -187,7 +184,7 @@ export function useCustomerMergeSuggestion() {
 
         // 합쳐져 사라지는 쪽은 언제나 마스킹 고객 1명뿐이다. 실명 후보끼리는
         // 서로 다른 사람일 수 있으므로 어떤 경우에도 병합하지 않는다.
-        const sourceIds = [currentSuggestion.masked.id];
+        const sourceIds = currentSuggestion.maskedSource ? [currentSuggestion.maskedSource.id] : [];
 
         try {
             const res = await fetch('/api/customers/merge', {
@@ -203,8 +200,8 @@ export function useCustomerMergeSuggestion() {
                 return;
             }
 
-            // 리뷰 완료 기록
-            saveReviewedKey(currentSuggestion.key);
+            // 건너뛰기 기록은 남기지 않는다 — 병합되면 마스킹 고객 자체가 사라져
+            // 같은 쌍이 다시 감지되지 않는다.
 
             // 고객 + 예약 데이터 리로드
             const [custRes, resRes] = await Promise.all([
@@ -230,11 +227,32 @@ export function useCustomerMergeSuggestion() {
         }
     }, [currentSuggestion, merging, advance, setCustomerMap, setReservationMap, toast]);
 
+    // 건너뛰기 = "이 둘은 다른 사람이다". 매장의 판단이므로 서버에 남긴다.
+    // 낙관적으로 먼저 큐를 넘기고, 실패하면 알린다(다음 감지 때 다시 뜬다).
     const skip = useCallback(() => {
         if (!currentSuggestion) return;
-        saveReviewedKey(currentSuggestion.key);
+
+        const key = pairKey(currentSuggestion);
+        const maskedId = currentSuggestion.maskedSource?.id;
+        const candidateId = currentSuggestion.targetChoices[0]?.id;
         advance();
-    }, [currentSuggestion, advance]);
+
+        if (key === null || maskedId === undefined || candidateId === undefined) return;
+        skippedRef.current?.add(key);
+
+        fetch('/api/customer-merge-skip', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({maskedId, candidateId}),
+        }).then((res) => {
+            if (res.ok) return;
+            skippedRef.current?.delete(key);
+            toast('건너뛰기가 저장되지 않았습니다. 다음에 다시 표시됩니다.', 'error');
+        }).catch(() => {
+            skippedRef.current?.delete(key);
+            toast('건너뛰기가 저장되지 않았습니다. 다음에 다시 표시됩니다.', 'error');
+        });
+    }, [currentSuggestion, advance, toast]);
 
     const dismiss = useCallback(() => {
         setSuggestions([]);
@@ -243,8 +261,7 @@ export function useCustomerMergeSuggestion() {
 
     /** 수동 재감지 (동기화 후 호출) */
     const triggerDetection = useCallback(() => {
-        const detected = detectDuplicates(customerMap, reservationMap);
-        setSuggestions(detected);
+        setSuggestions(detectDuplicates(customerMap, reservationMap, skippedRef.current ?? new Set()));
         setCurrentIndex(0);
     }, [customerMap, reservationMap]);
 

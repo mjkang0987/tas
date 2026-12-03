@@ -3,7 +3,9 @@ import {useEffect, useMemo, useState} from 'react';
 import styled from 'styled-components';
 
 import {useCalendarStore} from '../../store/calendarStore';
+import {useToastStore} from '../../store/toastStore';
 import type {PointHistoryEntry} from '../../utils/customers';
+import {getSelectableCustomers, sortCustomersByName} from '../../utils/customers';
 import type {Reservation} from '../../utils/reservations';
 import {formatPrice} from '../../utils/services';
 import {PageHero} from '../ui/PageHero';
@@ -18,6 +20,7 @@ export const PointManageSection = () => {
     const customerMap = useCalendarStore((s) => s.customerMap);
     const storeSettings = useCalendarStore((s) => s.storeSettings);
     const updateCustomer = useCalendarStore((s) => s.updateCustomer);
+    const toast = useToastStore((s) => s.show);
     const updateStorePointSettings = useCalendarStore((s) => s.updateStorePointSettings);
     const openCustomerDetail = useCalendarStore((s) => s.openCustomerDetail);
     const openReservationDetailFromCustomer = useCalendarStore((s) => s.openReservationDetailFromCustomer);
@@ -30,7 +33,7 @@ export const PointManageSection = () => {
     const [activeTab, setActiveTab] = useState<PointManageTab>('history');
 
     const customers = useMemo(
-        () => Object.values(customerMap).sort((a, b) => a.name.localeCompare(b.name, 'ko')),
+        () => sortCustomersByName(getSelectableCustomers(customerMap)),
         [customerMap]
     );
 
@@ -85,10 +88,15 @@ export const PointManageSection = () => {
         const nextPoints = direction === 'add'
             ? currentPoints + amount
             : Math.max(currentPoints - amount, 0);
+        // 이력엔 실제로 바뀐 만큼만 — 잔액보다 많이 빼면 친 금액을 적어 이력 잔액이 음수(-4,000원)로 남았다
+        const delta = nextPoints - currentPoints;
+        if (delta === 0) { toast('차감할 적립금이 없습니다.', 'error'); return; }
+        // 잔액보다 많이 친 차감은 잔액만큼만 — 조용히 줄이면 친 금액이 다 빠진 줄 안다
+        if (-delta < amount && direction === 'subtract') toast(`잔액 ${formatPrice(-delta)}만 차감했습니다.`, 'info');
 
         updateCustomer(customerId, {points: nextPoints}, {
             type: direction === 'add' ? 'manual_add' : 'manual_subtract',
-            delta: direction === 'add' ? amount : -amount,
+            delta,
             description: direction === 'add' ? '수동 적립' : '수동 차감',
         });
         setAmountByCustomer((prev) => ({...prev, [customerId]: ''}));
@@ -96,7 +104,7 @@ export const PointManageSection = () => {
 
     return (
         <StyledWrap>
-            <PageHero eyebrow="POINT" title="적립금 관리" subtitle="고객 적립금·선불금(충전) 내역 조회, 수동 적립/차감, 적립·충전 정책을 설정합니다." />
+            <PageHero eyebrow="POINT" subtitle="고객 적립금·선불금(충전) 내역 조회, 수동 적립/차감, 적립·충전 정책을 설정합니다." />
             <StyledStickyHeader>
                 <StyledTopBar>
                     <StyledTabRow>
@@ -207,7 +215,7 @@ const StyledTabButton = styled.button<{ $active: boolean }>`
     flex-shrink: 0;
     min-width: 72px;
     border: 1px solid ${(props) => props.$active ? 'var(--blue-color)' : 'var(--light-gray-color)'};
-    background: ${(props) => props.$active ? 'var(--info-bg)' : 'var(--white-color)'};
+    background: ${(props) => props.$active ? 'var(--info-bg)' : 'var(--surface-color)'};
     color: ${(props) => props.$active ? 'var(--blue-color)' : 'var(--dark-gray-color)'};
     font-weight: ${(props) => props.$active ? 700 : 500};
 `;

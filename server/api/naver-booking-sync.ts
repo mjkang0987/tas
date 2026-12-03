@@ -4,6 +4,7 @@ import {Prisma} from '../../client/prisma/generated/prisma/client';
 
 import {prisma} from '../db/prisma';
 import {getApiSession, requireRole} from '../auth/api-session';
+import {releaseReservationBenefits} from '../db/reservation-benefits';
 import {getValidAccessTokenWithReason} from './gmail/token-manager';
 import {
     listNaverBookingEmails,
@@ -19,6 +20,7 @@ import {reservationSelectWithNames} from '../db/prisma-includes';
 import {calcEndTime, getLastNaverSyncTimestamp, markNaverSyncCompleted} from './gmail/helpers';
 import {findByNameContains} from '../utils/string-matching';
 import {notifySlackOps} from '../notify/slack';
+import {recordSyncNotifications} from '../db/sync-notifications';
 
 const DEFAULT_DURATION = 30;
 const ASSIGNEE_COLORS = [
@@ -46,12 +48,23 @@ interface CancelledEntry {
 
 interface SyncContext {
     storeId: string;
-    existingBookingMap: Map<string, {id: string; naverBookingUrl: string | null; serviceSummary: string | null; assigneeId: string | null}>;
+    existingBookingMap: Map<string, {id: string; naverBookingUrl: string | null; serviceSummary: string | null; assigneeId: string | null; customerDeleted: boolean}>;
     assigneeMap: Map<string, {id: string; legacyId: number; color?: string | null}>;
     serviceMap: Map<string, {name: string; duration: number}>;
     nextCustomerLegacyId: number;
     nextReservationLegacyId: number;
     nextAssigneeLegacyId: number;
+}
+
+function syncNotificationFields(entry: SyncedEntry | CancelledEntry) {
+    return {
+        bookingId: entry.bookingId,
+        reservationLegacyId: entry.reservationId,
+        customerName: entry.customerName || '고객',
+        assigneeName: entry.assigneeName || '미지정',
+        appointmentDate: entry.appointmentDate || '',
+        appointmentTime: entry.appointmentTime || '',
+    };
 }
 
 export interface NaverSyncResult {
@@ -111,7 +124,7 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
         ]),
         prisma.reservation.findMany({
             where: {storeId, naverBookingId: {not: null}},
-            select: {naverBookingId: true, id: true, naverBookingUrl: true, serviceSummary: true, assigneeId: true},
+            select: {naverBookingId: true, id: true, naverBookingUrl: true, serviceSummary: true, assigneeId: true, customer: {select: {deletedAt: true}}},
         }),
         prisma.assignee.findMany({
             where: {storeId},
@@ -123,17 +136,17 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
         }),
         prisma.customer.findFirst({
             where: {storeId},
-            orderBy: {legacyId: 'desc'},
+            orderBy: {legacyId: {sort: 'desc', nulls: 'last'}},
             select: {legacyId: true},
         }),
         prisma.reservation.findFirst({
             where: {storeId},
-            orderBy: {legacyId: 'desc'},
+            orderBy: {legacyId: {sort: 'desc', nulls: 'last'}},
             select: {legacyId: true},
         }),
         prisma.assignee.findFirst({
             where: {storeId},
-            orderBy: {legacyId: 'desc'},
+            orderBy: {legacyId: {sort: 'desc', nulls: 'last'}},
             select: {legacyId: true},
         }),
     ]);
@@ -148,7 +161,7 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
         existingBookingMap: new Map(
             existingBookings
                 .filter((r) => r.naverBookingId)
-                .map((r) => [r.naverBookingId!, {id: r.id, naverBookingUrl: r.naverBookingUrl, serviceSummary: r.serviceSummary, assigneeId: r.assigneeId}])
+                .map((r) => [r.naverBookingId!, {id: r.id, naverBookingUrl: r.naverBookingUrl, serviceSummary: r.serviceSummary, assigneeId: r.assigneeId, customerDeleted: r.customer.deletedAt !== null}])
         ),
         assigneeMap: new Map(
             allAssignees.map((d) => [d.name, {id: d.id, legacyId: d.legacyId ?? 0, color: d.color}])
@@ -247,6 +260,12 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
         }
     }
 
+    // 매장 알림으로 남긴다 — 이 결과를 받는 브라우저(또는 공개 예약 흐름의 서버)만 아는 게 아니라 매장의 모든 기기가 본다.
+    await recordSyncNotifications(storeId, [
+        ...synced.map((entry) => ({type: 'sync' as const, ...syncNotificationFields(entry)})),
+        ...cancelled.map((entry) => ({type: 'cancel' as const, ...syncNotificationFields(entry)})),
+    ]);
+
     // 동기화 실패(파싱/생성/취소 오류)는 운영 채널로 1건 요약 전송.
     // 폴링이 반복되므로 건별이 아닌 폴링 1회당 요약으로 노이즈를 줄인다.
     if (errors.length > 0) {
@@ -330,7 +349,8 @@ async function createReservationFromBooking(
     const existing = existingBookingMap.get(booking.bookingId);
     if (existing) {
         const updates: Record<string, string | null> = {};
-        if (booking.bookingUrl && !existing.naverBookingUrl && booking.bookingUrl.includes('partner.booking.naver.com')) {
+        // 삭제(익명 처리)된 고객의 예약은 링크를 되살리지 않는다 — 네이버 예약 페이지에 이름·연락처가 그대로 있다.
+        if (booking.bookingUrl && !existing.naverBookingUrl && !existing.customerDeleted && booking.bookingUrl.includes('partner.booking.naver.com')) {
             updates.naverBookingUrl = booking.bookingUrl;
         }
         if ((!existing.serviceSummary || existing.serviceSummary === booking.assigneeName) && booking.services.length > 0) {
@@ -444,6 +464,7 @@ async function createReservationFromBooking(
             naverBookingUrl: booking.bookingUrl || null,
             serviceSummary,
             assigneeId: assignee?.id ?? null,
+            customerDeleted: false,
         });
 
         return {status: 'created', legacyId: resLegacyId};
@@ -490,10 +511,15 @@ async function cancelReservationByBookingId(
 
     const before = dbReservationToFrontend(reservation);
 
-    const updatedReservation = await prisma.reservation.update({
-        where: {id: reservation.id},
-        data: {status: 'cancelled'},
-        select: reservationSelectWithNames,
+    // 결제한 예약이면 쓴 쿠폰·회원권·적립금을 돌려주고 결제를 비운다(매장 화면 취소와 같은 규칙).
+    // 동기화를 부른 화면은 이 뒤 고객·예약을 다시 받는다.
+    const updatedReservation = await prisma.$transaction(async (tx) => {
+        await releaseReservationBenefits(tx, storeId, reservation.id, {clearPayment: true});
+        return tx.reservation.update({
+            where: {id: reservation.id},
+            data: {status: 'cancelled'},
+            select: reservationSelectWithNames,
+        });
     });
 
     const after = dbReservationToFrontend(updatedReservation);

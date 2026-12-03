@@ -5,7 +5,8 @@ import type {GetServerSideProps, NextPage} from 'next';
 import styled from 'styled-components';
 
 import type {Customer} from '../utils/customers';
-import {toCustomerMap} from '../utils/customers';
+import {isSelectableCustomer, toCustomerMap} from '../utils/customers';
+import {matchesChosung} from '../features/customers/chosung';
 import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
 import {groupByDate} from '../utils/reservations';
 import {buildAssigneeColorMap, buildAssigneeNameMap} from '../utils/assignees';
@@ -117,12 +118,14 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
         : history;
 
     const customerMap = useMemo(() => toCustomerMap(effectiveCustomers), [effectiveCustomers]);
+    // 고객명단은 고르는 목록이라 삭제(익명 처리)된 고객을 뺀다. customerMap(예약 표시용)엔 남는다.
     const customerList = useMemo(
-        () => storageMode === 'local'
+        () => (storageMode === 'local'
             ? Object.values(storeCustomerMap)
             : Object.keys(storeCustomerMap).length > 0
                 ? Object.values(storeCustomerMap)
-                : effectiveCustomers,
+                : effectiveCustomers
+        ).filter(isSelectableCustomer),
         [storageMode, effectiveCustomers, storeCustomerMap]
     );
     const reservationMap = useMemo(() => groupByDate(effectiveReservations), [effectiveReservations]);
@@ -196,17 +199,28 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
         });
     }, [customerList]);
 
-    const filteredCustomers = useMemo(() => {
-        if (!searchTerm.trim()) return sortedCustomerList;
+    // 검색어로 걸린 메모 태그도 함께 낸다 — 필터 판정과 같은 자리에서 한 번만 계산해,
+    // 행(AddressCustomerRow)이 같은 매칭 규칙을 다시 구현하지 않게 한다.
+    const {filteredCustomers, matchedTagsByCustomer} = useMemo(() => {
+        if (!searchTerm.trim()) {
+            return {filteredCustomers: sortedCustomerList, matchedTagsByCustomer: {} as Record<number, NonNullable<Customer['memoTags']>>};
+        }
 
         const term = searchTerm.trim().toLowerCase();
         const telTerm = term.replace(/-/g, '');
+        const tagsByCustomer: Record<number, NonNullable<Customer['memoTags']>> = {};
 
-        return sortedCustomerList.filter((c) =>
-            c.name.toLowerCase().includes(term) ||
-            c.tel.includes(telTerm) ||
-            (c.memoTags ?? []).some((t) => t.text.toLowerCase().includes(term))
-        );
+        const filtered = sortedCustomerList.filter((c) => {
+            const matchedTags = (c.memoTags ?? []).filter((t) => t.text.toLowerCase().includes(term));
+            if (matchedTags.length > 0) tagsByCustomer[c.id] = matchedTags;
+
+            return c.name.toLowerCase().includes(term) ||
+                matchesChosung(c.name, term) ||
+                c.tel.includes(telTerm) ||
+                matchedTags.length > 0;
+        });
+
+        return {filteredCustomers: filtered, matchedTagsByCustomer: tagsByCustomer};
     }, [sortedCustomerList, searchTerm]);
 
     useEffect(() => {
@@ -242,6 +256,8 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
     };
 
     const handleMerge = useCallback(async (sourceIds: number[], targetId: number) => {
+        // 게스트(로컬 모드)는 병합 API 를 쓸 수 없다 — 버튼을 숨겼어도 이 길로 들어오면 아무것도 하지 않는다
+        if (storageMode === 'local') return;
         const sourceCustomers = sourceIds.map((id) => customerList.find((c) => c.id === id));
         const targetCustomer = customerList.find((c) => c.id === targetId);
 
@@ -270,7 +286,7 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
         } catch {
             alert('병합 중 오류가 발생했습니다.');
         }
-    }, [customerList]);
+    }, [customerList, storageMode]);
 
     const handleUnmerge = useCallback(async () => {
         if (!lastMerge) return;
@@ -298,10 +314,11 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
     return (
         <StyledSection>
             <SeoHead title="고객명단" />
-            <PageHero eyebrow="CUSTOMER" title="고객 명단" subtitle="고객 정보, 예약 이력, 메모 태그를 관리합니다." />
+            <PageHero eyebrow="CUSTOMER" subtitle="고객 정보, 예약 이력, 메모 태그를 관리합니다." />
             <AddressContent
                 filteredCustomers={filteredCustomers}
                 reservationsByCustomer={reservationsByCustomer}
+                reservationMap={reservationMap}
                 editingId={editingId}
                 tagColors={TAG_COLORS}
                 tagInput={tagInput}
@@ -312,6 +329,8 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
                 today={today}
                 customerStats={customerStats}
                 searchInput={searchInput}
+                searchTerm={searchTerm.trim()}
+                matchedTagsByCustomer={matchedTagsByCustomer}
                 onSearchChange={handleSearchChange}
                 onTagInputChange={setTagInput}
                 onSelectColor={setSelectedColor}
@@ -329,7 +348,8 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
                     setSelectedReservations((prev) => [...prev, reservation]);
                 }}
                 onCustomerClick={openCustomerDetail}
-                onMerge={handleMerge}
+                // 게스트는 병합 숨김 — 병합은 서버 API 라 로컬 모드에선 실패했다(지시자 2026-10-21 "게스트는 병합 숨김")
+                onMerge={storageMode === 'local' ? undefined : handleMerge}
             />
             {lastMerge && (
                 <StyledUndoToast>
@@ -421,8 +441,8 @@ const StyledUndoToast = styled.div`
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    background-color: var(--black-color);
-    color: #fff;
+    background-color: var(--inverse-bg);
+    color: var(--inverse-text);
     border-radius: var(--radius-md);
     font-size: var(--small-font);
     z-index: 100;
