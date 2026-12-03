@@ -46,7 +46,7 @@ export function LocalizedMessageField({
                 <FieldControl id={`${idBase}-ko`} multiline={multiline} value={mainValue}
                     placeholder={placeholder} disabled={disabled} rows={3} onChange={onMainChange} />
                 {autoTranslate.supported === null || disabled ? null : autoTranslate.supported ? (
-                    <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`${label} 자동 번역`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                    <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`${label} ${autoTranslate.busy ? '번역 중…' : '자동 번역'}`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
                         onClick={() => autoTranslate.translate(mainValue, onI18nChange)}>
                         {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                     </ButtonSquare>

@@ -184,7 +184,7 @@ export const StoreManageSection = ({formatDateLabel}: StoreManageSectionProps) =
                             {useOnlineBooking && (
                                 <StyledAutoTranslateCell>
                                     {autoTranslate.supported === null ? null : autoTranslate.supported ? (
-                                        <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label="매장명 자동 번역" aria-busy={autoTranslate.busy}
+                                        <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`매장명 ${autoTranslate.busy ? '번역 중…' : '자동 번역'}`} aria-busy={autoTranslate.busy}
                                             onClick={() => autoTranslate.translate(editStoreName, setEditStoreNameI18n)}>
                                             {autoTranslate.busy ? '번역 중…' : '자동 번역'}
                                         </ButtonSquare>

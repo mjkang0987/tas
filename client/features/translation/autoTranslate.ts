@@ -46,6 +46,7 @@ export async function translateToAll(
         clearTimeout(timer);
         if (states.includes('unavailable')) return {ok: false, reason: 'unavailable'};
         if (states.some((s) => s !== 'available')) onDownload?.();
+        // 여기부터는 시간 제한을 두지 않는다: 첫 모델 내려받기는 몇 분 걸릴 수 있다.
         // create 는 모델을 받을 때 사용자 클릭(일시 활성화)이 살아 있어야 해 셋을 동시에 연다.
         const translators = await Promise.all(pairs.map((p) => api.create(p)));
         try {
