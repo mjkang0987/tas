@@ -81,8 +81,9 @@ export const StyledCalendarRow = styled.div`
     display: flex;
     align-items: center;
     gap: 4px;
-    flex: 1;
-    min-width: 0;
+    /* 바탕 폭을 내용 폭으로 둬야 모자랄 때 담당자 필터 줄이 아래로 내려간다.
+       0 으로 두면 줄은 안 바뀌고 날짜 제목이 필터 위로 겹쳤다(왼쪽 메뉴를 편 좁은 태블릿). */
+    flex: 1 1 auto;
 
     @media (max-width: 640px) {
         width: 100%;
@@ -95,6 +96,8 @@ export const StyledToolRow = styled.div`
     display: flex;
     align-items: center;
     gap: 4px;
+    /* 아래 줄로 내려가도 넓은 화면처럼 오른쪽에 붙는다. */
+    margin-left: auto;
 
     @media (max-width: 640px) {
         width: 100%;
