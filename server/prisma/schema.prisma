@@ -21,6 +21,8 @@ model Store {
   useOnlineBooking       Boolean               @default(false)
   bookingSlug            String?               @unique
   categoryBaseColorsJson Json                  @default("{}")
+  // 손님에게 보낼 예약 안내 문구 틀(사장님이 고친 종류만, {confirm?,change?,cancel?}). 없으면 기본 문구.
+  messageTemplatesJson   Json?
   createdAt              DateTime              @default(now())
   updatedAt              DateTime              @updatedAt
   customers              Customer[]

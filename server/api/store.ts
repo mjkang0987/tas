@@ -9,6 +9,7 @@ import {dbStoreToFrontend, parseI18nText} from '../db/mappers';
 import type {StoreSettings, BookingSettings} from '../../client/features/store-settings/model';
 import {DEFAULT_STORE_SETTINGS, DEFAULT_BOOKING_SETTINGS, isValidBookingSlug, parseBookableServiceNames, sanitizeClosedWeekdays} from '../../client/features/store-settings/model';
 import {sanitizeShopType} from '../../client/features/store-settings/labels';
+import {parseMessageTemplates, type MessageTemplates} from '../../client/features/messages/template';
 
 function isValidTime(value: unknown): value is string {
     return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value);
@@ -78,6 +79,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             // 마이그레이션 미적용 등 — 기본값 유지 (앱 부팅 보장)
         }
 
+        // 안내 메시지 문구 틀 — 0027 이전이면 컬럼이 없다. 따로 읽고 실패하면 기본 문구(빈 값)로 부팅.
+        let messageTemplates: MessageTemplates = {};
+        try {
+            const row = await prisma.store.findUnique({where: {id: session.storeId}, select: {messageTemplatesJson: true}});
+            messageTemplates = parseMessageTemplates(row?.messageTemplatesJson);
+        } catch {
+            // 마이그레이션 미적용 — 기본 문구
+        }
+
         // 네이버예약 연동 노출 여부. 판별은 서버에만 두고 클라이언트엔 결과(boolean)만 내려,
         // 메뉴·페이지·동기화 훅이 같은 값을 본다.
         const naverBookingEnabled = await isNaverBookingEnabledStore(session.storeId);
@@ -95,6 +105,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             bookingSlug,
             bookingSettings,
             naverBookingEnabled,
+            messageTemplates,
         });
     }
 
@@ -180,9 +191,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PATCH') {
         if (!requireRole(session, 'owner', res)) return;
 
-        const {storeName, storeNameI18n, shopType, usePointSystem, useMembershipSystem, useCouponSystem, useOnlineBooking, bookingSlug, bookingSettings} = req.body as {
+        const {storeName, storeNameI18n, shopType, usePointSystem, useMembershipSystem, useCouponSystem, useOnlineBooking, bookingSlug, bookingSettings, messageTemplates} = req.body as {
             storeName?: unknown; storeNameI18n?: unknown; shopType?: unknown; usePointSystem?: unknown; useMembershipSystem?: unknown; useCouponSystem?: unknown;
-            useOnlineBooking?: unknown; bookingSlug?: unknown; bookingSettings?: unknown;
+            useOnlineBooking?: unknown; bookingSlug?: unknown; bookingSettings?: unknown; messageTemplates?: unknown;
         };
 
         if (storeName !== undefined && (typeof storeName !== 'string' || !storeName.trim())) {
@@ -207,6 +218,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (useOnlineBooking !== undefined && typeof useOnlineBooking !== 'boolean') {
             return res.status(400).json({error: 'Invalid useOnlineBooking'});
         }
+        // 안내 메시지 문구 틀: 객체만(정리는 parseMessageTemplates — 문자열·길이·기본 문구와 같은 것 제외).
+        if (messageTemplates !== undefined && (messageTemplates === null || typeof messageTemplates !== 'object' || Array.isArray(messageTemplates))) {
+            return res.status(400).json({error: 'Invalid messageTemplates'});
+        }
+        const nextMessageTemplates = messageTemplates === undefined ? undefined : parseMessageTemplates(messageTemplates);
         // 슬러그: null(해제) 또는 유효 형식 문자열만
         let normalizedSlug: string | null | undefined;
         if (bookingSlug !== undefined) {
@@ -288,6 +304,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     ...(useCouponSystem !== undefined && {useCouponSystem: useCouponSystem as boolean}),
                     ...(useOnlineBooking !== undefined && {useOnlineBooking: useOnlineBooking as boolean}),
                     ...(normalizedSlug !== undefined && {bookingSlug: normalizedSlug}),
+                    ...(nextMessageTemplates !== undefined && {
+                        messageTemplatesJson: Object.keys(nextMessageTemplates).length > 0 ? nextMessageTemplates : Prisma.JsonNull,
+                    }),
                 },
             });
         } catch (e) {
@@ -325,6 +344,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             useOnlineBooking: useOnlineBooking ?? undefined,
             bookingSlug: normalizedSlug,
             bookingSettings: nextBooking,
+            messageTemplates: nextMessageTemplates,
         });
     }
 
