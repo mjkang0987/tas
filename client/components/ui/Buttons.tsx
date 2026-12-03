@@ -1,6 +1,7 @@
 import styled from 'styled-components';
 
 import {StyledServiceText} from './ServiceChip';
+import {NewCustomerBadge} from './NewCustomerBadge';
 import React from 'react';
 import {inactiveHatch} from '../../features/reservations/inactiveHatch';
 
@@ -240,6 +241,31 @@ const StyledReserveButton = styled.button <Props>`
 
     .drag-handle:active {
         cursor: grabbing;
+    }
+
+    /* 좁은 칸(주·3일에서 겹친 날)은 **카드 폭**으로 이름만 남긴다. 화면 폭(640px)만 보면
+       태블릿 주 뷰(겹친 날 한 칸 40~60px)가 데스크톱 모양 그대로라 손잡이가 이름을 덮고
+       이름이 한 글자씩 줄바꿈됐다. 손잡이도 뺀다 — 이 폭에선 손가락으로 잡을 자리가 없다(모바일과 같다).
+       폭은 카드의 **내용 폭**(왼쪽 막대·좌우 여백 17px 을 뺀 값)이다. */
+    container-type: inline-size;
+    @container (max-width: 88px) {
+        .drag-handle,
+        ${NewCustomerBadge} {
+            display: none;
+        }
+
+        .detail {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+
+    /* 시술 칩 한 개도 안 들어가는 폭 — 이름까지만(모바일 주 뷰와 같은 단계). */
+    @container (max-width: 48px) {
+        .highlight {
+            display: none;
+        }
     }
 
     @media (max-width: 1024px) {
