@@ -29,7 +29,7 @@ export function useBookLang(bookBase: string): [BookLang, (l: BookLang) => void]
     const setLang = useCallback((l: BookLang) => {
         const slug = typeof router.query.slug === 'string' ? router.query.slug : '';
         if (!slug) return;
-        // 이동 전에 남긴다 — 한국어(접두 없는 주소)로 갈 때 미들웨어가 브라우저 언어로 되돌리지 않게.
+        // 이동 전에 남긴다. 한국어(접두 없는 주소)로 갈 때 미들웨어가 브라우저 언어로 되돌리지 않게.
         document.cookie = `${BOOK_LANG_COOKIE}=${l}; path=/; max-age=31536000; samesite=lax`;
         const token = typeof router.query.token === 'string' ? router.query.token : undefined;
         const m = typeof router.query.m === 'string' ? router.query.m : undefined;

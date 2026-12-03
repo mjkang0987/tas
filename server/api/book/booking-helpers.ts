@@ -110,7 +110,7 @@ export async function findReservationByPublicToken(token: string) {
 }
 
 // 예약 요약(serviceSummary)을 쪼개 번역을 붙일 매장 서비스 이름·번역. 손님 화면이 언어에 맞게 고른다.
-// 응답엔 쪼갠 결과(그 예약에 든 이름)만 낸다 — 매장 서비스 목록 전체를 내지 않는다.
+// 응답엔 쪼갠 결과(그 예약에 든 이름)만 낸다. 매장 서비스 목록 전체를 내지 않는다.
 export async function loadServiceNameI18n(storeId: string) {
     const rows = await prisma.service.findMany({where: {storeId}, select: {name: true, nameI18nJson: true}});
     return rows.map((r) => ({name: r.name, nameI18n: parseI18nText(r.nameI18nJson)}));

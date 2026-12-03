@@ -121,7 +121,7 @@ export function bookRoute(lang: BookLang, slug: string, sub?: BookSub): {pathnam
 }
 
 // 언어 없는 손님 페이지 주소(/{slug} · /{slug}/r/{token}, base 접두 포함)에 언어를 붙인 경로.
-// 이미 언어가 있거나 손님 페이지가 아니거나 한국어(접두 없음)면 null — 그대로 둔다.
+// 이미 언어가 있거나 손님 페이지가 아니거나 한국어(접두 없음)면 null(그대로 둔다).
 export function bookLangRedirectPath(pathname: string, base: string, lang: BookLang): string | null {
     if (lang === 'ko' || !pathname.startsWith(`${base}/`)) return null;
     const rest = pathname.slice(base.length).split('/').filter(Boolean);
