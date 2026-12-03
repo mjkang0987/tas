@@ -218,8 +218,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (useOnlineBooking !== undefined && typeof useOnlineBooking !== 'boolean') {
             return res.status(400).json({error: 'Invalid useOnlineBooking'});
         }
-        // 안내 메시지 문구 틀: 객체만(정리는 parseMessageTemplates — 문자열·길이·기본 문구와 같은 것 제외).
-        if (messageTemplates !== undefined && (messageTemplates === null || typeof messageTemplates !== 'object' || Array.isArray(messageTemplates))) {
+        // 안내 메시지 문구 틀: 객체, 값은 문자열만(정리는 parseMessageTemplates — 길이·빈 값·기본 문구와 같은 것 제외).
+        // 잘못된 값을 조용히 버리면 통째로 덮어써 저장된 문구가 지워진다 — 400 으로 막는다.
+        if (messageTemplates !== undefined && (messageTemplates === null || typeof messageTemplates !== 'object' || Array.isArray(messageTemplates)
+            || Object.values(messageTemplates as Record<string, unknown>).some((v) => typeof v !== 'string'))) {
             return res.status(400).json({error: 'Invalid messageTemplates'});
         }
         const nextMessageTemplates = messageTemplates === undefined ? undefined : parseMessageTemplates(messageTemplates);

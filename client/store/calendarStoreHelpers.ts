@@ -222,14 +222,17 @@ export function syncStoreInfo(
     );
 }
 
+// 통째로 덮어쓰는 저장이라 순서가 바뀌면 옛 값이 남는다 — 하나씩 차례로 보낸다
+let messageTemplatesSync: Promise<unknown> = Promise.resolve();
+
 export function syncMessageTemplates(messageTemplates: MessageTemplates): void {
     if (shouldUseLocalDb()) {
         updateLocalDbSnapshot((c) => ({...c, messageTemplates}));
         return;
     }
 
-    void requestServerSync('/api/store', jsonRequest('PATCH', {messageTemplates}),
-        '안내 메시지 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.');
+    messageTemplatesSync = messageTemplatesSync.then(() => requestServerSync('/api/store', jsonRequest('PATCH', {messageTemplates}),
+        '안내 메시지 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.'));
 }
 
 export function syncStoreFeatures(patch: {usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean}): void {
