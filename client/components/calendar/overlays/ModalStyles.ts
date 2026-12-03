@@ -63,6 +63,15 @@ const FOCUSABLE_SELECTOR = [
     '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+/** 요소나 가장 가까운 조상의 z-index(모두 auto 면 0) — 창 안에 겹쳐 뜬 레이어는 바깥 창 값을 물려받는다 */
+function effectiveZIndex(el: Element): number {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+        const z = getComputedStyle(node).zIndex;
+        if (z !== 'auto') return Number(z) || 0;
+    }
+    return 0;
+}
+
 export function useDialogAccessibility<T extends HTMLElement>(onClose: () => void) {
     const dialogRef = useRef<T | null>(null);
     const onCloseRef = useRef(onClose);
@@ -129,8 +138,13 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
             lastFocused = null;
             if (document.activeElement && document.activeElement !== document.body) return;
             // 위에 다른 창이 떠 있으면 그 창 몫이다 — 가려진 창으로 포커스를 가져오지 않는다
-            const modals = document.querySelectorAll('[aria-modal="true"]');
-            const top = modals[modals.length - 1];
+            // 맨 위는 DOM 순서가 아니라 z-index 로 정한다(예약 상세는 고객 상세를 띄우면 그 위로 올라간다). 같으면 뒤에 붙은 것
+            let top: Element | undefined;
+            let topZ = -Infinity;
+            document.querySelectorAll('[aria-modal="true"]').forEach((el) => {
+                const z = effectiveZIndex(el);
+                if (z >= topZ) { top = el; topZ = z; }
+            });
             if (top && !top.contains(dialog) && !dialog.contains(top)) return;
             // 줄 지우기처럼 스크롤 아래에서 사라진 경우에도 화면이 맨 위로 튀지 않게
             (dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? dialog).focus({preventScroll: true});
