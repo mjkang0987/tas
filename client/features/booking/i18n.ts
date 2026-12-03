@@ -1,9 +1,9 @@
 // 고객 공개 예약 페이지(book.takeaseat.co.kr) 다국어 사전·포매터.
-// - 번역 대상은 앱이 제공하는 UI 문구만. 매장 오너 콘텐츠(매장명·서비스명·안내문·담당자명)는 원문 유지.
+// - 앱이 제공하는 UI 문구는 여기 사전으로, 매장 오너 콘텐츠(매장명·서비스명·안내문·담당자명)는 오너가 넣은 번역(없으면 한국어 원문)으로 보인다.
 // - formatDuration(features/services/model.ts)은 앱 전역에서 쓰이므로 건드리지 않고, 예약 페이지 전용 로케일 포매터를 여기 둔다.
 
 import {CATEGORY_LABELS, getPrimaryIndustry, type ShopCategory, type StoreLabels} from '../store-settings/labels';
-import type {BookLang} from './routing';
+import {BOOKING_ORIGIN, BOOK_LANGS, bookHref, type BookLang} from './routing';
 import type {BenefitCoupon, BenefitMembership} from '../customers/benefits';
 import {toLocalDateKey} from '../reservations/model';
 import {joinServiceNames, parseServiceString} from '../services/model';
@@ -47,6 +47,16 @@ export const HTML_LANG: Record<BookLang, string> = {
     zh: 'zh-CN',
     ja: 'ja',
 };
+
+// 언어별 공개 주소(검색엔진 hreflang). x-default 는 한국어(언어 접두 없는) 주소.
+// 로컬·dev 에서 열어도 공개 주소(예약 서브도메인)를 가리킨다.
+export function bookAlternates(slug: string): {hrefLang: string; href: string}[] {
+    const href = (l: BookLang) => `${BOOKING_ORIGIN}${bookHref(l, slug, undefined, '')}`;
+    return [
+        ...BOOK_LANGS.map(({value}) => ({hrefLang: HTML_LANG[value], href: href(value)})),
+        {hrefLang: 'x-default', href: href('ko')},
+    ];
+}
 
 // 예약 상태 라벨.
 type BookStatus = 'requested' | 'active' | 'completed' | 'cancelled' | 'noshow';
@@ -249,6 +259,8 @@ export function localizedStoreLabels(shopType: string | null | undefined, lang: 
 export interface BookI18n {
     // 공통
     loading: string;
+    // 검색 결과에 보이는 페이지 설명(meta description).
+    metaDescription: string;
     // 랜딩(home)
     homeTitle: string;
     newReservation: string;
@@ -354,6 +366,7 @@ export interface BookI18n {
 export const BOOK_STRINGS: Record<BookLang, BookI18n> = {
     ko: {
         loading: '불러오는 중…',
+        metaDescription: '원하는 서비스와 날짜·시간을 골라 온라인으로 예약하세요. 예약 조회와 변경·취소 요청도 할 수 있어요.',
         homeTitle: '예약 서비스',
         newReservation: '신규 예약',
         newReservationDesc: (s) => `${s}·날짜·시간을 골라 예약하기`,
@@ -446,6 +459,7 @@ export const BOOK_STRINGS: Record<BookLang, BookI18n> = {
     },
     en: {
         loading: 'Loading…',
+        metaDescription: 'Pick a service, date and time and book online. You can also look up your booking and request a change or cancellation.',
         homeTitle: 'Book a Reservation',
         newReservation: 'New Reservation',
         newReservationDesc: (s) => `Pick a ${s}, date & time to book`,
@@ -538,6 +552,7 @@ export const BOOK_STRINGS: Record<BookLang, BookI18n> = {
     },
     zh: {
         loading: '加载中…',
+        metaDescription: '选择服务、日期和时间即可在线预约，也可以查询预约并申请更改或取消。',
         homeTitle: '预约服务',
         newReservation: '新预约',
         newReservationDesc: (s) => `选择${s}、日期和时间进行预约`,
@@ -630,6 +645,7 @@ export const BOOK_STRINGS: Record<BookLang, BookI18n> = {
     },
     ja: {
         loading: '読み込み中…',
+        metaDescription: 'サービスと日時を選んでオンラインで予約できます。予約の確認や変更・キャンセルの申請もこちらから。',
         homeTitle: '予約サービス',
         newReservation: '新規予約',
         newReservationDesc: (s) => `${s}・日付・時間を選んで予約`,

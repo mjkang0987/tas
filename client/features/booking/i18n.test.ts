@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {serviceSummaryL, splitServiceSummary} from './i18n';
+import {bookAlternates, serviceSummaryL, splitServiceSummary} from './i18n';
 
 const services = [
     {name: '커트', nameI18n: {en: 'Cut', ja: 'カット'}},
@@ -38,5 +38,17 @@ describe('serviceSummaryL', () => {
         expect(serviceSummaryL(names, 'ko', '커트+펌+염색')).toBe('커트+펌+염색');
         expect(serviceSummaryL(undefined, 'en', '커트+펌')).toBe('커트+펌');
         expect(serviceSummaryL([], 'en', '커트+펌')).toBe('커트+펌');
+    });
+});
+
+describe('bookAlternates', () => {
+    it('네 언어 공개 주소와 x-default(한국어 주소)를 낸다', () => {
+        expect(bookAlternates('shop')).toEqual([
+            {hrefLang: 'ko', href: 'https://book.takeaseat.co.kr/shop'},
+            {hrefLang: 'en', href: 'https://book.takeaseat.co.kr/en/shop'},
+            {hrefLang: 'ja', href: 'https://book.takeaseat.co.kr/ja/shop'},
+            {hrefLang: 'zh-CN', href: 'https://book.takeaseat.co.kr/zh/shop'},
+            {hrefLang: 'x-default', href: 'https://book.takeaseat.co.kr/shop'},
+        ]);
     });
 });

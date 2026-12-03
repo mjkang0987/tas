@@ -9,7 +9,7 @@ import {normalizeTel} from '../../features/customers/model';
 import {
     BOOK_STRINGS, formatBookDateLabel, formatDurationL, formatPriceL,
     localizedStoreLabels, lookupStatusL, dowLabelL, todayLabelL,
-    pickI18n, bookHref, bookRoute, serviceSummaryL, splitServiceSummary, type I18nText, type ServiceNameI18n,
+    pickI18n, bookHref, bookRoute, bookAlternates, serviceSummaryL, splitServiceSummary, type I18nText, type ServiceNameI18n,
 } from '../../features/booking/i18n';
 import {bookBaseForHost, resolveHostFromHeaders} from '../../features/booking/routing';
 import {SeoHead} from '../../components/ui/SeoHead';
@@ -133,6 +133,8 @@ export default function BookingPage({bookBase}: BookingPageProps) {
 
     const [lang, setLang] = useBookLang(bookBase);
     const t = BOOK_STRINGS[lang];
+    // 언어별 설명·hreflang. 매장 정보는 클라이언트에서 받아오므로 서버 HTML(로딩 분기)에도 이것만은 싣는다.
+    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug) : undefined};
 
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
@@ -397,6 +399,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (loading) {
         return (
             <StyledWrap>
+                <SeoHead title={t.onlineReservation} {...seo} />
                 <StyledCard><StyledMuted>{t.loading}</StyledMuted></StyledCard>
                 <LangSwitcher lang={lang} onChange={setLang} />
             </StyledWrap>
@@ -439,7 +442,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (result) {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.reserveDoneTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.reserveDoneTitle}`} {...seo} />
                 <StyledCard>
                     <StyledStore>{storeDisplay}</StyledStore>
                     <StyledTitle>{t.reserveDoneTitle}</StyledTitle>
@@ -461,7 +464,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (view === 'home') {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.homeTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.homeTitle}`} {...seo} />
                 <StyledCard>
                     <StyledStore>{storeDisplay}</StyledStore>
                     <StyledTitle>{t.homeTitle}</StyledTitle>
@@ -487,7 +490,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (view === 'lookup') {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.lookupTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.lookupTitle}`} {...seo} />
                 <StyledCard>
                     <StyledBackBtn type="button" onClick={goHome}>{t.backToStart}</StyledBackBtn>
                     <StyledStore>{storeDisplay}</StyledStore>
@@ -552,7 +555,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
 
     return (
         <StyledWrap>
-            <SeoHead title={`${storeDisplay} · ${t.onlineReservation}`} />
+            <SeoHead title={`${storeDisplay} · ${t.onlineReservation}`} {...seo} />
             <StyledCard $flush>
                 <StyledBackBtn type="button" onClick={goHome}>{t.backToStart}</StyledBackBtn>
                 <StyledStore>{storeDisplay}</StyledStore>
