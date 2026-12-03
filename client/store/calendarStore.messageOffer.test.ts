@@ -89,6 +89,12 @@ describe('안내 제안 시점', () => {
             useCalendarStore.getState().cancelReservation(base);
             expect(offers()).toEqual(['예약을 취소했어요']);
 
+            // 같은 문구라도 다른 예약이면 따로 띄운다(뒤 예약의 안내를 잃지 않게)
+            const other = {...base, id: 8, startTime: '17:00', endTime: '18:00'};
+            useCalendarStore.setState((s) => ({reservationMap: {[base.date]: [...s.reservationMap[base.date], other]}}));
+            useCalendarStore.getState().cancelReservation(other);
+            expect(offers()).toEqual(['예약을 취소했어요', '예약을 취소했어요']);
+
             useToastStore.setState({toasts: []});
             seed(true);
             useCalendarStore.getState().cancelReservation(base);
