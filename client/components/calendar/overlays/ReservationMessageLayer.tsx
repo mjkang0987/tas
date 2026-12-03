@@ -63,9 +63,12 @@ export function ReservationMessageLayer() {
     useEffect(() => {
         if (pendingOfferRef.current === undefined) pendingOfferRef.current = takeMessageOffer();
         const offer = pendingOfferRef.current;
-        if (!offer || !findReservation(reservationMap, offer.reservationId)) return;
+        if (!offer || Object.keys(reservationMap).length === 0) return;
+        // 처음 불러온 범위에 없으면 버린다 — 한참 뒤 그 날짜로 갔을 때 뜬금없이 뜨지 않게
         pendingOfferRef.current = null;
-        useCalendarStore.getState().offerReservationMessage(offer.reservationId, offer.kind);
+        if (findReservation(reservationMap, offer.reservationId)) {
+            useCalendarStore.getState().offerReservationMessage(offer.reservationId, offer.kind);
+        }
     }, [reservationMap]);
 
     // 보내려던 예약이 사라지면(삭제 등) 닫는다

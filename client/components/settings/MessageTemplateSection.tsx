@@ -88,7 +88,12 @@ function MessageTemplateCard({kind, label}: {kind: MessageKind; label: string}) 
         const token = `{${variable}}`;
         const start = el?.selectionStart ?? draft.length;
         const end = el?.selectionEnd ?? draft.length;
-        const next = (draft.slice(0, start) + token + draft.slice(end)).slice(0, MESSAGE_TEMPLATE_MAX_LENGTH);
+        const next = draft.slice(0, start) + token + draft.slice(end);
+        // 넘치면 끝을 몰래 자르지 않고 알린다(칸의 maxLength 와 같은 UTF-16 길이)
+        if (next.length > MESSAGE_TEMPLATE_MAX_LENGTH) {
+            toast(`문구는 ${MESSAGE_TEMPLATE_MAX_LENGTH}자까지 쓸 수 있어요. 조금 줄인 뒤 넣어 주세요.`, 'error');
+            return;
+        }
         setDraft(next);
         requestAnimationFrame(() => {
             el?.focus();
