@@ -118,9 +118,26 @@ export function useDialogAccessibility<T extends HTMLElement>(onClose: () => voi
             }
         };
 
+        // 누른 버튼이 사라지면(예약 상세 저장·취소로 화면이 바뀔 때) 포커스가 body 로 떨어진다 —
+        // 창 안 첫 칸으로 되돌려 키보드·스크린리더가 창 안에 머물게 한다(WCAG 2.4.3)
+        let lastFocused: HTMLElement | null = null;
+        const handleFocusIn = (event: FocusEvent) => {
+            lastFocused = event.target as HTMLElement;
+        };
+        const observer = new MutationObserver(() => {
+            if (!lastFocused || lastFocused.isConnected) return;
+            lastFocused = null;
+            if (document.activeElement && document.activeElement !== document.body) return;
+            (dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? dialog).focus();
+        });
+        observer.observe(dialog, {childList: true, subtree: true});
+
         dialog.addEventListener('keydown', handleKeyDown);
+        dialog.addEventListener('focusin', handleFocusIn);
         return () => {
+            observer.disconnect();
             dialog.removeEventListener('keydown', handleKeyDown);
+            dialog.removeEventListener('focusin', handleFocusIn);
             if (opener?.isConnected) opener.focus();
         };
     }, []);
