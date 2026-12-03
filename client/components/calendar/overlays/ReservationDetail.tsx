@@ -10,6 +10,7 @@ import type {PaymentEntry, Reservation, ReservationHistoryEntry, ReservationMap,
 import {findOverlap, hasCompletedPayment, isOnlineReservation, isRevenuePaymentMethod} from '../../../utils/reservations';
 import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {useToastStore} from '../../../store/toastStore';
+import {rememberMessageOffer} from '../../../utils/messageOffer';
 import {useSingleFlight} from '../../../hooks/useSingleFlight';
 import {computeCouponDiscount} from '../../../features/coupons/model';
 import type {BenefitCoupon, BenefitMembership} from '../../../features/customers/benefits';
@@ -645,7 +646,11 @@ export const ReservationDetail = ({
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({legacyId: sourceReservation.id, decision, ...(reason ? {reason} : {})}),
         })
-            .then((res) => { if (res.ok) window.location.reload(); else setError({field: 'general', message: '처리에 실패했습니다. 잠시 후 다시 시도해 주세요.'}); })
+            .then((res) => {
+                if (!res.ok) { setError({field: 'general', message: '처리에 실패했습니다. 잠시 후 다시 시도해 주세요.'}); return; }
+                rememberMessageOffer(sourceReservation.id, decision === 'approve' ? 'confirm' : 'cancel');
+                window.location.reload();
+            })
             .catch(() => setError({field: 'general', message: '처리에 실패했습니다. 잠시 후 다시 시도해 주세요.'}));
     };
     const isNaverBooking = Boolean(sourceReservation.naverBookingId);

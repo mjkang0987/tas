@@ -6,6 +6,7 @@ import {StyledEmpty as StyledEmptyBase} from '../settings/settings-styles';
 
 import type {BookingRequestDto} from '../../hooks/useBookingRequests';
 import {LabelBadge} from '../ui/LabelBadge';
+import {messageKindForRequestDecision, rememberMessageOffer} from '../../utils/messageOffer';
 import {StyledItemSub, StyledItemTop, StyledPlainItem, StyledStrong} from './NotificationCenter.styles';
 
 function formatMd(dateStr: string): string {
@@ -39,6 +40,8 @@ export const BookingRequestSection = ({requests, loading, refetch, decide, onOpe
         // 예약 상태가 바뀌는 경우 캘린더 반영을 위해 새로고침:
         //  - 수락(확정/변경/취소 반영), 신규 신청 거절(→취소). 변경/취소 요청 거절은 예약 불변 → 목록만 갱신.
         if (decision === 'approve' || req.kind === 'new') {
+            const offerKind = messageKindForRequestDecision(req.kind, decision);
+            if (offerKind && req.legacyId != null) rememberMessageOffer(req.legacyId, offerKind);
             window.location.reload();
             return;
         }
