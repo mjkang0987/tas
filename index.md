@@ -265,7 +265,7 @@ hair_reservations/
 | `lib/page-data.ts` | SSR 페이지 데이터 로딩 |
 | `lib/local-db.ts` | 게스트 모드 로컬 DB (re-export from features) |
 | `lib/authz.ts` | 권한 관리 |
-| `lib/seo.ts` | SEO 상수 (`SITE_URL`, `SITE_TITLE`, `LANDING_DESCRIPTION`, OG/Twitter 메타값). **외부 플랫폼(네이버·당근·카카오) 통합 예약 관리는 미구축이라 문구·키워드·공유 이미지(`public/img-share.png`)에서 제외** — 실제 제공 범위(예약·고객·담당자·매출)만 적는다 |
+| `lib/seo.ts` | SEO 상수 (`SITE_URL`, `SITE_TITLE`, `LANDING_DESCRIPTION`, OG/Twitter 메타값). **외부 플랫폼(네이버·당근·카카오) 통합 예약 관리는 미구축이라 문구·키워드·공유 이미지(`public/img-share.png`)에서 제외** — 실제 제공 범위(예약·고객·담당자·매출)만 적는다. **손님 예약 페이지(`/book/[slug]`)만 예외**: 링크 미리보기 카드(og·twitter 제목·설명, `og:locale`, `og:url`)를 `getServerSideProps` 가 `findBookableStore` 로 매장 이름을 읽어 `bookOgMeta`(`features/booking/i18n.ts`, `매장 이름 · 온라인 예약` + 언어별 `metaDescription`)로 만들고, `_document` 가 `pageProps.og` 로 공통 값을 갈아 끼운다(카톡 등 크롤러는 JS 를 안 돌려 서버 HTML 에 있어야 함). 매장이 없으면 일반 예약 문구 |
 | `lib/gmail-status.ts` | Gmail 연동 상태 조회 (`/api/gmail/status`, 페이지 로드당 1회 캐시) |
 | `scripts/backfill-assignee-legacyid.mjs` | 담당자 null legacyId 백필 스크립트 (`--dry-run` 지원) |
 | `scripts/recalc-reservation-endtimes.mjs` | 서비스 duration 변경 후 기존 예약 endTime 재계산 (매장별 카탈로그 기준, 기본 dry-run / `--apply`로 반영, 대상: active·미결제) |

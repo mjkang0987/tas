@@ -5,6 +5,13 @@
 
 ---
 
+## PR 대기 — 손님 예약 링크 미리보기 카드 (`feat/book-og`, v0.68.2)
+> PM 결정 A안(2026-12-03). 카톡·문자로 보낸 예약 링크 카드에 사장님용 소개 문구가 나오고 매장 이름이 없던 것.
+
+- 제목 `매장 이름 · 온라인 예약`(언어별 `BOOK_STRINGS.onlineReservation`, 매장 이름은 번역 있으면 그 언어), 설명은 그 언어 `metaDescription`, `og:locale`·`og:url`(공개 예약 주소)도 언어별.
+- `pages/book/[slug].tsx` `getServerSideProps` 가 `findBookableStore`(이름 번역 칸 select 추가)로 매장 이름만 읽어 `bookOgMeta` 결과를 `og` 로 넘기고, `_document` 가 예약 경로에서만 공통 og·twitter 제목/설명을 이 값으로 바꾼다(태그는 한 벌). 조회 실패·없는 매장은 일반 예약 문구.
+- 예약 관리 링크(`/book/[slug]/r/[token]`)는 범위 밖이라 사이트 공통 카드 그대로.
+
 ## PR 대기 — 예약 안내 메시지 후속 (`claude/notice-followup`)
 > 예약 안내 메시지 본편(#323, 0.68.0)은 2026-12-03 머지·배포 끝. 운영 DB 0027 적용됨. 아래는 PM 결정으로 남긴 원래 있던 문제 두 가지.
 
