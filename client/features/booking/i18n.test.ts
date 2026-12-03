@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {bookAlternates, serviceSummaryL, splitServiceSummary} from './i18n';
+import {bookAlternates, bookOgMeta, serviceSummaryL, splitServiceSummary} from './i18n';
 
 const services = [
     {name: '커트', nameI18n: {en: 'Cut', ja: 'カット'}},
@@ -54,5 +54,21 @@ describe('bookAlternates', () => {
             {hrefLang: 'zh-CN', href: 'https://book.takeaseat.co.kr/zh/shop'},
             {hrefLang: 'x-default', href: 'https://book.takeaseat.co.kr/shop'},
         ]);
+    });
+});
+
+describe('bookOgMeta', () => {
+    it('매장 이름 · 온라인 예약, 언어별 설명·locale·공개 주소', () => {
+        const og = bookOgMeta('en', 'shop1', 'Hair Lab');
+        expect(og.title).toBe('Hair Lab · Online Reservation');
+        expect(og.description).toMatch(/^Pick a service/);
+        expect(og.locale).toBe('en_US');
+        expect(og.url).toMatch(/\/en\/shop1$/);
+    });
+
+    it('매장 이름을 모르면 일반 예약 문구', () => {
+        const og = bookOgMeta('ko', 'nope', null);
+        expect(og.title).toBe('온라인 예약');
+        expect(og.locale).toBe('ko_KR');
     });
 });

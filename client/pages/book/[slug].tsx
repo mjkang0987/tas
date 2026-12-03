@@ -9,9 +9,12 @@ import {normalizeTel} from '../../features/customers/model';
 import {
     BOOK_STRINGS, formatBookDateLabel, formatDurationL, formatPriceL,
     localizedStoreLabels, lookupStatusL, dowLabelL, todayLabelL,
-    pickI18n, bookHref, bookRoute, bookAlternates, serviceSummaryL, splitServiceSummary, type I18nText, type ServiceNameI18n,
+    pickI18n, bookHref, bookRoute, bookAlternates, bookOgMeta, serviceSummaryL, splitServiceSummary,
+    type BookOgMeta, type I18nText, type ServiceNameI18n,
 } from '../../features/booking/i18n';
-import {bookBaseForHost, resolveHostFromHeaders} from '../../features/booking/routing';
+import {bookBaseForHost, isBookLang, resolveHostFromHeaders} from '../../features/booking/routing';
+import {findBookableStore} from '../../../server/api/book/booking-helpers';
+import {parseI18nText} from '../../../server/db/mappers';
 import {SeoHead} from '../../components/ui/SeoHead';
 import {PolicyViewLayer} from '../../components/policy/PolicyViewLayer';
 import type {PolicySlug} from '../../content/policies';
@@ -134,7 +137,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     const [lang, setLang] = useBookLang(bookBase);
     const t = BOOK_STRINGS[lang];
     // 언어별 설명·hreflang. 매장 정보는 클라이언트에서 받아오므로 서버 HTML(로딩 분기)에도 이것만은 싣는다.
-    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug) : undefined};
+    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug.toLowerCase()) : undefined};
 
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
@@ -811,11 +814,24 @@ export default function BookingPage({bookBase}: BookingPageProps) {
 // 예약 서브도메인이면 '' (=/{slug}), 메인 도메인·로컬이면 '/book'.
 interface BookingPageProps {
     bookBase: string;
+    og: BookOgMeta; // _document 가 읽어 미리보기 카드에 싣는다
 }
 
-export const getServerSideProps: GetServerSideProps<BookingPageProps> = async ({req}) => ({
-    props: {bookBase: bookBaseForHost(resolveHostFromHeaders(req.headers))},
-});
+export const getServerSideProps: GetServerSideProps<BookingPageProps> = async ({req, query}) => {
+    const lang = isBookLang(query.lang) ? query.lang : 'ko';
+    const slug = typeof query.slug === 'string' ? query.slug.toLowerCase() : '';
+    // 미리보기 카드 제목용 매장 이름만 읽는다. 조회가 실패해도 페이지는 일반 예약 문구로 뜬다.
+    // 브라우저 안 이동(탭·언어 전환의 데이터 요청)은 _document 를 다시 안 그려 카드가 쓰이지 않으니 DB 를 건너뛴다.
+    const isDataRequest = !!req.headers['x-nextjs-data'];
+    const store = isDataRequest ? null : await findBookableStore(slug).catch(() => null);
+    const storeName = store ? pickI18n(parseI18nText(store.nameI18nJson), lang, store.name) : null;
+    return {
+        props: {
+            bookBase: bookBaseForHost(resolveHostFromHeaders(req.headers)),
+            og: bookOgMeta(lang, slug, storeName),
+        },
+    };
+};
 
 const StyledWrap = styled.div`
     min-height: 100%;
