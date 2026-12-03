@@ -9,7 +9,7 @@ import {toLocalDateKey} from '../reservations/model';
 
 // 언어 코드·공개 경로 생성은 미들웨어(Edge)도 쓰므로 routing.ts에 있다.
 // 기존 소비자가 계속 i18n.ts 하나만 import 하도록 여기서 재export한다.
-export {BOOK_LANGS, isBookLang, bookHref, bookRoute} from './routing';
+export {BOOK_LANGS, BOOK_LANG_COOKIE, isBookLang, bookHref, bookRoute, detectBookLang} from './routing';
 export type {BookLang} from './routing';
 
 // 오너 입력 콘텐츠(시술명·안내문·매장명·담당자명)의 언어별 번역. 없으면 한국어 원문 폴백.
@@ -21,17 +21,6 @@ export function pickI18n(i18n: I18nText, lang: BookLang, fallback: string): stri
     if (lang === 'ko' || !i18n) return fallback;
     const v = i18n[lang];
     return typeof v === 'string' && v.trim() ? v : fallback;
-}
-
-// navigator.language('en-US'·'zh-CN'·'ja'…) → 지원 언어. 미지원은 null(기본 ko 유지).
-export function detectBookLang(nav: string | null | undefined): BookLang | null {
-    if (!nav) return null;
-    const lower = nav.toLowerCase();
-    if (lower.startsWith('ko')) return 'ko';
-    if (lower.startsWith('zh')) return 'zh';
-    if (lower.startsWith('ja')) return 'ja';
-    if (lower.startsWith('en')) return 'en';
-    return null;
 }
 
 // html lang 속성값(WCAG). ko/en/ja 그대로, zh만 zh-CN.
