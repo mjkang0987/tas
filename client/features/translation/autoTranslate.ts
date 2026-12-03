@@ -15,7 +15,8 @@ export interface TranslatorApi {
 }
 
 // availability 가 끝나지 않는 브라우저가 있다(Translator 는 보이지만 번역 모듈이 없는 Chromium 셸). 버튼이 '번역 중'에 묶이지 않게 끊는다.
-export const AVAILABILITY_TIMEOUT_MS = 10_000;
+// 모델을 받는 create 는 클릭의 일시 활성화(약 5초)가 살아 있어야 해 그보다 짧게 둔다.
+export const AVAILABILITY_TIMEOUT_MS = 4_000;
 
 export type AutoTranslateResult =
     | {ok: true; values: AutoTranslateValues}
@@ -36,11 +37,13 @@ export async function translateToAll(
     onDownload?: () => void,
 ): Promise<AutoTranslateResult> {
     const pairs = AUTO_TRANSLATE_LANGS.map((targetLanguage) => ({sourceLanguage: 'ko', targetLanguage}));
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const states = await Promise.race([
             Promise.all(pairs.map((p) => api.availability(p))),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), AVAILABILITY_TIMEOUT_MS)),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), AVAILABILITY_TIMEOUT_MS); }),
         ]);
+        clearTimeout(timer);
         if (states.includes('unavailable')) return {ok: false, reason: 'unavailable'};
         if (states.some((s) => s !== 'available')) onDownload?.();
         // create 는 모델을 받을 때 사용자 클릭(일시 활성화)이 살아 있어야 해 셋을 동시에 연다.
@@ -52,6 +55,7 @@ export async function translateToAll(
             translators.forEach((t) => t.destroy?.());
         }
     } catch {
+        clearTimeout(timer);
         return {ok: false, reason: 'failed'};
     }
 }
