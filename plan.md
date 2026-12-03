@@ -5,6 +5,27 @@
 
 ---
 
+## 진행 — 설정 다국어 칸 "자동 번역" (`claude/auto-translate`, v0.67.0)
+
+### 요구 (지시자 2026-12-03)
+- 사장님이 한국어로 쓴 이름·문구를 en/ja/zh 칸에 채워 주는 버튼. 무료 유지라 유료 API·앱 온디바이스 번역 없음.
+- Chrome 내장 Translator API(데스크톱 Chrome 138+, Edge 148+)만. 그 밖(휴대폰 웹·사파리·파이어폭스)은 버튼 대신 안내 한 줄.
+- 누를 때만 채운다(저장 때 덮어쓰지 않음). 채운 뒤 직접 고칠 수 있다. 내려받는 중·실패는 토스트. 앱(안드로이드·iOS)은 이번에 안 함.
+
+### 조사 결과
+- DB 칸은 이미 있다(`nameI18nJson`·`noticeI18nJson`·`doneI18nJson`·`confirmI18nJson`·`cancelI18nJson`·공지 `titleI18nJson`·`bodyI18nJson`). 스키마 변경 없음.
+- 입력 칸 자리: 매장명(`StoreManageSection`), 담당자명(`AssigneeManageSection`), 서비스명 수정·추가(`ServiceManageSection`), 예약 안내문구 4종·공지 제목·본문(`LocalizedMessageField` 공용).
+
+### 구현
+- 순수 모듈 `features/translation/autoTranslate.ts`: 지원 감지(`'Translator' in scope`), ko→en/ja/zh 한 번에 번역(availability → create → translate → destroy).
+- 훅 `hooks/useAutoTranslate.ts`: 지원 여부(`useSyncExternalStore`, SSR 은 null), 진행 중 상태, 결과 토스트.
+- 버튼은 기존 `ButtonSquare`(type="button"), 미지원은 각 자리의 기존 안내 글자 스타일로 한 줄.
+- 덮어쓰기: 버튼을 누르면 세 칸을 번역 결과로 바꾼다(명시적 동작). 저장은 기존 흐름 그대로.
+
+### 검증
+- 단위 테스트(Translator 모킹): 감지·채우기·unavailable·실패.
+- 리뷰·검증 3회, 지원/미지원 스크린샷.
+
 ## PR 대기 — 태블릿 크기 점검 (`claude/tablet-layout`, #317, v0.66.6)
 - 세 플랫폼 동시 점검(안드로이드·iOS 도 같은 크기로). 크기: 768×1024 · 1024×768 · 1024×1366 · 1366×1024 · 800×1280 · 1280×800, 641px 경계.
 - 고친 것
