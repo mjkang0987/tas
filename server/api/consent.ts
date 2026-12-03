@@ -1,6 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {auth} from '../../client/auth';
+import {getApiSession} from '../auth/api-session';
 import {CURRENT_TERMS_VERSION} from '../../client/utils/terms';
 import {prisma} from '../db/prisma';
 
@@ -11,8 +12,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(405).end(`Method ${req.method} Not Allowed`);
     }
 
-    const session = await auth(req, res);
-    const userId = session?.user?.id;
+    // 앱은 Bearer, 웹은 쿠키(동의 전이라 매장이 없을 수 있어 쿠키는 auth 그대로).
+    const app = req.headers.authorization ? await getApiSession(req, res) : null;
+    const session = app ? null : await auth(req, res);
+    const userId = app?.userId ?? session?.user?.id;
 
     if (!userId || session?.user?.loginError) {
         return res.status(401).json({error: 'Unauthorized'});
