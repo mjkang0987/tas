@@ -5,6 +5,21 @@
 
 ---
 
+## 진행 중 — 손님 예약 페이지 다국어 빈틈 (`claude/book-i18n-gaps`)
+- 배경: 2026-12-03 손님용 실제 예약 페이지를 여는 방향. 예약 페이지는 이미 한·영·일·중(#134)인데 아래가 비어 있었다.
+- 범위
+  1. 브라우저 언어 자동 선택: 주소에 언어가 없을 때만, **손님이 고른 언어(쿠키 `tas-book-lang`) > 브라우저 언어(Accept-Language, q 순) > 한국어**.
+     미들웨어(`proxy.ts`)에서 307 로 언어 주소로 보낸다(화면 깜빡임 없음, 검색 로봇은 Accept-Language 가 없어 한국어 주소에 남음).
+     언어 바에서 고르면 쿠키를 쓰고 이동. 판단 로직은 `features/booking/routing.ts`(`preferredBookLang`·`bookLangRedirectPath`) + 테스트.
+  2. 예약 관리(`/r/토큰`)·조회 목록·예약 완료 화면의 서비스명·담당자명·매장명을 번역(없으면 한국어). 관리 화면 변경 요청 폼의 서비스·담당자 칩도.
+     서버가 예약 요약을 서비스 이름별로 쪼개 번역을 붙여 내고(`splitServiceSummary`), 화면이 언어에 맞게 고른다.
+  3. 서버 첫 HTML `lang` 을 주소 언어로(`_document.tsx`).
+  4. 예약 페이지에 언어별 `hreflang`(+ x-default) 과 언어별 설명 문구(`SeoHead` 에 alternates).
+  5. 개인정보 안내 전문 2종 번역은 법률 검토 필요로 제외 — 외국어 화면에서 어떻게 보이는지만 확인.
+- 영향: `proxy.ts` · `features/booking/{routing,i18n}.ts` · `components/booking/LangSwitcher.tsx` · `pages/book/**` · `pages/_document.tsx` ·
+  `components/ui/SeoHead.tsx` · `server/api/book/{reservation/[token],[slug]/lookup}.ts` · `server/api/book/booking-helpers.ts`.
+- 검증: tsc · eslint · vitest · 미리보기(tas-release-preview 3006)에서 브라우저 언어를 바꿔 4개 언어 예약·조회·관리 화면.
+
 ## PR 대기 — 태블릿 크기 점검 (`claude/tablet-layout`, #317, v0.66.6)
 - 세 플랫폼 동시 점검(안드로이드·iOS 도 같은 크기로). 크기: 768×1024 · 1024×768 · 1024×1366 · 1366×1024 · 800×1280 · 1280×800, 641px 경계.
 - 고친 것
