@@ -27,6 +27,9 @@ interface Props {
      *  도메인 타입을 끌어오지 않고 구조만 맞춘다). 없으면 가로 전체를 쓴다. */
     $lane?: { index: number; count: number } | undefined;
     'aria-label'?: string | undefined;
+    type?: 'button' | 'submit' | undefined;
+    'aria-disabled'?: boolean | undefined;
+    'aria-busy'?: boolean | undefined;
 }
 
 // 카드의 좌우 여백. 절대배치에서 left·width·right 가 모두 지정되면 LTR 은 right 를

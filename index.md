@@ -243,6 +243,7 @@ hair_reservations/
 | `useCustomerMergeSuggestion.ts` | 마스킹 이름 병합 제안 감지·큐 (게스트 모드 제외). 규칙은 `features/customers/merge-suggestion.ts`. 재감지는 고객 목록의 **내용**(id·이름·연락처 시그니처)이 바뀔 때 — 수만 보면 이름 수정에 반응하지 못한다 |
 | `useRouteChangeSync.ts` | 라우트 변경 시 데이터 동기화 |
 | `useIsomorphicEffect.tsx` | SSR 안전한 useEffect |
+| `useAutoTranslate.ts` | 설정 다국어 칸 **"자동 번역"** 버튼 공용 훅. 브라우저 내장 Translator API(데스크톱 Chrome 138+·Edge 148+)로 ko→en/ja/zh, 순수 로직은 `features/translation/autoTranslate.ts`. **누를 때만** 세 칸을 덮어 채우고(저장 때 자동 번역 없음), 결과·내려받는 중은 토스트. 미지원(휴대폰 웹·사파리·파이어폭스)은 버튼 대신 안내 한 줄 "자동 번역은 PC의 크롬·엣지에서 사용해 주세요", 지원 브라우저라도 모델을 못 받거나(`unavailable`) 실패하면 같은 문구를 토스트로(사용자 결정 2026-12-03). 직접 입력은 어느 경우든 그대로. 첫 렌더는 `supported=null`(하이드레이션 불일치 방지). 진행 중엔 `disabled` 대신 `aria-disabled`(포커스가 body 로 빠지지 않게). `availability` 가 끝나지 않는 Chromium 셸(Claude 앱 내장 브라우저)이 있어 4초에서 끊는다 — 모델을 받는 `create` 는 클릭 활성화(약 5초)가 살아 있어야 해 그보다 짧게. 쓰는 곳: 매장명·담당자명·서비스명(수정·추가)·`LocalizedMessageField`(예약 안내문구·공지). 앱(안드로이드·iOS)엔 없음 |
 
 [^8]: 동기화 주기: 자동 폴링. Gmail에서 네이버 예약 메일 조회 → 파싱 → 예약 생성/취소. 확정·취소 알림은 서버 `SyncNotification`(30일), 중복예약 알림만 localStorage `sync-notifications`
 
