@@ -34,17 +34,20 @@ interface ReservationHistoryLayerProps {
     onClose: () => void;
 }
 
-export function ReservationHistoryLayer({
+export function ReservationHistoryLayer({isOpen, ...props}: ReservationHistoryLayerProps) {
+    // 열릴 때 마운트해야 useDialogAccessibility 가 창을 잡는다(Esc·Tab 가두기·첫 칸 포커스) — 닫힌 채 먼저 마운트하면 ref 가 비어 그냥 지나갔다
+    return isOpen ? <ReservationHistoryLayerContent {...props} /> : null;
+}
+
+function ReservationHistoryLayerContent({
     history,
     assigneeNameMap,
     getHistoryDiffs,
     formatTimestamp,
-    isOpen,
     onClose,
-}: ReservationHistoryLayerProps) {
+}: Omit<ReservationHistoryLayerProps, 'isOpen'>) {
     const {layerId, layerDataId} = useLayerInstanceId('reservation-history');
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
-    if (!isOpen) return null;
 
     return (
         <StyledHistoryOverlay

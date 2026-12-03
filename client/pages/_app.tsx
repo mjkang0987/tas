@@ -136,6 +136,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 assignees: snapshot.assignees.map((d) => ({id: d.id, name: d.name, color: d.color ?? null})),
                 customers: snapshot.customers,
                 reservations: snapshot.reservations,
+                messageTemplates: snapshot.messageTemplates,
             }),
         })
             .then(async (res) => {

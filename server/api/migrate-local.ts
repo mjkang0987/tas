@@ -10,6 +10,7 @@ import {normalizeTel} from '../../client/features/customers/model';
 import type {Reservation} from '../../client/features/reservations/model';
 import type {ServiceItem} from '../../client/features/services/model';
 import {sanitizeShopType} from '../../client/features/store-settings/labels';
+import {parseMessageTemplates} from '../../client/features/messages/template';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'POST') {
@@ -21,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!session?.storeId) return res.status(401).json({error: '인증 필요'});
     if (session.role !== 'owner') return res.status(403).json({error: '권한 없음'});
 
-    const {shopName, shopType, services, assignees, customers, reservations, confirm = false} = req.body ?? {};
+    const {shopName, shopType, services, assignees, customers, reservations, messageTemplates, confirm = false} = req.body ?? {};
 
     const storeId = session.storeId;
 
@@ -48,16 +49,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         : [{id: 1, name: '원장', color: undefined, schedule: []}];
     const customersList: Customer[] = Array.isArray(customers) ? customers : [];
     const reservationsList: Reservation[] = Array.isArray(reservations) ? reservations : [];
+    const guestTemplates = parseMessageTemplates(messageTemplates);
+    const hasGuestTemplates = Object.keys(guestTemplates).length > 0;
 
     const newAssigneeLegacyIds: number[] = [];
 
     try {
         await prisma.$transaction(async (tx) => {
+            // 문구 틀은 매장이 이미 고친 종류를 덮지 않고, 비어 있는 종류만 게스트 것으로 채운다
+            // (담당자·서비스가 없어 '빈 매장'으로 보는 매장도 설정에서 문구만 고쳤을 수 있다)
+            if (hasGuestTemplates) {
+                const row = await tx.store.findUnique({where: {id: storeId}, select: {messageTemplatesJson: true}});
+                await tx.store.update({
+                    where: {id: storeId},
+                    data: {messageTemplatesJson: {...guestTemplates, ...parseMessageTemplates(row?.messageTemplatesJson)}},
+                });
+            }
+
             if (!hasExistingData) {
                 // 빈 매장: 처음부터 생성. 이름이 없어도(건너뛴 게스트) onboarded는 표시한다.
                 await tx.store.update({
                     where: {id: storeId},
-                    data: {onboarded: true, ...(name ? {name, shopType: type} : {})},
+                    data: {
+                        onboarded: true,
+                        ...(name ? {name, shopType: type} : {}),
+                    },
                 });
 
                 if (servicesList.length > 0) {
