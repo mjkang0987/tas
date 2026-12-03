@@ -21,6 +21,10 @@ describe('splitServiceSummary', () => {
         expect(splitServiceSummary('커트+두피+클리닉', services).map((s) => s.name)).toEqual(['커트', '두피+클리닉']);
     });
 
+    it('빈 요약은 빈 목록', () => {
+        expect(splitServiceSummary('', services)).toEqual([]);
+    });
+
     it('매장에 없는 이름은 번역 없이 남긴다', () => {
         expect(splitServiceSummary('커트+없는시술', services)[1]).toEqual({name: '없는시술', nameI18n: null});
     });

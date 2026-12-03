@@ -36,11 +36,12 @@ export const BOOK_LANG_COOKIE = 'tas-book-lang';
 
 // 주소에 언어가 없을 때 보여 줄 언어: 손님이 고른 언어(쿠키) > 브라우저 언어(Accept-Language, q 순) > 한국어.
 // 브라우저 목록은 우선순위 순으로 훑어 처음 지원하는 언어를 쓴다(예: 'fr, en;q=0.8' → en).
+// 한계: Accept-Language 를 붙여 크롤하는 검색 로봇은 한국어(x-default) 주소 대신 언어 주소로 간다(구글은 안 붙인다).
 export function preferredBookLang(chosen: string | null | undefined, acceptLanguage: string | null | undefined): BookLang {
     if (isBookLang(chosen)) return chosen;
     const ranked = (acceptLanguage ?? '').split(',').map((part, i) => {
         const [tag, ...params] = part.split(';');
-        const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+        const qParam = params.map((p) => p.trim().toLowerCase()).find((p) => p.startsWith('q='));
         return {tag, q: qParam ? Number(qParam.slice(2)) : 1, i};
     }).filter((x) => x.q > 0).sort((a, b) => b.q - a.q || a.i - b.i);
     for (const {tag} of ranked) {

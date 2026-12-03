@@ -173,6 +173,8 @@ describe('preferredBookLang', () => {
         expect(preferredBookLang(null, 'fr-FR,fr;q=0.9,en;q=0.8')).toBe('en');
         expect(preferredBookLang(null, 'en;q=0.5, ja;q=0.9')).toBe('ja');
         expect(preferredBookLang(null, 'en;q=0, ja;q=0.1')).toBe('ja');
+        expect(preferredBookLang(null, 'en;Q=0.1, ja;Q=0.9')).toBe('ja');
+        expect(preferredBookLang(null, 'en;q=abc, ja;q=0.2')).toBe('ja');
     });
 
     it('지원 언어가 없거나 헤더가 없으면 한국어', () => {
@@ -204,6 +206,10 @@ describe('bookLangRedirectPath', () => {
         expect(bookLangRedirectPath('/shop/x', '', 'en')).toBeNull();
         expect(bookLangRedirectPath('/calendar', '/book', 'en')).toBeNull();
         expect(bookLangRedirectPath('/book', '/book', 'en')).toBeNull();
+    });
+
+    it('언어 코드 하나뿐인 주소(슬러그 없음)는 건드리지 않는다', () => {
+        expect(bookLangRedirectPath('/en', '', 'ja')).toBeNull();
     });
 });
 
