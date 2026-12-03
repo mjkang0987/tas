@@ -3,7 +3,7 @@ import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {getTranslator, translateToAll, type AutoTranslateValues} from '../features/translation/autoTranslate';
 import {useToastStore} from '../store/toastStore';
 
-export const AUTO_TRANSLATE_UNSUPPORTED = '자동 번역은 PC의 크롬·엣지에서 쓸 수 있어요';
+export const AUTO_TRANSLATE_UNSUPPORTED = '자동 번역은 PC의 크롬·엣지에서 사용해 주세요';
 
 const noopSubscribe = () => () => {};
 
@@ -42,9 +42,8 @@ export function useAutoTranslate() {
             apply(res.values);
             show('번역해 채웠어요. 확인하고 고쳐 주세요.', 'success');
         } else {
-            show(res.reason === 'unavailable'
-                ? '이 브라우저에서는 한국어 번역을 쓸 수 없어요.'
-                : '번역하지 못했어요. 잠시 뒤 다시 눌러 주세요.', 'error');
+            // 모델을 못 받거나(unavailable) 번역이 실패해도 미지원과 같은 안내(사용자 결정 2026-12-03). 직접 입력은 그대로 쓸 수 있다.
+            show(AUTO_TRANSLATE_UNSUPPORTED, 'error');
         }
     };
 
