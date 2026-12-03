@@ -3,6 +3,9 @@ import {describe, expect, it} from 'vitest';
 import {
     bookBaseForHost,
     bookHref,
+    bookLangRedirectPath,
+    detectBookLang,
+    preferredBookLang,
     isBookLang,
     isBookingHost,
     isBookingRoute,
@@ -138,3 +141,75 @@ describe('bookHref', () => {
         expect(bookHref('ko', 'shop', {token: 'a/b'})).toBe('/book/shop/r/a%2Fb');
     });
 });
+
+describe('detectBookLang', () => {
+    it('지역·대소문자와 상관없이 지원 언어로 바꾸고, 미지원은 null', () => {
+        expect(detectBookLang('en-US')).toBe('en');
+        expect(detectBookLang('ZH-tw')).toBe('zh');
+        expect(detectBookLang('ja')).toBe('ja');
+        expect(detectBookLang('ko-KR')).toBe('ko');
+        expect(detectBookLang('fr')).toBeNull();
+        expect(detectBookLang('*')).toBeNull();
+        expect(detectBookLang(undefined)).toBeNull();
+    });
+});
+
+describe('preferredBookLang', () => {
+    it('손님이 고른 언어(쿠키)가 브라우저 언어보다 먼저다', () => {
+        expect(preferredBookLang('ko', 'en-US,en;q=0.9')).toBe('ko');
+        expect(preferredBookLang('ja', 'en-US')).toBe('ja');
+    });
+
+    it('고른 적 없으면 브라우저 언어를 따른다', () => {
+        expect(preferredBookLang(undefined, 'ja-JP,ja;q=0.9,en;q=0.8')).toBe('ja');
+        expect(preferredBookLang('', 'zh-CN,zh;q=0.9')).toBe('zh');
+    });
+
+    it('쿠키 값이 지원 언어가 아니면 무시한다', () => {
+        expect(preferredBookLang('fr', 'en')).toBe('en');
+    });
+
+    it('q 값 순으로 훑어 처음 지원하는 언어를 쓴다', () => {
+        expect(preferredBookLang(null, 'fr-FR,fr;q=0.9,en;q=0.8')).toBe('en');
+        expect(preferredBookLang(null, 'en;q=0.5, ja;q=0.9')).toBe('ja');
+        expect(preferredBookLang(null, 'en;q=0, ja;q=0.1')).toBe('ja');
+        expect(preferredBookLang(null, 'en;Q=0.1, ja;Q=0.9')).toBe('ja');
+        expect(preferredBookLang(null, 'en;q=abc, ja;q=0.2')).toBe('ja');
+    });
+
+    it('지원 언어가 없거나 헤더가 없으면 한국어', () => {
+        expect(preferredBookLang(null, 'fr-FR,de;q=0.8')).toBe('ko');
+        expect(preferredBookLang(null, null)).toBe('ko');
+        expect(preferredBookLang(null, '')).toBe('ko');
+    });
+});
+
+describe('bookLangRedirectPath', () => {
+    it('언어 없는 손님 페이지 주소에 언어를 붙인다', () => {
+        expect(bookLangRedirectPath('/shop', '', 'en')).toBe('/en/shop');
+        expect(bookLangRedirectPath('/shop/r/tok', '', 'ja')).toBe('/ja/shop/r/tok');
+        expect(bookLangRedirectPath('/book/shop', '/book', 'zh')).toBe('/book/zh/shop');
+        expect(bookLangRedirectPath('/book/shop/r/tok', '/book', 'en')).toBe('/book/en/shop/r/tok');
+    });
+
+    it('한국어면 그대로 둔다(접두 없음)', () => {
+        expect(bookLangRedirectPath('/shop', '', 'ko')).toBeNull();
+    });
+
+    it('이미 언어가 있는 주소는 건드리지 않는다(주소 언어 우선)', () => {
+        expect(bookLangRedirectPath('/ja/shop', '', 'en')).toBeNull();
+        expect(bookLangRedirectPath('/book/ja/shop/r/tok', '/book', 'en')).toBeNull();
+    });
+
+    it('손님 페이지가 아닌 경로는 건드리지 않는다', () => {
+        expect(bookLangRedirectPath('/', '', 'en')).toBeNull();
+        expect(bookLangRedirectPath('/shop/x', '', 'en')).toBeNull();
+        expect(bookLangRedirectPath('/calendar', '/book', 'en')).toBeNull();
+        expect(bookLangRedirectPath('/book', '/book', 'en')).toBeNull();
+    });
+
+    it('언어 코드 하나뿐인 주소(슬러그 없음)는 건드리지 않는다', () => {
+        expect(bookLangRedirectPath('/en', '', 'ja')).toBeNull();
+    });
+});
+

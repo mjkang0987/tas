@@ -5,6 +5,48 @@
 
 ---
 
+## PR 대기: 손님 예약 페이지 다국어 빈틈 (`claude/book-i18n-gaps`, v0.66.7)
+- 배경: 2026-12-03 손님용 실제 예약 페이지를 여는 방향. 예약 페이지는 이미 한·영·일·중(#134)인데 아래가 비어 있었다.
+- 한 것
+  1. 브라우저 언어 자동 선택: 주소에 언어가 없을 때만, **손님이 고른 언어(쿠키 `tas-book-lang`) > 브라우저 언어(Accept-Language, q 순) > 한국어**.
+     미들웨어(`proxy.ts`)가 307(`Vary`, `Cache-Control: private, no-store`)로 언어 주소로 보낸다. 화면 깜빡임 없음. 언어 바에서 고르면 쿠키를 쓰고 이동.
+     판단 로직 `features/booking/routing.ts`(`preferredBookLang`·`bookLangRedirectPath`) + 테스트.
+  2. 예약 관리(`/r/토큰`)·조회 목록·예약 완료 화면의 서비스명·담당자명·매장명을 번역(없으면 한국어). 관리 화면 변경 요청 폼의 서비스·담당자 칩, 변경 요청 대기 문구도.
+     서버가 예약 요약을 서비스 이름별로 쪼개 번역을 붙여 내고(`splitServiceSummary`), 화면이 `serviceSummaryL` 로 고른다.
+  3. 서버 첫 HTML `lang` 을 주소 언어로(`_document.tsx`).
+  4. 예약 페이지에 언어별 `hreflang`(+ x-default = 한국어 주소)과 언어별 meta description. 로딩 분기(= 서버 HTML)에도 싣는다.
+- 안 한 것: 개인정보 안내 **전문** 2종 번역(법률 검토 필요). 지금 외국어 화면에서 '전문 보기' 레이어는 본문이 전부 한국어이고 매장명만 번역 이름으로 들어간다(예: "Preview Salon(이하 '매장')").
+  폼 안 요약문은 번역돼 있다. 레이어 본문에 `lang="ko"` 가 없어 영어 화면의 낭독기가 한국어를 영어로 읽는다(WCAG 3.1.2, 작은 수정 가능).
+- 결정 필요: 브라우저 첫 언어가 영어인 한국 손님(`en-US,en;q=0.9,ko;q=0.8`)은 오너가 보낸 한국어 링크가 영어로 열린다(언어 바로 한 번 고르면 고정).
+  "목록에 ko 가 있으면 한국어 유지"로 완화할지. og/twitter 설명은 여전히 한국어 고정. 번체(zh-TW·zh-HK)도 간체로 간다.
+- 확인: tsc · eslint(경고 58 = main) · vitest 336 · next build · 리뷰 3회 · develop 통합(테스트·타입·구동) ·
+  미리보기(로컬 DB)에서 Accept-Language·쿠키별 이동(curl), 서버 HTML lang·hreflang·설명 4개 언어, 영어로 실제 예약 → 완료·조회·관리(4개 언어)·변경 요청 폼·변경 대기 문구.
+  ⚠️ 미리보기 브라우저는 Accept-Language 를 바꿀 수 없어 브라우저 언어 이동은 curl 로, 쿠키 우선은 브라우저로 확인. Cloudflare Worker 캐시는 저장소 밖이라 미확인.
+
+## 진행 — 설정 다국어 칸 "자동 번역" (`claude/auto-translate`, v0.67.0)
+
+### 요구 (지시자 2026-12-03)
+- 사장님이 한국어로 쓴 이름·문구를 en/ja/zh 칸에 채워 주는 버튼. 무료 유지라 유료 API·앱 온디바이스 번역 없음.
+- Chrome 내장 Translator API(데스크톱 Chrome 138+, Edge 148+)만. 그 밖(휴대폰 웹·사파리·파이어폭스)은 버튼 대신 안내 한 줄.
+- 누를 때만 채운다(저장 때 덮어쓰지 않음). 채운 뒤 직접 고칠 수 있다. 내려받는 중·실패는 토스트. 앱(안드로이드·iOS)은 이번에 안 함.
+
+### 조사 결과
+- DB 칸은 이미 있다(`nameI18nJson`·`noticeI18nJson`·`doneI18nJson`·`confirmI18nJson`·`cancelI18nJson`·공지 `titleI18nJson`·`bodyI18nJson`). 스키마 변경 없음.
+- 입력 칸 자리: 매장명(`StoreManageSection`), 담당자명(`AssigneeManageSection`), 서비스명 수정·추가(`ServiceManageSection`), 예약 안내문구 4종·공지 제목·본문(`LocalizedMessageField` 공용).
+
+### 구현
+- 순수 모듈 `features/translation/autoTranslate.ts`: 지원 감지(`'Translator' in scope`), ko→en/ja/zh 한 번에 번역(availability → create → translate → destroy).
+- 훅 `hooks/useAutoTranslate.ts`: 지원 여부(`useSyncExternalStore`, SSR 은 null), 진행 중 상태, 결과 토스트.
+- 버튼은 기존 `ButtonSquare`(type="button"), 미지원은 각 자리의 기존 안내 글자 스타일로 한 줄(매장 정보 카드만 맞는 스타일이 없어 `StyledAutoTranslateHint` 를 그 파일 안에 둠).
+- 덮어쓰기: 버튼을 누르면 세 칸을 번역 결과로 바꾼다(명시적 동작). 저장은 기존 흐름 그대로.
+
+### 검증
+- 단위 테스트 10개(Translator 모킹): 감지·채우기·내려받기·unavailable(한 언어만 포함)·실패·빈 결과·availability 시간 제한·타이머 정리.
+- 실제 Chrome 158: `Translator` 있음, ko→en/ja/zh `downloadable` 확인(모델 내려받기는 실행 안 함). 채우기 흐름은 내장 브라우저에서 모킹으로 확인(서비스 추가·담당자·안내문구 칸), 미지원은 `Translator` 지워 안내 한 줄 확인.
+- 리뷰 1회차: 매장 정보 취소 시 번역 남음·진행 중 포커스 유실·닫힌 창에 채움·버튼 이름 모호·활성화 시간·타이머 → 반영. 2회차: 빈 결과·가짜 타이머 복구·테스트 보강 → 반영.
+- 문구 변경(사용자 결정 2026-12-03): 미지원 안내와 unavailable·실패 토스트를 "자동 번역은 PC의 크롬·엣지에서 사용해 주세요" 하나로. 스크린샷 다시 찍음.
+- 남은 것(범위 밖): `ToastContainer` 가 새 토스트마다 포커스를 가져간다(앱 전체 기존 동작).
+
 ## PR 대기 — 태블릿 크기 점검 (`claude/tablet-layout`, #317, v0.66.6)
 - 세 플랫폼 동시 점검(안드로이드·iOS 도 같은 크기로). 크기: 768×1024 · 1024×768 · 1024×1366 · 1366×1024 · 800×1280 · 1280×800, 641px 경계.
 - 고친 것

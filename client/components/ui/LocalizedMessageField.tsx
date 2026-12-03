@@ -1,5 +1,8 @@
 import styled from 'styled-components';
 
+import {ButtonSquare} from './Buttons';
+import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
+
 // 입력값 타입. DB의 JSON 컬럼(noticeI18nJson 등)은 키가 null 일 수 있어 값에 null 을 허용한다.
 // 반환(onI18nChange)은 null 을 걷어낸 깨끗한 객체라 소비자 쪽 타입이 좁아도 그대로 받는다.
 export type LocalizedI18n = {en?: string | null; ja?: string | null; zh?: string | null} | null | undefined;
@@ -34,6 +37,7 @@ export function LocalizedMessageField({
         }
         onI18nChange(Object.keys(next).length > 0 ? next : null);
     };
+    const autoTranslate = useAutoTranslate();
     return (
         <StyledMessageBlock>
             <StyledField>
@@ -41,6 +45,12 @@ export function LocalizedMessageField({
                 {caption ? <StyledFieldCaption>{caption}</StyledFieldCaption> : null}
                 <FieldControl id={`${idBase}-ko`} multiline={multiline} value={mainValue}
                     placeholder={placeholder} disabled={disabled} rows={3} onChange={onMainChange} />
+                {autoTranslate.supported === null || disabled ? null : autoTranslate.supported ? (
+                    <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`${label} ${autoTranslate.busy ? '번역 중…' : '자동 번역'}`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                        onClick={() => autoTranslate.translate(mainValue, onI18nChange)}>
+                        {autoTranslate.busy ? '번역 중…' : '자동 번역'}
+                    </ButtonSquare>
+                ) : <StyledFieldCaption>{AUTO_TRANSLATE_UNSUPPORTED}</StyledFieldCaption>}
             </StyledField>
             {MESSAGE_LANGS.map(([code, langLabel]) => (
                 <StyledField key={code}>

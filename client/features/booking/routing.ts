@@ -20,6 +20,37 @@ export function isBookLang(v: unknown): v is BookLang {
     return typeof v === 'string' && BOOK_LANG_SET.has(v);
 }
 
+// 언어 태그('en-US'·'zh-CN'·'ja'…) → 지원 언어. 미지원은 null.
+export function detectBookLang(tag: string | null | undefined): BookLang | null {
+    if (!tag) return null;
+    const lower = tag.trim().toLowerCase();
+    if (lower.startsWith('ko')) return 'ko';
+    if (lower.startsWith('zh')) return 'zh';
+    if (lower.startsWith('ja')) return 'ja';
+    if (lower.startsWith('en')) return 'en';
+    return null;
+}
+
+// 손님이 언어 바에서 고른 언어. 주소에 언어가 없을 때 브라우저 언어보다 먼저 본다.
+export const BOOK_LANG_COOKIE = 'tas-book-lang';
+
+// 주소에 언어가 없을 때 보여 줄 언어: 손님이 고른 언어(쿠키) > 브라우저 언어(Accept-Language, q 순) > 한국어.
+// 브라우저 목록은 우선순위 순으로 훑어 처음 지원하는 언어를 쓴다(예: 'fr, en;q=0.8' → en).
+// 한계: Accept-Language 를 붙여 크롤하는 검색 로봇은 한국어(x-default) 주소 대신 언어 주소로 간다(구글은 안 붙인다).
+export function preferredBookLang(chosen: string | null | undefined, acceptLanguage: string | null | undefined): BookLang {
+    if (isBookLang(chosen)) return chosen;
+    const ranked = (acceptLanguage ?? '').split(',').map((part, i) => {
+        const [tag, ...params] = part.split(';');
+        const qParam = params.map((p) => p.trim().toLowerCase()).find((p) => p.startsWith('q='));
+        return {tag, q: qParam ? Number(qParam.slice(2)) : 1, i};
+    }).filter((x) => x.q > 0).sort((a, b) => b.q - a.q || a.i - b.i);
+    for (const {tag} of ranked) {
+        const lang = detectBookLang(tag);
+        if (lang) return lang;
+    }
+    return 'ko';
+}
+
 // 고객 예약 페이지가 서비스되는 호스트. 로컬에서 서브도메인 동작을 확인하려면
 // NEXT_PUBLIC_BOOKING_HOST=book.localhost:3000 처럼 포트까지 포함해 덮어쓴다.
 export const BOOKING_HOST = (process.env.NEXT_PUBLIC_BOOKING_HOST || 'book.takeaseat.co.kr').toLowerCase();
@@ -87,4 +118,14 @@ export function bookRoute(lang: BookLang, slug: string, sub?: BookSub): {pathnam
     if (sub?.token) return {pathname: '/book/[slug]/r/[token]', query: {...query, token: sub.token}};
     if (sub?.m) query.m = sub.m;
     return {pathname: '/book/[slug]', query};
+}
+
+// 언어 없는 손님 페이지 주소(/{slug} · /{slug}/r/{token}, base 접두 포함)에 언어를 붙인 경로.
+// 이미 언어가 있거나 손님 페이지가 아니거나 한국어(접두 없음)면 null(그대로 둔다).
+export function bookLangRedirectPath(pathname: string, base: string, lang: BookLang): string | null {
+    if (lang === 'ko' || !pathname.startsWith(`${base}/`)) return null;
+    const rest = pathname.slice(base.length).split('/').filter(Boolean);
+    const isPage = rest.length === 1 || (rest.length === 3 && rest[1] === 'r');
+    if (!isPage || isBookLang(rest[0])) return null;
+    return `${base}/${lang}/${rest.join('/')}`;
 }

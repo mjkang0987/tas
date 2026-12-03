@@ -9,7 +9,7 @@ import {normalizeTel} from '../../features/customers/model';
 import {
     BOOK_STRINGS, formatBookDateLabel, formatDurationL, formatPriceL,
     localizedStoreLabels, lookupStatusL, dowLabelL, todayLabelL,
-    pickI18n, bookHref, bookRoute, type I18nText,
+    pickI18n, bookHref, bookRoute, bookAlternates, serviceSummaryL, splitServiceSummary, type I18nText, type ServiceNameI18n,
 } from '../../features/booking/i18n';
 import {bookBaseForHost, resolveHostFromHeaders} from '../../features/booking/routing';
 import {SeoHead} from '../../components/ui/SeoHead';
@@ -77,6 +77,7 @@ interface LookupResult {
     startTime: string;
     endTime: string;
     serviceSummary: string;
+    serviceNames?: ServiceNameI18n[]; // 요약을 서비스별로 쪼갠 것 + 번역(표시용)
 }
 type BookView = 'home' | 'new' | 'lookup';
 // 하루 예약현황(용량표). /api/book/[slug]/day 응답.
@@ -132,6 +133,8 @@ export default function BookingPage({bookBase}: BookingPageProps) {
 
     const [lang, setLang] = useBookLang(bookBase);
     const t = BOOK_STRINGS[lang];
+    // 언어별 설명·hreflang. 매장 정보는 클라이언트에서 받아오므로 서버 HTML(로딩 분기)에도 이것만은 싣는다.
+    const seo = {description: t.metaDescription, alternates: slug ? bookAlternates(slug) : undefined};
 
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
@@ -396,6 +399,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (loading) {
         return (
             <StyledWrap>
+                <SeoHead title={t.onlineReservation} {...seo} />
                 <StyledCard><StyledMuted>{t.loading}</StyledMuted></StyledCard>
                 <LangSwitcher lang={lang} onChange={setLang} />
             </StyledWrap>
@@ -438,14 +442,14 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (result) {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.reserveDoneTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.reserveDoneTitle}`} {...seo} />
                 <StyledCard>
                     <StyledStore>{storeDisplay}</StyledStore>
                     <StyledTitle>{t.reserveDoneTitle}</StyledTitle>
                     <StyledSummary>
                         <StyledSummaryRow><span>{t.date}</span><StyledSummaryValue>{result.date}</StyledSummaryValue></StyledSummaryRow>
                         <StyledSummaryRow><span>{t.time}</span><StyledSummaryValue>{result.startTime} ~ {result.endTime}</StyledSummaryValue></StyledSummaryRow>
-                        <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{result.serviceSummary}</StyledSummaryValue></StyledSummaryRow>
+                        <StyledSummaryRow><span>{labels.service}</span><StyledSummaryValue>{serviceSummaryL(splitServiceSummary(result.serviceSummary, info.services), lang, result.serviceSummary)}</StyledSummaryValue></StyledSummaryRow>
                     </StyledSummary>
                     <StyledNotice>{t.reserveDoneNoticePrefix}<strong>{t.reserveDoneNoticeStrong}</strong>{t.reserveDoneNoticeSuffix}</StyledNotice>
                     {doneDisplay && <StyledNotice>{doneDisplay}</StyledNotice>}
@@ -460,7 +464,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (view === 'home') {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.homeTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.homeTitle}`} {...seo} />
                 <StyledCard>
                     <StyledStore>{storeDisplay}</StyledStore>
                     <StyledTitle>{t.homeTitle}</StyledTitle>
@@ -486,7 +490,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
     if (view === 'lookup') {
         return (
             <StyledWrap>
-                <SeoHead title={`${storeDisplay} · ${t.lookupTitle}`} />
+                <SeoHead title={`${storeDisplay} · ${t.lookupTitle}`} {...seo} />
                 <StyledCard>
                     <StyledBackBtn type="button" onClick={goHome}>{t.backToStart}</StyledBackBtn>
                     <StyledStore>{storeDisplay}</StyledStore>
@@ -517,7 +521,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
                                             {lookupStatusL(r.status, lang)}
                                         </StyledLookupStatus>
                                         <StyledLookupWhen>{r.date} · {r.startTime}~{r.endTime}</StyledLookupWhen>
-                                        <StyledLookupSvc>{r.serviceSummary}</StyledLookupSvc>
+                                        <StyledLookupSvc>{serviceSummaryL(r.serviceNames, lang, r.serviceSummary)}</StyledLookupSvc>
                                     </StyledLookupItem>
                                 ))}
                             </StyledLookupList>
@@ -551,7 +555,7 @@ export default function BookingPage({bookBase}: BookingPageProps) {
 
     return (
         <StyledWrap>
-            <SeoHead title={`${storeDisplay} · ${t.onlineReservation}`} />
+            <SeoHead title={`${storeDisplay} · ${t.onlineReservation}`} {...seo} />
             <StyledCard $flush>
                 <StyledBackBtn type="button" onClick={goHome}>{t.backToStart}</StyledBackBtn>
                 <StyledStore>{storeDisplay}</StyledStore>

@@ -1,13 +1,14 @@
 // 고객 예약 페이지 하단 고정 언어 전환기.
 // - 네이티브 <select> 사용(프론트 표준: 커스텀 드롭다운 대신 브라우저 기본 UI).
-// - 언어 = URL 접두(/en|ja|zh, 한국어는 접두 없음)가 단일 소스. localStorage 미사용.
+// - 언어 = URL 접두(/en|ja|zh, 한국어는 접두 없음)가 단일 소스. 고른 언어는 쿠키에도 남겨
+//   다음에 언어 없는 주소로 들어오면 미들웨어가 브라우저 언어보다 먼저 따른다(proxy.ts).
 // - 전환 시 해당 언어 경로로 이동, <html lang> 동기화(WCAG).
 import {useCallback, useEffect} from 'react';
 
 import {useRouter} from 'next/router';
 import styled from 'styled-components';
 
-import {BOOK_LANGS, HTML_LANG, bookHref, bookRoute, isBookLang, type BookLang} from '../../features/booking/i18n';
+import {BOOK_LANGS, BOOK_LANG_COOKIE, HTML_LANG, bookHref, bookRoute, isBookLang, type BookLang} from '../../features/booking/i18n';
 import {StyledFieldSelect} from '../ui/FormControls';
 
 // 하단 고정 바가 콘텐츠를 가리지 않도록 페이지 하단에 확보할 여백(예약 sticky 바도 이 높이 위에 둔다).
@@ -28,6 +29,8 @@ export function useBookLang(bookBase: string): [BookLang, (l: BookLang) => void]
     const setLang = useCallback((l: BookLang) => {
         const slug = typeof router.query.slug === 'string' ? router.query.slug : '';
         if (!slug) return;
+        // 이동 전에 남긴다. 한국어(접두 없는 주소)로 갈 때 미들웨어가 브라우저 언어로 되돌리지 않게.
+        document.cookie = `${BOOK_LANG_COOKIE}=${l}; path=/; max-age=31536000; samesite=lax`;
         const token = typeof router.query.token === 'string' ? router.query.token : undefined;
         const m = typeof router.query.m === 'string' ? router.query.m : undefined;
         // 언어 경로로 이동(한국어=접두 없음). 뷰 상태(?m=)는 보존.

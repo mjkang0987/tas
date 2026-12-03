@@ -7,8 +7,10 @@ import {Emphasis} from '../ui/Emphasis';
 import type {Assignee, AssigneeStatus} from '../../utils/assignees';
 import {WEEKDAY_LABELS, getAssigneeColor, getAssigneeStatus, splitAssigneesByStatus, sortAssignees, summarizeSchedule} from '../../utils/assignees';
 import {Dot} from '../ui/Dot';
+import {ButtonSquare} from '../ui/Buttons';
+import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
 import {useStoreLabels} from '../../hooks/useStoreLabels';
-import {EMPTY_TEXT, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledServiceFooter} from './settings-styles';
+import {EMPTY_TEXT, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledServiceFooter, StyledSettingsHint} from './settings-styles';
 import {
     StyledAddInput,
     StyledAssigneeBody,
@@ -79,6 +81,7 @@ const AssigneeCard = ({
     onPermanentDelete,
 }: AssigneeCardProps) => {
     const did = assignee.id;
+    const autoTranslate = useAutoTranslate();
     // 언어별 이름 변경 → nameI18n 객체 갱신(빈 값 제거, 전부 비면 null). 식별은 id, 표시만 번역.
     const setNameI18n = (code: AssigneeI18nCode, value: string) => {
         const next = {...(assignee.nameI18n ?? {})};
@@ -187,6 +190,12 @@ const AssigneeCard = ({
                     </StyledAssigneeMetaField>
                 </StyledAssigneeMetaGrid>
                 {/* 공개 예약 페이지 다국어 이름(선택). 비우면 위 담당자명이 그대로 표시. */}
+                {autoTranslate.supported === null ? null : autoTranslate.supported ? (
+                    <ButtonSquare type="button" aria-disabled={autoTranslate.busy} aria-label={`담당자명 ${autoTranslate.busy ? '번역 중…' : '자동 번역'}`} aria-busy={autoTranslate.busy} style={{alignSelf: 'flex-start'}}
+                        onClick={() => autoTranslate.translate(assignee.name, (values) => onUpdateAssignee(did, {nameI18n: values}))}>
+                        {autoTranslate.busy ? '번역 중…' : '자동 번역'}
+                    </ButtonSquare>
+                ) : <StyledSettingsHint>{AUTO_TRANSLATE_UNSUPPORTED}</StyledSettingsHint>}
                 <StyledAssigneeI18nGrid>
                     {ASSIGNEE_I18N_FIELDS.map(([code, label]) => (
                         <StyledAssigneeMetaField key={code}>

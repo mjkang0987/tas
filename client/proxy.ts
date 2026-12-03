@@ -4,10 +4,13 @@ import {NextResponse} from 'next/server';
 import {auth} from './auth';
 import {
     BOOKING_ORIGIN,
+    BOOK_LANG_COOKIE,
     BOOK_ROUTE_PREFIX,
+    bookLangRedirectPath,
     isBookLang,
     isBookingHost,
     isMainHost,
+    preferredBookLang,
     resolveRequestHost,
 } from './features/booking/routing';
 import {SITE_URL} from './lib/seo';
@@ -60,6 +63,23 @@ const authMiddleware = auth((req) => {
     // (미들웨어는 고정 URL로만 보낼 수 있어 '이전 페이지' 처리를 클라이언트 가드에 위임)
 });
 
+// 주소에 언어가 없는 손님 페이지면 손님이 고른 언어(쿠키) → 브라우저 언어 순으로 그 언어 주소로 보낸다.
+// 한국어면 그대로. 주소에 언어가 있으면 항상 그 언어. 클라 라우팅의 데이터 요청은 건드리지 않는다
+// (언어 바는 쿠키를 먼저 쓰고 이동한다). 검색 로봇은 보통 Accept-Language 를 안 보내 한국어 주소에 남는다.
+function redirectToPreferredBookLang(req: NextRequest, base: string, origin: string) {
+    if (req.method !== 'GET' || req.headers.get('x-nextjs-data')) return null;
+    const lang = preferredBookLang(req.cookies.get(BOOK_LANG_COOKIE)?.value, req.headers.get('accept-language'));
+    const path = bookLangRedirectPath(req.nextUrl.pathname, base, lang);
+    if (!path) return null;
+    const url = new URL(path, origin);
+    url.search = req.nextUrl.search;
+    const res = NextResponse.redirect(url, 307);
+    res.headers.set('Vary', 'Accept-Language, Cookie');
+    // 손님마다 갈 곳이 달라 중간 캐시(Worker 등)가 한 손님의 이동을 굳히지 않게.
+    res.headers.set('Cache-Control', 'private, no-store');
+    return res;
+}
+
 // 고객 예약 서브도메인(book.takeaseat.co.kr) 요청 처리.
 // 공개 구역이므로 인증·약관·온보딩 게이트를 전부 우회하고, 루트 바로 아래 슬러그를
 // 내부 라우트(/book/[slug])로 rewrite 한다. 공개 URL엔 /book 이 드러나지 않는다.
@@ -84,6 +104,9 @@ function handleBookingHost(req: NextRequest) {
     if (pathname === '/') {
         return NextResponse.redirect(SITE_URL);
     }
+    // 오리진 host 는 run.app 이라(Worker 경유) 공개 주소 기준으로 보낸다.
+    const langRedirect = redirectToPreferredBookLang(req, '', BOOKING_ORIGIN);
+    if (langRedirect) return langRedirect;
 
     const segments = pathname.split('/').filter(Boolean);
     const url = req.nextUrl.clone();
@@ -137,6 +160,11 @@ export default function middleware(req: NextRequest, ev: NextFetchEvent) {
     }
     if (isMainHost(host) && (pathname === BOOK_ROUTE_PREFIX || pathname.startsWith(`${BOOK_ROUTE_PREFIX}/`))) {
         return redirectLegacyBookPath(req);
+    }
+    // 예약 서브도메인 밖(로컬·dev)의 /book/* 도 같은 언어 규칙.
+    if (pathname.startsWith(`${BOOK_ROUTE_PREFIX}/`)) {
+        const langRedirect = redirectToPreferredBookLang(req, BOOK_ROUTE_PREFIX, req.nextUrl.origin);
+        if (langRedirect) return langRedirect;
     }
 
     // NextAuth auth()가 반환하는 핸들러의 2번째 인자 타입이 라우트핸들러용으로

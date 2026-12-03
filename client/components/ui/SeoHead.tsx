@@ -15,15 +15,18 @@ interface SeoHeadProps {
      * 크롤이 막히면 크롤러가 이 태그를 읽지 못해 오히려 URL 만 남은 색인이 생긴다.
      */
     noindex?: boolean;
+    /** 같은 내용의 언어별 주소(hreflang). 절대 URL. */
+    alternates?: {hrefLang: string; href: string}[];
 }
 
-export function SeoHead({title, description = SITE_DESCRIPTION, path, noindex = false}: SeoHeadProps) {
+export function SeoHead({title, description = SITE_DESCRIPTION, path, noindex = false, alternates}: SeoHeadProps) {
     return (
         <Head>
             <title>{`${SITE_NAME} | ${title}`}</title>
             <meta name="description" content={description} />
             {noindex && <meta name="robots" content="noindex" />}
             {path !== undefined && <link rel="canonical" href={`${SITE_URL}${path}`} />}
+            {alternates?.map((a) => <link key={a.hrefLang} rel="alternate" hrefLang={a.hrefLang} href={a.href} />)}
         </Head>
     );
 }
