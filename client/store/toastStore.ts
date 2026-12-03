@@ -16,8 +16,8 @@ export interface Toast {
 }
 
 // 버튼이 있는 토스트는 읽고 누를 시간이 더 필요하다.
-const TOAST_MS = 3000;
-const ACTION_TOAST_MS = 8000;
+export const TOAST_MS = 3000;
+export const ACTION_TOAST_MS = 8000;
 
 interface ToastStore {
     toasts: Toast[];
@@ -34,10 +34,8 @@ export const useToastStore = create<ToastStore>((set, get) => ({
         if (get().toasts.some((t) => t.message === message && t.type === type)) return;
 
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        // 사라지는 시간은 ToastItem 이 센다 — 마우스를 올리거나 포커스가 들어가 있으면 멈춘다.
         set((s) => ({toasts: [...s.toasts, {id, message, type, ...(action ? {action} : {})}]}));
-        setTimeout(() => {
-            set((s) => ({toasts: s.toasts.filter((t) => t.id !== id)}));
-        }, action ? ACTION_TOAST_MS : TOAST_MS);
     },
     dismiss: (id) => set((s) => ({toasts: s.toasts.filter((t) => t.id !== id)})),
 }));

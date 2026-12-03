@@ -1,7 +1,7 @@
-import {useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import styled, {keyframes, css} from 'styled-components';
-import {useToastStore, type Toast} from '../../store/toastStore';
+import {useToastStore, ACTION_TOAST_MS, TOAST_MS, type Toast} from '../../store/toastStore';
 
 export function ToastContainer() {
     const [mounted, setMounted] = useState(false);
@@ -22,23 +22,50 @@ export function ToastContainer() {
 
 function ToastItem({toast, onDismiss}: {toast: Toast; onDismiss: (id: string) => void}) {
     const ref = useRef<HTMLLIElement>(null);
+    const actionRef = useRef<HTMLButtonElement>(null);
+    const openerRef = useRef<HTMLElement | null>(null);
+    const [paused, setPaused] = useState(false);
 
+    // 보통 토스트는 포커스를 가져가지 않는다 — 읽기는 aria-live 가 하고, 가져가면 쓰던 자리(입력 칸·레이어)를 잃는다.
+    // 버튼이 있는 토스트만 버튼으로 옮겨 키보드·낭독기로 바로 누르게 하고, 닫히면 원래 자리로 돌려준다.
     useEffect(() => {
-        ref.current?.focus();
-    }, []);
+        if (!toast.action) return;
+        openerRef.current = document.activeElement as HTMLElement | null;
+        actionRef.current?.focus();
+    }, [toast.action]);
+
+    const close = useCallback(() => {
+        if (ref.current?.contains(document.activeElement) && openerRef.current?.isConnected) openerRef.current.focus();
+        onDismiss(toast.id);
+    }, [onDismiss, toast.id]);
+
+    // 마우스를 올리거나 포커스가 안에 있으면 시간을 멈춘다(WCAG 2.2.1).
+    useEffect(() => {
+        if (paused) return;
+        const timer = setTimeout(close, toast.action ? ACTION_TOAST_MS : TOAST_MS);
+        return () => clearTimeout(timer);
+    }, [paused, toast.action, close]);
 
     return (
-        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert">
+        <StyledItem ref={ref} $type={toast.type} tabIndex={-1} role="alert"
+            onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+            onFocus={() => setPaused(true)}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false); }}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
             <ToastIcon type={toast.type} />
             <StyledMsg>{toast.message}</StyledMsg>
             {toast.action ? (
-                <StyledAction type="button" onClick={() => { toast.action?.onClick(); onDismiss(toast.id); }}>
+                <StyledAction ref={actionRef} type="button" onClick={() => {
+                    // 동작(레이어 열기 등)이 포커스를 가져가므로 되돌리지 않고 닫는다
+                    toast.action?.onClick();
+                    onDismiss(toast.id);
+                }}>
                     {toast.action.label}
                 </StyledAction>
             ) : null}
             <StyledClose
                 type="button"
-                onClick={() => onDismiss(toast.id)}
+                onClick={close}
                 aria-label="닫기"
             >×</StyledClose>
         </StyledItem>
