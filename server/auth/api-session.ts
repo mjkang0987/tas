@@ -44,6 +44,20 @@ export async function getApiSession(req: NextApiRequest, res: NextApiResponse): 
     };
 }
 
+/**
+ * 사용자만 있으면 되는 API(계정 연결·별명)용. 앱은 Bearer 토큰의 사용자, 웹은 쿠키 세션의 사용자.
+ * 웹은 매장 없는(온보딩 전) 사용자도 써야 해 getApiSession(매장 필수) 대신 쓴다.
+ */
+export async function getApiUserId(req: NextApiRequest, res: NextApiResponse): Promise<string | null> {
+    const token = bearerToken(req);
+    const claims = token ? verifyMobileAccess(token) : null;
+    if (claims) {
+        return claims.userId;
+    }
+    const session = await auth(req, res);
+    return session?.user?.id || null;
+}
+
 export function requireRole(
     session: ApiSession | null,
     requiredRole: AppRole,

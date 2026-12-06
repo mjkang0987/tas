@@ -1,6 +1,6 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
-import {auth} from '../../client/auth';
+import {getApiSession} from '../auth/api-session';
 import {prisma} from '../db/prisma';
 import {hasRequiredRole} from '../auth/roles';
 import {generateInviteCode, getInviteExpiresAt} from '../auth/invite';
@@ -8,15 +8,14 @@ import {generateInviteCode, getInviteExpiresAt} from '../auth/invite';
 const ALLOWED_ROLES = new Set(['owner', 'manager', 'staff']);
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-    const session = await auth(req, res);
-    if (!session?.user?.id || !session.user.storeId) {
+    // 앱은 Bearer 토큰, 웹은 쿠키 세션
+    const session = await getApiSession(req, res);
+    if (!session) {
         res.status(401).json({error: 'Unauthorized'});
         return;
     }
 
-    const userRole = session.user.role as 'owner' | 'manager' | 'staff' | undefined;
-
-    if (!hasRequiredRole(userRole, 'owner')) {
+    if (!hasRequiredRole(session.role, 'owner')) {
         res.status(403).json({error: 'Forbidden'});
         return;
     }
@@ -34,11 +33,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             try {
                 const invite = await prisma.invite.create({
                     data: {
-                        storeId: session.user.storeId,
+                        storeId: session.storeId,
                         code,
                         role,
                         expiresAt: getInviteExpiresAt(),
-                        createdBy: session.user.id,
+                        createdBy: session.userId,
                     },
                     select: {
                         id: true,
@@ -68,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'GET') {
         const invites = await prisma.invite.findMany({
-            where: {storeId: session.user.storeId},
+            where: {storeId: session.storeId},
             orderBy: {createdAt: 'desc'},
             select: {
                 id: true,
@@ -97,7 +96,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             select: {storeId: true, usedAt: true},
         });
 
-        if (!invite || invite.storeId !== session.user.storeId) {
+        if (!invite || invite.storeId !== session.storeId) {
             res.status(404).json({error: 'Invite not found'});
             return;
         }
