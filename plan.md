@@ -5,6 +5,20 @@
 
 ---
 
+## PR 대기 — 앱(Bearer)으로 SNS 연동·멤버 관리·별명 수정 (`feature/mobile-bearer-account-apis`)
+> iOS 에 빠진 세 기능(웹 `/settings/sns`·`/settings/member`·`/mypage` 별명)을 붙이려고 서버 API 가 앱 토큰도 받게 한다.
+
+- `members`·`invites`: `getApiSession`(Bearer 우선, 없으면 쿠키 — 다른 API 와 같은 방식).
+- `account/linked`·`account/unlink`·`user/nickname`: 새 `getApiUserId`(사용자만 필요. 웹은 매장 없는 사용자도 쓰므로 매장을 요구하지 않는다 — `account/delete` 와 같은 이유).
+- SNS 연결 시작(`POST /api/account/link`): 웹은 그대로 연결 쿠키를 심는다. 앱(Bearer)은 앱 밖 웹 로그인 창의 쿠키 저장소가 따로라
+  쿠키 대신 60초짜리 연결 표(`typ: link`, 사용자·SNS)가 든 시작 주소 `/api/mobile-auth/link?code=…&app=ios|android` 를 준다.
+  그 주소(app 라우트)가 연결 쿠키를 심고 서버에서 `signIn(provider)` 로 OAuth 를 시작한다(POST + CSRF 라 pages API 로는 못 한다).
+  끝나면 NextAuth 콜백이 기존 그대로 계정을 붙이고, `/api/mobile-auth/complete?link=1` 이 `linked=1` 또는 `error=already_linked`(다른 사용자에게 이미 붙은 SNS = 병합 대기)를 앱으로 돌려준다.
+- 앱의 계정 병합(웹 '계정 병합' 창)은 범위 밖: 병합 대기가 웹 로그인 창의 세션에만 남아 앱에선 안내만 한다.
+- 알려진 한계: 연결 표는 주소에 실려 60초 동안 재사용될 수 있다(서버 접근 로그에 남음). 로그인 code 와 달리 nonce 로 묶을 수 없다(연결이 앱 확인보다 먼저 일어남).
+- 테스트: `client/features/account/mobile-bearer.test.ts`(진짜 서명 토큰 + auth·prisma 흉내).
+---
+
 ## PR 대기 — 손님 예약 링크 미리보기 카드 (`feat/book-og`, v0.68.2)
 > PM 결정 A안(2026-12-03). 카톡·문자로 보낸 예약 링크 카드에 사장님용 소개 문구가 나오고 매장 이름이 없던 것.
 
