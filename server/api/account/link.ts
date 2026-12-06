@@ -1,6 +1,8 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {auth} from '../../../client/auth';
+import {getApiUserId} from '../../auth/api-session';
+import {isLinkProvider, signMobileLink} from '../../auth/mobile-token';
 
 const LINK_COOKIE = 'tas-link-user';
 
@@ -10,11 +12,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(405).json({error: 'Method Not Allowed'});
     }
 
+    const {provider, app} = (req.body ?? {}) as {provider?: string; app?: string};
+
+    // 앱(Bearer): 앱 밖 웹 로그인 창에서 SNS 로그인을 시작할 주소를 준다.
+    // 그 창은 쿠키 저장소가 따로라 여기서 쿠키를 심어도 닿지 않는다 → 짧은 표를 주소에 실어 보낸다.
+    if (req.headers.authorization) {
+        const userId = await getApiUserId(req, res);
+        if (!userId) return res.status(401).json({error: 'Unauthorized'});
+        if (!isLinkProvider(provider)) return res.status(400).json({error: 'Invalid provider'});
+
+        const code = signMobileLink({userId, provider});
+        const appParam = app === 'android' ? 'android' : 'ios';
+        return res.json({url: `/api/mobile-auth/link?code=${encodeURIComponent(code)}&app=${appParam}`});
+    }
+
     const session = await auth(req, res);
     if (!session?.user?.id) return res.status(401).json({error: 'Unauthorized'});
 
-    const {provider} = req.body as {provider?: string};
-    if (!provider || !['google', 'kakao', 'naver'].includes(provider)) {
+    if (!isLinkProvider(provider)) {
         return res.status(400).json({error: 'Invalid provider'});
     }
 

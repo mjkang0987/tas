@@ -8,9 +8,24 @@ import type {AppRole} from './roles';
 // 두 종류:
 //  - code   : 로그인 완료 직후 발급하는 1회성 교환용(짧은 TTL). URL로 앱에 전달.
 //  - access : code 교환으로 받는 실제 API 인증 토큰(긴 TTL). Keychain 보관.
+//  - link   : 앱에서 SNS 계정을 더 연결할 때, 앱 밖 웹 로그인 창에 '누구에게 붙일지'를 넘기는 짧은 표(TTL 60초).
 
 export const MOBILE_CODE_TTL_SEC = 60;
 export const MOBILE_ACCESS_TTL_SEC = 60 * 60 * 24 * 30; // 30일
+
+// 앱으로 돌아가는 커스텀 스킴(허용 목록). app=android 면 안드로이드, 그 외(기존 iOS)는 tasios.
+export const APP_CALLBACKS = {ios: 'tasios://auth/callback', android: 'tasandroid://auth/callback'} as const;
+
+export function appCallback(app: unknown): string {
+    return app === 'android' ? APP_CALLBACKS.android : APP_CALLBACKS.ios;
+}
+
+export const LINK_PROVIDERS = ['google', 'kakao', 'naver'] as const;
+export type LinkProvider = typeof LINK_PROVIDERS[number];
+
+export function isLinkProvider(value: unknown): value is LinkProvider {
+    return typeof value === 'string' && (LINK_PROVIDERS as readonly string[]).includes(value);
+}
 
 interface BaseClaims {
     iat: number;
@@ -24,6 +39,12 @@ interface CodeClaims extends BaseClaims {
     storeId: string;
     role: AppRole;
     nonce: string;
+}
+
+interface LinkClaims extends BaseClaims {
+    typ: 'link';
+    userId: string;
+    provider: LinkProvider;
 }
 
 interface AccessClaims extends BaseClaims {
@@ -112,4 +133,19 @@ export function verifyMobileAccess(token: string): {userId: string; storeId: str
         return null;
     }
     return {userId: claims.userId, storeId: claims.storeId, role: claims.role};
+}
+
+// MARK: - link(SNS 계정 추가 연결 시작 표)
+
+export function signMobileLink(input: {userId: string; provider: LinkProvider}): string {
+    const claims: Omit<LinkClaims, keyof BaseClaims> = {typ: 'link', ...input};
+    return sign(claims, MOBILE_CODE_TTL_SEC);
+}
+
+export function verifyMobileLink(token: string): {userId: string; provider: LinkProvider} | null {
+    const claims = verify<LinkClaims>(token);
+    if (!claims || claims.typ !== 'link' || !isLinkProvider(claims.provider)) {
+        return null;
+    }
+    return {userId: claims.userId, provider: claims.provider};
 }
