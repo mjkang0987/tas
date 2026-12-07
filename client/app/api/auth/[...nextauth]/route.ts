@@ -41,8 +41,9 @@ function withMobileLinkResult(response: Response, result: string) {
         if (!/^(__Secure-)?authjs\.session-token(\.\d+)?=/.test(cookie)) headers.append('Set-Cookie', cookie);
     }
     const location = headers.get('location');
-    if (location) {
-        const url = new URL(location, 'http://placeholder.invalid');
+    const url = location ? new URL(location, 'http://placeholder.invalid') : null;
+    // 앱 연결 완료 주소에만 싣는다 — 남은 연결 쿠키로 웹 로그인한 경우 웹 주소·방문 기록에 표를 남기지 않게
+    if (url && url.pathname === '/api/mobile-auth/complete' && url.searchParams.get('link') === '1') {
         url.searchParams.set('link_result', result);
         headers.set('location', url.origin === 'http://placeholder.invalid' ? url.pathname + url.search : url.toString());
     }
