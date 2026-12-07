@@ -4,6 +4,7 @@ import {auth} from '../../client/auth';
 import type {AppRole} from './roles';
 import {hasRequiredRole} from './roles';
 import {verifyMobileAccess} from './mobile-token';
+import {prisma} from '../db/prisma';
 
 export interface ApiSession {
     userId: string;
@@ -26,7 +27,13 @@ export async function getApiSession(req: NextApiRequest, res: NextApiResponse): 
     if (token) {
         const claims = verifyMobileAccess(token);
         if (claims) {
-            return {userId: claims.userId, storeId: claims.storeId, role: claims.role};
+            // 역할은 토큰(30일)이 아니라 지금 DB 값 — 웹 jwt 가 요청마다 resolveUserMembership 로 다시 읽는 것과 같다.
+            // 내보내졌거나 강등·탈퇴한 사람의 남은 토큰으로 오너 API 를 쓰지 못하게.
+            const membership = await prisma.membership.findUnique({
+                where: {userId_storeId: {userId: claims.userId, storeId: claims.storeId}},
+                select: {role: true},
+            });
+            return membership ? {userId: claims.userId, storeId: claims.storeId, role: membership.role} : null;
         }
     }
 
@@ -52,7 +59,9 @@ export async function getApiUserId(req: NextApiRequest, res: NextApiResponse): P
     const token = bearerToken(req);
     const claims = token ? verifyMobileAccess(token) : null;
     if (claims) {
-        return claims.userId;
+        // 다른 기기에서 탈퇴한 뒤 남은 토큰 — 없는 사용자로 쓰다 500 나지 않게 401
+        const user = await prisma.user.findUnique({where: {id: claims.userId}, select: {id: true}});
+        return user ? claims.userId : null;
     }
     const session = await auth(req, res);
     return session?.user?.id || null;
