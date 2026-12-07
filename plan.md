@@ -10,12 +10,18 @@
 
 - `members`·`invites`: `getApiSession`(Bearer 우선, 없으면 쿠키 — 다른 API 와 같은 방식).
 - `account/linked`·`account/unlink`·`user/nickname`: 새 `getApiUserId`(사용자만 필요. 웹은 매장 없는 사용자도 쓰므로 매장을 요구하지 않는다 — `account/delete` 와 같은 이유).
-- SNS 연결 시작(`POST /api/account/link`): 웹은 그대로 연결 쿠키를 심는다. 앱(Bearer)은 앱 밖 웹 로그인 창의 쿠키 저장소가 따로라
-  쿠키 대신 60초짜리 연결 표(`typ: link`, 사용자·SNS)가 든 시작 주소 `/api/mobile-auth/link?code=…&app=ios|android` 를 준다.
-  그 주소(app 라우트)가 연결 쿠키를 심고 서버에서 `signIn(provider)` 로 OAuth 를 시작한다(POST + CSRF 라 pages API 로는 못 한다).
-  끝나면 NextAuth 콜백이 기존 그대로 계정을 붙이고, `/api/mobile-auth/complete?link=1` 이 `linked=1` 또는 `error=already_linked`(다른 사용자에게 이미 붙은 SNS = 병합 대기)를 앱으로 돌려준다.
-- 앱의 계정 병합(웹 '계정 병합' 창)은 범위 밖: 병합 대기가 웹 로그인 창의 세션에만 남아 앱에선 안내만 한다.
-- 알려진 한계: 연결 표는 주소에 실려 60초 동안 재사용될 수 있다(서버 접근 로그에 남음). 로그인 code 와 달리 nonce 로 묶을 수 없다(연결이 앱 확인보다 먼저 일어남).
+- SNS 연결(앱): 웹은 그대로 연결 쿠키(`tas-link-user`)를 심고 OAuth 콜백이 바로 붙인다. 앱은 PKCE 처럼 **연결을 시작한 앱에 묶는다**.
+  1. 앱이 비밀값(verifier)을 만들고 `POST /api/account/link {provider, app, challenge=base64url(sha256(verifier))}` → 시작 주소 `/api/mobile-auth/link?code=<link 표, 5분>&app=…`.
+  2. 그 주소(app 라우트)가 표를 `tas-mobile-link` 쿠키에 담고 서버에서 `signIn(provider)` 로 OAuth 시작(POST + CSRF 라 pages API 로는 못 한다).
+  3. OAuth 콜백(jwt)은 이 쿠키가 있고 SNS 가 같으면 **붙이지도, 로그인 세션을 만들지도 않고** 결과 표(`linkres`: 사용자·SNS·providerSub·challenge, 2분)만 담는다.
+  4. `/api/mobile-auth/complete?link=1` → `tasios|tasandroid://auth/callback?link_result=…`.
+  5. 앱이 `POST /api/account/link-confirm {result, verifier}`(Bearer) — 표의 사용자 = Bearer 사용자, sha256(verifier) = challenge 일 때만 붙인다. 다른 사용자 SNS 면 409 `already_linked`.
+  - 왜: 처음 설계(주소를 열면 연결 쿠키를 심고 콜백이 바로 붙임)는 공격자가 자기 표 주소를 피해자 브라우저에서 열게 하면 피해자 SNS 가 공격자 계정에 붙었다(로그인 CSRF, 리뷰에서 발견).
+  - 같이 막은 것: 병합 대기 세션(남은 연결 쿠키로 남의 SNS 로그인)엔 앱 로그인 code 를 주지 않는다(`error=already_linked`).
+- 앱의 계정 병합(웹 '계정 병합' 창)은 범위 밖: 앱은 409 를 받으면 안내만 한다.
+- 알려진 한계: 연결을 중간에 그만두면 `tas-mobile-link` 쿠키가 5분 남는다. 그 사이 같은 SNS 로 웹 로그인하면 그 한 번은 로그인되지 않는다(콜백에서 쿠키는 지워져 다음 시도는 된다).
+  웹 연결 쿠키(`tas-link-user`, 10분)가 남아 다음 로그인이 연결로 처리되는 것은 원래 있던 웹 동작이다(이번 범위 밖).
+- 안드로이드 앱도 이 순서를 따라야 한다(challenge 필수).
 - 테스트: `client/features/account/mobile-bearer.test.ts`(진짜 서명 토큰 + auth·prisma 흉내).
 ---
 
