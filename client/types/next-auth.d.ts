@@ -32,6 +32,5 @@ declare module 'next-auth/jwt' {
         termsVersion?: string;
         loginError?: string;
         pendingMerge?: PendingMergeInfo;
-        // 앱 SNS 연결 결과(서명된 linkres 표). 이 토큰은 로그인 세션이 아니다(userId 없음).
     }
 }

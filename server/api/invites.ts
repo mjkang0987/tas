@@ -61,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
         }
 
-        res.status(500).json({error: 'Failed to generate unique invite code'});
+        res.status(500).json({error: '초대코드를 만들지 못했습니다. 다시 시도해 주세요.'});
         return;
     }
 
@@ -97,12 +97,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         });
 
         if (!invite || invite.storeId !== session.storeId) {
-            res.status(404).json({error: 'Invite not found'});
+            res.status(404).json({error: '이미 취소된 초대코드입니다.'});
             return;
         }
 
         if (invite.usedAt) {
-            res.status(400).json({error: 'Cannot delete a used invite'});
+            res.status(400).json({error: '이미 사용된 초대코드는 취소할 수 없습니다.'});
             return;
         }
 
