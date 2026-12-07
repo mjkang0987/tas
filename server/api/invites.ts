@@ -23,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'POST') {
         const role = typeof req.body?.role === 'string' ? req.body.role : null;
         if (!role || !ALLOWED_ROLES.has(role)) {
-            res.status(400).json({error: 'Invalid role. Must be "owner" or "staff".'});
+            res.status(400).json({error: '역할이 올바르지 않습니다.'});
             return;
         }
 
