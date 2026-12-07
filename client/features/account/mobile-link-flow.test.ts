@@ -92,6 +92,19 @@ describe('콜백 라우트', () => {
         expect(location.searchParams.get('link_result')).toBe('RESULT.TOKEN');
     });
 
+    it('남은 연결 쿠키로 같은 SNS 웹 로그인이면 세션은 안 쓰고 웹 주소에 표도 싣지 않는다', async () => {
+        h.handlerGET.mockImplementation(async () => {
+            authRequestContext.getStore()!.mobileLinkResult = 'RESULT.TOKEN';
+            const res = authResponse();
+            const headers = new Headers(res.headers);
+            headers.set('location', 'http://localhost:3210/');
+            return new Response(null, {status: 302, headers});
+        });
+        const res = await nextAuthGET(callbackRequest());
+        expect(res.headers.get('location')).toBe('http://localhost:3210/');
+        expect(res.headers.getSetCookie().some((c) => c.includes('session-token'))).toBe(false);
+    });
+
     it('평소 로그인은 세션 쿠키·주소 그대로', async () => {
         h.handlerGET.mockImplementation(async () => authResponse());
         const res = await nextAuthGET(callbackRequest());

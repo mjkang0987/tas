@@ -10,9 +10,12 @@ vi.mock('../../auth', () => ({auth: (...args: unknown[]) => auth(...args)}));
 
 const prisma = {
     authAccount: {findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn(), create: vi.fn()},
-    user: {findUnique: vi.fn(), update: vi.fn()},
+    user: {findUnique: vi.fn(), update: vi.fn(), delete: vi.fn()},
     membership: {findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn()},
     invite: {create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), delete: vi.fn()},
+    store: {delete: vi.fn()},
+    deletedBooking: {deleteMany: vi.fn()},
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
 };
 vi.mock('../../../server/db/prisma', () => ({prisma}));
 
@@ -26,6 +29,7 @@ const {default: members} = await import('../../../server/api/members');
 const {default: invites} = await import('../../../server/api/invites');
 const {default: complete} = await import('../../../server/api/mobile-auth/complete');
 const {default: linkConfirm} = await import('../../../server/api/account/link-confirm');
+const {default: accountDelete} = await import('../../../server/api/account/delete');
 
 // 앱이 만드는 비밀값과 그 해시(PKCE S256 과 같다)
 const VERIFIER = 'v'.repeat(43);
@@ -252,6 +256,21 @@ describe('Bearer 로 멤버 관리', () => {
         expect(prisma.invite.create).not.toHaveBeenCalled();
         expect(prisma.membership.delete).not.toHaveBeenCalled();
         expect(auth).not.toHaveBeenCalled(); // 쿠키로 넘어가지 않는다
+    });
+
+    it('탈퇴: 오너는 매장까지, 내보내진 직원의 남은 토큰은 사용자만 지운다', async () => {
+        expect((await call(accountDelete, {method: 'DELETE', token: signMobileAccess(OWNER)})).status).toBe(200);
+        expect(prisma.store.delete).toHaveBeenCalledWith({where: {id: 's1'}});
+        vi.clearAllMocks();
+
+        delete dbRoles['u-staff']; // 멤버십만 없어짐(사용자는 있음)
+        prisma.user.findUnique.mockResolvedValue({id: 'u-staff'});
+        expect((await call(accountDelete, {method: 'DELETE', token: signMobileAccess(STAFF)})).status).toBe(200);
+        expect(prisma.user.delete).toHaveBeenCalledWith({where: {id: 'u-staff'}});
+        expect(prisma.store.delete).not.toHaveBeenCalled();
+
+        prisma.user.findUnique.mockResolvedValue(null); // 이미 탈퇴
+        expect((await call(accountDelete, {method: 'DELETE', token: signMobileAccess(STAFF)})).status).toBe(401);
     });
 
     it('웹 쿠키 세션도 그대로 된다', async () => {
