@@ -51,15 +51,16 @@ export async function getLastNaverSyncTimestamp(storeId: string): Promise<number
     return Math.floor(from / 1000);
 }
 
-// 동기화가 끝까지 정상 완주했을 때만 워터마크를 전진시킨다. 전진 판단은 호출부 책임이며,
-// 저장하는 값은 '실행 시작' 시각이다 — 종료 시각을 쓰면 실행 중에 도착한 메일이
-// (messages.list 스냅샷에 없었으므로) 다음 범위에서 빠진다.
+// 워터마크를 at 으로 전진시킨다. 어디까지 옮길지는 호출부(sync-progress) 책임이며, 다 처리했으면
+// '실행 시작' 시각이다 — 종료 시각을 쓰면 실행 중에 도착한 메일이 (messages.list 스냅샷에 없었으므로)
+// 다음 범위에서 빠진다. 부분 진행값(메일 수신 시각)은 1일 겹침 구간 안이라 기존 값보다 이를 수 있어,
+// 뒤로는 절대 옮기지 않는다(겹쳐 돈 다른 실행이 더 멀리 옮긴 값도 지킨다).
 // 쓰기 실패는 삼킨다: 못 써도 다음 실행이 더 넓게 스캔할 뿐(안전한 방향).
-export async function markNaverSyncCompleted(storeId: string, runStartedAt: Date): Promise<void> {
+export async function markNaverSyncCompleted(storeId: string, at: Date): Promise<void> {
     try {
-        await prisma.gmailConnection.update({
-            where: {storeId},
-            data: {lastSyncedAt: runStartedAt},
+        await prisma.gmailConnection.updateMany({
+            where: {storeId, OR: [{lastSyncedAt: null}, {lastSyncedAt: {lt: at}}]},
+            data: {lastSyncedAt: at},
         });
     } catch (err) {
         console.error('[naver-sync] 동기화 워터마크 갱신 실패', storeId, err);
