@@ -11,8 +11,15 @@ import {
     listNaverCancellationEmails,
     getEmailContent,
     describeEmailFetchFailure,
-    type EmailFetchResult,
 } from './gmail/gmail-client';
+import {
+    MAX_EMAILS_PER_LIST,
+    fetchUntilRateLimited,
+    isRateLimitFailure,
+    listWatermark,
+    nextWatermark,
+    oldestFirst,
+} from './gmail/sync-progress';
 import {parseNaverBookingEmail, parseNaverCancellationEmail} from './gmail/naver-booking-parser';
 import type {NaverBookingData} from './gmail/naver-booking-parser';
 import {dbReservationToFrontend} from '../db/mappers';
@@ -26,7 +33,8 @@ const DEFAULT_DURATION = 30;
 const ASSIGNEE_COLORS = [
     '#2D7FF9', '#E85D75', '#00A896', '#FB8C00', '#6D6F78', '#7E57C2',
 ];
-const EMAIL_FETCH_CONCURRENCY = 10;
+// 10개씩 동시에 받다 Gmail 사용자별 호출 제한(403 rateLimitExceeded)에 걸렸다(2026-12-07). 절반으로 낮춘다.
+const EMAIL_FETCH_CONCURRENCY = 5;
 
 interface SyncedEntry {
     bookingId: string;
@@ -152,9 +160,12 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
     ]);
 
     // 취소 이메일이 예약 확정 쿼리에도 매칭되는 경우 제거
-    const cancelMessageIds = cancelList.ids;
-    const cancelIdSet = new Set(cancelMessageIds);
-    const bookingMessageIds = bookingList.ids.filter((id) => !cancelIdSet.has(id));
+    const cancelIdSet = new Set(cancelList.ids);
+    // 오래된 순으로, 한 실행에 MAX_EMAILS_PER_LIST 통까지만. 나머지는 다음 실행이 이어 받는다.
+    const bookingPick = oldestFirst(bookingList.ids.filter((id) => !cancelIdSet.has(id)), MAX_EMAILS_PER_LIST);
+    const cancelPick = oldestFirst(cancelList.ids, MAX_EMAILS_PER_LIST);
+    const bookingMessageIds = bookingPick.ids;
+    const cancelMessageIds = cancelPick.ids;
 
     const ctx: SyncContext = {
         storeId,
@@ -179,16 +190,29 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
     // 취소 메일 실패만 따로 센다 — 취소가 반영되지 않으면 취소된 예약이 캘린더에
     // active로 남는(유령 예약) 유일한 경로라, 예약 메일 실패와 등급이 다르다.
     let cancelFailureCount = 0;
+    // 호출 제한으로 이번 실행에서 못 본 메일 수. 오류가 아니라 '다음으로 미룸'이라 errors에 넣지 않는다.
+    let rateLimitedCount = 0;
+    // 워터마크 계산용: 메일별로 완전히 처리했으면 수신 시각, 아니면 null (오래된 순).
+    const bookingDoneAt: Array<number | null> = [];
+    const cancelDoneAt: Array<number | null> = [];
 
     // 이메일 본문을 배치로 병렬 fetch.
     // 예약·취소 두 배치를 Promise.all로 함께 돌리면 실동시성이 EMAIL_FETCH_CONCURRENCY의
     // 2배(=20)가 돼 Gmail burst 스로틀을 유발한다. 순차로 돌려 의도한 상한을 지킨다.
-    const bookingContents = await fetchEmailContentsInBatches(accessToken, bookingMessageIds);
-    const cancellationContents = await fetchEmailContentsInBatches(accessToken, cancelMessageIds);
+    // 호출 제한을 맞으면 그 뒤 메일(취소 목록 포함)은 부르지 않는다 — stop을 공유한다.
+    const fetchOne = (id: string) => getEmailContent(accessToken, id);
+    const stop = {rateLimited: false};
+    const bookingContents = await fetchUntilRateLimited(bookingMessageIds, fetchOne, EMAIL_FETCH_CONCURRENCY, stop);
+    const cancellationContents = await fetchUntilRateLimited(cancelMessageIds, fetchOne, EMAIL_FETCH_CONCURRENCY, stop);
 
     // 예약 이메일 처리 (DB 쓰기는 순차 유지)
     for (let i = 0; i < bookingMessageIds.length; i++) {
         const fetched = bookingContents[i];
+        bookingDoneAt.push(null);
+        if (isRateLimitFailure(fetched)) {
+            rateLimitedCount++;
+            continue;
+        }
         if (!fetched.ok) {
             errors.push(`예약 메일 조회 실패 ${bookingMessageIds[i]} — ${describeEmailFetchFailure(fetched.failure)}`);
             continue;
@@ -202,6 +226,8 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
 
         try {
             const result = await createReservationFromBooking(ctx, booking);
+            // 충돌(conflict)은 다음 폴링에서 다시 해야 하므로 처리 완료로 치지 않는다.
+            if (result.status !== 'conflict') bookingDoneAt[i] = fetched.internalDate;
             if (result.status === 'created') {
                 synced.push({
                     bookingId: booking.bookingId,
@@ -227,6 +253,11 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
     // 취소 이메일 처리
     for (let i = 0; i < cancelMessageIds.length; i++) {
         const fetched = cancellationContents[i];
+        cancelDoneAt.push(null);
+        if (isRateLimitFailure(fetched)) {
+            rateLimitedCount++;
+            continue;
+        }
         if (!fetched.ok) {
             errors.push(`취소 메일 조회 실패 ${cancelMessageIds[i]} — ${describeEmailFetchFailure(fetched.failure)}`);
             cancelFailureCount++;
@@ -242,6 +273,7 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
 
         try {
             const result = await cancelReservationByBookingId(storeId, cancellation.bookingId);
+            cancelDoneAt[i] = fetched.internalDate;
             if (result.status === 'cancelled') {
                 cancelled.push({
                     bookingId: cancellation.bookingId,
@@ -268,17 +300,22 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
 
     // 동기화 실패(파싱/생성/취소 오류)는 운영 채널로 1건 요약 전송.
     // 폴링이 반복되므로 건별이 아닌 폴링 1회당 요약으로 노이즈를 줄인다.
-    if (errors.length > 0) {
-        await notifySyncFailure(storeId, errors, cancelFailureCount);
+    if (errors.length > 0 || rateLimitedCount > 0) {
+        await notifySyncFailure(storeId, errors, cancelFailureCount, rateLimitedCount);
     }
 
-    // 워터마크 전진은 "이번 실행이 대상 메일을 전부 보고 전부 처리했다"가 확실할 때만.
-    // 하나라도 어긋나면 그대로 두어, 다음 실행이 같은 범위를 다시 훑게 한다(유실 방지).
-    //   - errors: fetch·파싱·처리 실패가 있었다
-    //   - !complete: 목록을 끝까지 못 봤다(페이지 실패 / MAX_PAGES 상한 / 쿨다운)
-    const sawEverything = bookingList.complete && cancelList.complete;
-    if (errors.length === 0 && sawEverything) {
-        await markNaverSyncCompleted(storeId, runStartedAt);
+    // 워터마크는 '앞에서부터 끊김 없이 처리한 데까지'만 옮긴다(유실 방지).
+    //   - 전부 처리하고 두 목록을 끝까지 봤으면 실행 시작 시각
+    //   - 실패·호출 제한·상한으로 멈췄으면, 그 앞 마지막 메일 시각까지 (실패한 메일보다 뒤로는 안 넘김)
+    //   - 목록을 끝까지 못 받았으면(페이지 실패 / MAX_PAGES / 쿨다운) 그대로
+    // 그래서 한 번 실패해도 기준이 통째로 멈추지 않는다 — 예전엔 멈춘 채 범위만 넓어져 매번 수백 통을
+    // 받다 호출 제한에 걸리는 악순환이었다(2026-12-07).
+    const watermark = nextWatermark([
+        listWatermark(bookingDoneAt, !bookingPick.capped, bookingList.complete),
+        listWatermark(cancelDoneAt, !cancelPick.capped, cancelList.complete),
+    ], runStartedAt);
+    if (watermark) {
+        await markNaverSyncCompleted(storeId, watermark);
     }
 
     return {synced, cancelled, skipped, errors};
@@ -290,6 +327,7 @@ async function notifySyncFailure(
     storeId: string,
     errors: string[],
     cancelFailureCount: number,
+    rateLimitedCount: number,
 ): Promise<void> {
     try {
         const store = await prisma.store.findUnique({where: {id: storeId}, select: {name: true}});
@@ -299,36 +337,18 @@ async function notifySyncFailure(
         const cancelWarning = cancelFailureCount > 0
             ? `\n⚠️ 이 중 취소 메일 ${cancelFailureCount}건 — 취소된 예약이 캘린더에 남아 있을 수 있습니다.`
             : '';
+        // 호출 제한은 건마다 쏟아내지 않고 한 줄로. 다음 실행이 이어 받으므로 실패가 아니다.
+        const rateLimitLine = rateLimitedCount > 0
+            ? `⏸ ${prefix}Gmail 호출 제한으로 메일 ${rateLimitedCount}통은 다음 동기화로 미룸`
+            : '';
 
-        await notifySlackOps(
-            `🛑 ${prefix}*네이버 동기화 실패* (${errors.length}건)\n${head}${more}${cancelWarning}`,
-        );
+        await notifySlackOps(errors.length > 0
+            ? `🛑 ${prefix}*네이버 동기화 실패* (${errors.length}건)\n${head}${more}${cancelWarning}${rateLimitLine ? `\n${rateLimitLine}` : ''}`
+            : rateLimitLine);
     } catch (err) {
         console.error('[naver-sync] 실패 알림 전송 오류', err);
     }
 }
-
-async function fetchEmailContentsInBatches(
-    accessToken: string,
-    messageIds: string[],
-): Promise<EmailFetchResult[]> {
-    const results: EmailFetchResult[] = [];
-
-    for (let i = 0; i < messageIds.length; i += EMAIL_FETCH_CONCURRENCY) {
-        const batch = messageIds.slice(i, i + EMAIL_FETCH_CONCURRENCY);
-        const batchResults = await Promise.allSettled(
-            batch.map((id) => getEmailContent(accessToken, id))
-        );
-        for (const result of batchResults) {
-            results.push(result.status === 'fulfilled'
-                ? result.value
-                : {ok: false, failure: {reason: 'network', detail: String(result.reason)}});
-        }
-    }
-
-    return results;
-}
-
 
 // P2002가 어느 제약에서 났는지. naverBookingId 중복이면 이미 동기화된 예약(정상),
 // legacyId 충돌이면 동시 실행이 같은 번호를 발급한 경쟁 상황이라 의미가 전혀 다르다.
