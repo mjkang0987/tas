@@ -52,9 +52,23 @@ async function call(handler: Handler, {method = 'GET', token, body, query = {}}:
     return out;
 }
 
+// Bearer 세션은 역할·사용자를 DB 에서 다시 읽는다 — 지금 DB 의 역할(없으면 내보내진 사람)
+let dbRoles: Record<string, string>;
+// 멤버 API 가 id 로 찾는 멤버십(세션 확인과 같은 findUnique 라 where 로 나눈다)
+let memberById: unknown;
+
 beforeEach(() => {
     vi.clearAllMocks();
     auth.mockResolvedValue(null);
+    dbRoles = {'u-owner': 'owner', 'u-staff': 'staff'};
+    memberById = null;
+    prisma.membership.findUnique.mockImplementation(async ({where}: {where: {userId_storeId?: {userId: string}}}) => {
+        if (!where.userId_storeId) return memberById;
+        const role = dbRoles[where.userId_storeId.userId];
+        return role ? {role} : null;
+    });
+    prisma.user.findUnique.mockImplementation(async ({where}: {where: {id?: string}}) =>
+        where.id && dbRoles[where.id] ? {id: where.id} : null);
 });
 
 describe('Bearer 로 계정 API', () => {
@@ -149,13 +163,15 @@ describe('Bearer 로 SNS 연결(앱에 묶인 연결)', () => {
         expect(verifyMobileLink(signMobileLink({userId: 'u1', provider: 'google', challenge: ''}))).toBeNull();
     });
 
-    it('SNS 로그인이 끝나면 붙이지 않고 결과 표만 앱으로, 결과가 없으면 link_failed', async () => {
-        auth.mockResolvedValue({user: {id: '', mobileLinkResult: 'RESULT.TOKEN'}});
-        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?link_result=RESULT.TOKEN');
+    it('SNS 로그인이 끝나면 붙이지 않고 결과 표만 앱으로, 결과가 없거나 가짜면 link_failed', async () => {
+        const result = signMobileLinkResult({userId: 'u-owner', provider: 'kakao', providerSub: 'k1', challenge: CHALLENGE});
+        expect((await call(complete, {query: {link: '1', link_result: result}})).redirect)
+            .toBe(`tasios://auth/callback?link_result=${encodeURIComponent(result)}`);
+        // 세션이 있어도 결과 표가 없으면 로그인 code 를 주지 않는다
         auth.mockResolvedValue({user: {id: 'u-owner', storeId: 's1', role: 'owner'}});
         expect((await call(complete, {query: {link: '1', app: 'android'}})).redirect).toBe('tasandroid://auth/callback?error=link_failed');
-        auth.mockResolvedValue(null);
-        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?error=link_failed');
+        expect((await call(complete, {query: {link: '1', link_result: 'RESULT.TOKEN'}})).redirect).toBe('tasios://auth/callback?error=link_failed');
+        expect((await call(complete, {query: {link: '1', link_result: signMobileAccess(OWNER)}})).redirect).toBe('tasios://auth/callback?error=link_failed');
     });
 
     it('병합 대기 세션(남은 연결 쿠키로 남의 SNS 로그인)에는 로그인 토큰을 주지 않는다', async () => {
@@ -203,14 +219,14 @@ describe('Bearer 로 멤버 관리', () => {
     it('역할 변경·제거는 오너만, 자기 자신은 안 된다', async () => {
         expect((await call(members, {method: 'PATCH', token: signMobileAccess(STAFF), body: {membershipId: 'm2', role: 'manager'}})).status).toBe(403);
 
-        prisma.membership.findUnique.mockResolvedValue({id: 'm2', storeId: 's1', userId: 'u-staff'});
+        memberById = {id: 'm2', storeId: 's1', userId: 'u-staff'};
         expect((await call(members, {method: 'PATCH', token: signMobileAccess(OWNER), body: {membershipId: 'm2', role: 'manager'}})).status).toBe(200);
         expect(prisma.membership.update).toHaveBeenCalledWith({where: {id: 'm2'}, data: {role: 'manager'}});
 
-        prisma.membership.findUnique.mockResolvedValue({id: 'm1', storeId: 's1', userId: 'u-owner'});
+        memberById = {id: 'm1', storeId: 's1', userId: 'u-owner'};
         expect((await call(members, {method: 'DELETE', token: signMobileAccess(OWNER), body: {membershipId: 'm1'}})).status).toBe(400);
 
-        prisma.membership.findUnique.mockResolvedValue({id: 'm9', storeId: 'other', userId: 'u9'});
+        memberById = {id: 'm9', storeId: 'other', userId: 'u9'};
         expect((await call(members, {method: 'DELETE', token: signMobileAccess(OWNER), body: {membershipId: 'm9'}})).status).toBe(404);
         expect(prisma.membership.delete).not.toHaveBeenCalled();
     });
@@ -225,6 +241,17 @@ describe('Bearer 로 멤버 관리', () => {
         prisma.invite.findUnique.mockResolvedValue({storeId: 'other', usedAt: null});
         expect((await call(invites, {method: 'DELETE', token: signMobileAccess(OWNER), body: {id: 'i9'}})).status).toBe(404);
         expect(prisma.invite.delete).not.toHaveBeenCalled();
+    });
+
+    it('토큰은 오너여도 지금 DB 역할로 판정 — 강등되면 403, 내보내지면 401', async () => {
+        dbRoles['u-owner'] = 'staff';
+        expect((await call(invites, {method: 'POST', token: signMobileAccess(OWNER), body: {role: 'owner'}})).status).toBe(403);
+        delete dbRoles['u-owner'];
+        expect((await call(members, {method: 'DELETE', token: signMobileAccess(OWNER), body: {membershipId: 'm2'}})).status).toBe(401);
+        expect((await call(linked, {token: signMobileAccess(OWNER)})).status).toBe(401); // 탈퇴한 사용자의 남은 토큰
+        expect(prisma.invite.create).not.toHaveBeenCalled();
+        expect(prisma.membership.delete).not.toHaveBeenCalled();
+        expect(auth).not.toHaveBeenCalled(); // 쿠키로 넘어가지 않는다
     });
 
     it('웹 쿠키 세션도 그대로 된다', async () => {
