@@ -1,6 +1,6 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
-import {auth} from '../../../client/auth';
+import {getApiUserId} from '../../auth/api-session';
 import {prisma} from '../../db/prisma';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -9,11 +9,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(405).json({error: 'Method Not Allowed'});
     }
 
-    const session = await auth(req, res);
-    if (!session?.user?.id) return res.status(401).json({error: 'Unauthorized'});
+    const userId = await getApiUserId(req, res);
+    if (!userId) return res.status(401).json({error: 'Unauthorized'});
 
     const accounts = await prisma.authAccount.findMany({
-        where: {userId: session.user.id},
+        where: {userId},
         select: {provider: true, createdAt: true},
         orderBy: {createdAt: 'asc'},
     });

@@ -1,7 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {auth} from '../../../client/auth';
-import {getApiSession} from '../../auth/api-session';
+import {getApiSession, getApiUserId} from '../../auth/api-session';
 import {prisma} from '../../db/prisma';
 import {notifySlackOpsError} from '../../notify/slack';
 
@@ -13,9 +13,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // 앱은 Bearer 토큰, 웹은 쿠키. 웹은 매장 없는(온보딩 전) 사용자도 탈퇴할 수 있어야 해 getApiSession(매장 필수) 대신 auth 를 그대로 쓴다.
-    const app = req.headers.authorization ? await getApiSession(req, res) : null;
+    const bearer = Boolean(req.headers.authorization);
+    const app = bearer ? await getApiSession(req, res) : null;
     const session = app ? null : await auth(req, res);
-    const userId = app?.userId ?? session?.user?.id;
+    // 매장에서 내보내진 직원의 앱 토큰(멤버십 없음)도 탈퇴는 되게 — 사용자만 확인하고 매장은 건드리지 않는다.
+    const strayUserId = bearer && !app && !session?.user?.id ? await getApiUserId(req, res) : null;
+    const userId = app?.userId ?? session?.user?.id ?? strayUserId;
     if (!userId) {
         res.status(401).json({error: 'Unauthorized'});
         return;

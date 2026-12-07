@@ -8,9 +8,16 @@ import Naver from 'next-auth/providers/naver';
 
 import {prisma} from '../server/db/prisma';
 import {resolveUserMembership} from '../server/auth/resolve-user-membership';
+import {isLinkProvider, signMobileLinkResult} from '../server/auth/mobile-token';
 import {syncAuthUser} from '../server/auth/sync-auth-user';
 
-type AuthRequestContext = {inviteCode?: string | null; linkUserId?: string | null};
+export type AuthRequestContext = {
+    inviteCode?: string | null;
+    linkUserId?: string | null;
+    mobileLink?: {userId: string; provider: string; challenge: string} | null;
+    // jwt 가 채우고 콜백 라우트가 읽는다 — 세션 쿠키에 싣지 않는다(브라우저의 웹 로그인을 덮지 않게).
+    mobileLinkResult?: string;
+};
 export const authRequestContext = new AsyncLocalStorage<AuthRequestContext>();
 
 type KakaoProfile = {
@@ -102,6 +109,22 @@ export const {handlers, auth, signIn, signOut} = NextAuth({
                 if (session?.name && !session?.storeId && !session?.clearPendingMerge) {
                     return token;
                 }
+            }
+
+            // 앱 SNS 연결(/api/mobile-auth/link 에서 시작): 여기선 붙이지도, 로그인 세션을 만들지도 않는다.
+            // 어느 SNS 계정이었는지만 서명해 요청 문맥에 두고, 앱이 비밀값으로 확인할 때 붙인다(link-confirm).
+            // 이 응답의 세션 쿠키는 콜백 라우트가 버린다 — 빈 토큰은 혹시 남더라도 아무도 아니게.
+            // SNS 가 다르면(쿠키가 남아 있는 채 다른 로그인을 하면) 연결로 보지 않고 평소 로그인으로 둔다.
+            const ctx = account ? authRequestContext.getStore() : undefined;
+            const mobileLink = ctx?.mobileLink;
+            if (account && ctx && mobileLink && isLinkProvider(account.provider) && account.provider === mobileLink.provider) {
+                ctx.mobileLinkResult = signMobileLinkResult({
+                    userId: mobileLink.userId,
+                    provider: account.provider,
+                    providerSub: account.providerAccountId,
+                    challenge: mobileLink.challenge,
+                });
+                return {};
             }
 
             if (account) {

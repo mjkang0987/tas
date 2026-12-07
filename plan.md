@@ -5,6 +5,29 @@
 
 ---
 
+## PR 대기 — 앱(Bearer)으로 SNS 연동·멤버 관리·별명 수정 (`feature/mobile-bearer-account-apis`)
+> iOS 에 빠진 세 기능(웹 `/settings/sns`·`/settings/member`·`/mypage` 별명)을 붙이려고 서버 API 가 앱 토큰도 받게 한다.
+
+- `members`·`invites`: `getApiSession`(Bearer 우선, 없으면 쿠키 — 다른 API 와 같은 방식).
+- Bearer 경로는 역할을 토큰(30일)이 아니라 **요청마다 DB 멤버십**에서 읽는다(웹 jwt 가 `resolveUserMembership` 로 매번 읽는 것과 같게). 내보내졌거나 강등된 사람의 남은 토큰으로 오너 API(멤버 제거·오너 초대)를 쓰지 못한다. 멤버십이 없으면 401. `getApiUserId` 도 사용자가 없으면(탈퇴) 401. 단, 탈퇴(`account/delete`)·동의(`consent`)는 멤버십이 없어진 토큰도 사용자만 있으면 된다(내보내진 직원이 앱에서 탈퇴할 수 있게, 매장은 건드리지 않음).
+- `account/linked`·`account/unlink`·`user/nickname`: 새 `getApiUserId`(사용자만 필요. 웹은 매장 없는 사용자도 쓰므로 매장을 요구하지 않는다 — `account/delete` 와 같은 이유).
+- SNS 연결(앱): 웹은 그대로 연결 쿠키(`tas-link-user`)를 심고 OAuth 콜백이 바로 붙인다. 앱은 PKCE 처럼 **연결을 시작한 앱에 묶는다**.
+  1. 앱이 비밀값(verifier)을 만들고 `POST /api/account/link {provider, app, challenge=base64url(sha256(verifier))}` → 시작 주소 `/api/mobile-auth/link?code=<link 표, 5분>&app=…`.
+  2. 그 주소(app 라우트)가 표를 `tas-mobile-link` 쿠키에 담고 서버에서 `signIn(provider)` 로 OAuth 시작(POST + CSRF 라 pages API 로는 못 한다).
+  3. OAuth 콜백(jwt)은 이 쿠키가 있고 SNS 가 같으면 **붙이지도, 로그인 세션을 만들지도 않고** 결과 표(`linkres`: 사용자·SNS·providerSub·challenge, 2분)를 요청 문맥에만 둔다.
+     콜백 라우트(`[...nextauth]/route.ts`)가 NextAuth 가 쓰려던 **세션 쿠키를 버리고** 결과 표를 완료 주소에 싣는다. 앱 인증창은 Safari·Chrome 과 쿠키를 같이 써서, 세션을 쓰면 그 브라우저의 웹 로그인이 덮였다(리뷰 2회차).
+  4. `/api/mobile-auth/complete?link=1&link_result=…` → 서명 확인 → `tasios|tasandroid://auth/callback?link_result=…`.
+  5. 앱이 `POST /api/account/link-confirm {result, verifier}`(Bearer) — 표의 사용자 = Bearer 사용자, sha256(verifier) = challenge 일 때만 붙인다. 다른 사용자 SNS 면 409 `already_linked`.
+  - 왜: 처음 설계(주소를 열면 연결 쿠키를 심고 콜백이 바로 붙임)는 공격자가 자기 표 주소를 피해자 브라우저에서 열게 하면 피해자 SNS 가 공격자 계정에 붙었다(로그인 CSRF, 리뷰에서 발견).
+  - 같이 막은 것: 병합 대기 세션(남은 연결 쿠키로 남의 SNS 로그인)엔 앱 로그인 code 를 주지 않는다(`error=already_linked`).
+- 앱의 계정 병합(웹 '계정 병합' 창)은 범위 밖: 앱은 409 를 받으면 안내만 한다.
+- 알려진 한계: 연결을 중간에 그만두면 `tas-mobile-link` 쿠키가 5분 남는다. 그 사이 같은 SNS 로 웹 로그인하면 그 한 번은 로그인되지 않는다(콜백에서 쿠키는 지워져 다음 시도는 된다). 그때 결과 표는 웹 주소에 싣지 않는다(완료 주소에만).
+  웹 연결 쿠키(`tas-link-user`, 10분)가 남아 다음 로그인이 연결로 처리되는 것은 원래 있던 웹 동작이다(이번 범위 밖).
+- 안드로이드 앱도 이 순서를 따라야 한다(challenge 필수).
+- 남은 것(범위 밖): 앱은 401 을 받아도 다시 켤 때까지 로그아웃하지 않는다. 역할을 DB 에서 읽게 되면서 내보내진 사람이 이 상태를 더 자주 본다 → iOS·안드로이드 전역 401 처리를 따로.
+- 테스트: `client/features/account/mobile-bearer.test.ts`(진짜 서명 토큰 + auth·prisma 흉내), `mobile-link-flow.test.ts`(jwt 연결 분기·콜백 라우트 쿠키·시작 주소, NextAuth 흉내).
+---
+
 ## PR 대기 — 손님 예약 링크 미리보기 카드 (`feat/book-og`, v0.68.2)
 > PM 결정 A안(2026-12-03). 카톡·문자로 보낸 예약 링크 카드에 사장님용 소개 문구가 나오고 매장 이름이 없던 것.
 
