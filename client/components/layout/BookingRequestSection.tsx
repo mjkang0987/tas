@@ -5,6 +5,7 @@ import styled from 'styled-components';
 import {StyledEmpty as StyledEmptyBase} from '../settings/settings-styles';
 
 import type {BookingRequestDto} from '../../hooks/useBookingRequests';
+import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {LabelBadge} from '../ui/LabelBadge';
 import {messageKindForRequestDecision, rememberMessageOffer} from '../../utils/messageOffer';
 import {StyledItemSub, StyledItemTop, StyledPlainItem, StyledStrong} from './NotificationCenter.styles';
@@ -30,6 +31,8 @@ interface BookingRequestSectionProps {
  */
 export const BookingRequestSection = ({requests, loading, refetch, decide, onOpenReservation}: BookingRequestSectionProps) => {
     const [busyId, setBusyId] = useState<string>('');
+    // 거절은 되돌릴 수 없어 확인 창을 한 번 거친다(수락은 바로)
+    const [rejectTarget, setRejectTarget] = useState<BookingRequestDto | null>(null);
 
     const onDecide = useCallback(async (req: BookingRequestDto, decision: 'approve' | 'reject') => {
         if (busyId) return;
@@ -71,12 +74,29 @@ export const BookingRequestSection = ({requests, loading, refetch, decide, onOpe
                             </StyledChangeLine>
                         )}
                     </StyledItemBody>
-                    <StyledRejectBtn type="button" disabled={!!busyId} onClick={() => onDecide(req, 'reject')}
+                    <StyledRejectBtn type="button" disabled={!!busyId} onClick={() => setRejectTarget(req)}
                                      aria-label={`${req.customerName || '고객'} 요청 거절`}>거절</StyledRejectBtn>
                     <StyledApproveBtn type="button" disabled={!!busyId} onClick={() => onDecide(req, 'approve')}
                                       aria-label={`${req.customerName || '고객'} 요청 수락`}>수락</StyledApproveBtn>
                 </StyledPlainItem>
             ))}
+            {rejectTarget && (
+                <ConfirmDialog
+                    title="예약 요청을 거절할까요?"
+                    message={rejectTarget.kind === 'new'
+                        ? `${rejectTarget.customerName || '고객'}님의 예약 신청을 거절하면 예약이 취소됩니다.`
+                        : `${rejectTarget.customerName || '고객'}님의 요청을 거절하면 예약은 지금 그대로 남습니다.`}
+                    confirmLabel="거절"
+                    confirmVariant="danger"
+                    layerKey="booking-request-reject"
+                    onConfirm={() => {
+                        const req = rejectTarget;
+                        setRejectTarget(null);
+                        void onDecide(req, 'reject');
+                    }}
+                    onClose={() => setRejectTarget(null)}
+                />
+            )}
         </>
     );
 };
