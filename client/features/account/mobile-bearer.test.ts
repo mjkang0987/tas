@@ -9,14 +9,15 @@ const auth = vi.fn();
 vi.mock('../../auth', () => ({auth: (...args: unknown[]) => auth(...args)}));
 
 const prisma = {
-    authAccount: {findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn()},
+    authAccount: {findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn(), create: vi.fn()},
     user: {findUnique: vi.fn(), update: vi.fn()},
     membership: {findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn()},
     invite: {create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), delete: vi.fn()},
 };
 vi.mock('../../../server/db/prisma', () => ({prisma}));
 
-const {signMobileAccess, signMobileCode, signMobileLink, verifyMobileLink} = await import('../../../server/auth/mobile-token');
+const {createHash} = await import('node:crypto');
+const {signMobileAccess, signMobileCode, signMobileLink, signMobileLinkResult, verifyMobileLink} = await import('../../../server/auth/mobile-token');
 const {default: linked} = await import('../../../server/api/account/linked');
 const {default: unlink} = await import('../../../server/api/account/unlink');
 const {default: link} = await import('../../../server/api/account/link');
@@ -24,6 +25,11 @@ const {default: nickname} = await import('../../../server/api/user/nickname');
 const {default: members} = await import('../../../server/api/members');
 const {default: invites} = await import('../../../server/api/invites');
 const {default: complete} = await import('../../../server/api/mobile-auth/complete');
+const {default: linkConfirm} = await import('../../../server/api/account/link-confirm');
+
+// 앱이 만드는 비밀값과 그 해시(PKCE S256 과 같다)
+const VERIFIER = 'v'.repeat(43);
+const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => unknown;
 
@@ -107,22 +113,24 @@ describe('Bearer 로 계정 API', () => {
     });
 });
 
-describe('Bearer 로 SNS 연결 시작', () => {
-    it('앱에는 쿠키 대신 짧은 연결 표가 든 시작 주소를 준다', async () => {
-        const out = await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'kakao'}});
+describe('Bearer 로 SNS 연결(앱에 묶인 연결)', () => {
+    it('앱에는 쿠키 대신 challenge 를 실은 시작 주소를 준다', async () => {
+        const out = await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'kakao', challenge: CHALLENGE}});
         expect(out.status).toBe(200);
         expect(out.headers['Set-Cookie']).toBeUndefined();
         const url = new URL((out.json as {url: string}).url, 'https://x.test');
         expect(url.pathname).toBe('/api/mobile-auth/link');
         expect(url.searchParams.get('app')).toBe('ios');
-        expect(verifyMobileLink(url.searchParams.get('code') ?? '')).toEqual({userId: 'u-owner', provider: 'kakao'});
+        expect(verifyMobileLink(url.searchParams.get('code') ?? '')).toEqual({userId: 'u-owner', provider: 'kakao', challenge: CHALLENGE});
     });
 
-    it('안드로이드는 app=android, 모르는 SNS 는 400, 토큰이 틀리면 401', async () => {
-        const android = await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'naver', app: 'android'}});
+    it('안드로이드는 app=android, challenge·SNS 가 틀리면 400, 토큰이 틀리면 401', async () => {
+        const android = await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'naver', app: 'android', challenge: CHALLENGE}});
         expect(new URL((android.json as {url: string}).url, 'https://x.test').searchParams.get('app')).toBe('android');
-        expect((await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'apple'}})).status).toBe(400);
-        expect((await call(link, {method: 'POST', token: 'a.b.c', body: {provider: 'kakao'}})).status).toBe(401);
+        expect((await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'apple', challenge: CHALLENGE}})).status).toBe(400);
+        expect((await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'kakao'}})).status).toBe(400);
+        expect((await call(link, {method: 'POST', token: signMobileAccess(OWNER), body: {provider: 'kakao', challenge: 'short'}})).status).toBe(400);
+        expect((await call(link, {method: 'POST', token: 'a.b.c', body: {provider: 'kakao', challenge: CHALLENGE}})).status).toBe(401);
     });
 
     it('웹은 예전처럼 연결 쿠키를 심는다', async () => {
@@ -132,21 +140,55 @@ describe('Bearer 로 SNS 연결 시작', () => {
         expect(String(out.headers['Set-Cookie'])).toMatch(/^tas-link-user=u-web;/);
     });
 
-    it('연결 표는 연결 용도로만 풀린다(로그인 토큰·변조·모르는 SNS 거부)', () => {
+    it('연결 표는 연결 용도로만 풀린다(로그인 토큰·변조·모르는 SNS·challenge 없음 거부)', () => {
         expect(verifyMobileLink(signMobileAccess(OWNER))).toBeNull();
-        const code = signMobileLink({userId: 'u1', provider: 'google'});
-        expect(verifyMobileLink(code)).toEqual({userId: 'u1', provider: 'google'});
+        const code = signMobileLink({userId: 'u1', provider: 'google', challenge: CHALLENGE});
+        expect(verifyMobileLink(code)).toEqual({userId: 'u1', provider: 'google', challenge: CHALLENGE});
         expect(verifyMobileLink(`${code}x`)).toBeNull();
-        expect(verifyMobileLink(signMobileLink({userId: 'u1', provider: 'apple' as never}))).toBeNull();
+        expect(verifyMobileLink(signMobileLink({userId: 'u1', provider: 'apple' as never, challenge: CHALLENGE}))).toBeNull();
+        expect(verifyMobileLink(signMobileLink({userId: 'u1', provider: 'google', challenge: ''}))).toBeNull();
     });
 
-    it('연결이 끝나면 결과만 앱으로: 붙었으면 linked=1, 다른 계정 것이면 already_linked', async () => {
+    it('SNS 로그인이 끝나면 붙이지 않고 결과 표만 앱으로, 결과가 없으면 link_failed', async () => {
+        auth.mockResolvedValue({user: {id: '', mobileLinkResult: 'RESULT.TOKEN'}});
+        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?link_result=RESULT.TOKEN');
         auth.mockResolvedValue({user: {id: 'u-owner', storeId: 's1', role: 'owner'}});
-        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?linked=1');
-        auth.mockResolvedValue({user: {id: 'u-owner', pendingMerge: {conflictUserId: 'u2'}}});
-        expect((await call(complete, {query: {link: '1', app: 'android'}})).redirect).toBe('tasandroid://auth/callback?error=already_linked');
+        expect((await call(complete, {query: {link: '1', app: 'android'}})).redirect).toBe('tasandroid://auth/callback?error=link_failed');
         auth.mockResolvedValue(null);
-        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?error=no_session');
+        expect((await call(complete, {query: {link: '1'}})).redirect).toBe('tasios://auth/callback?error=link_failed');
+    });
+
+    it('병합 대기 세션(남은 연결 쿠키로 남의 SNS 로그인)에는 로그인 토큰을 주지 않는다', async () => {
+        auth.mockResolvedValue({user: {id: 'u-owner', storeId: 's1', role: 'owner', pendingMerge: {conflictUserId: 'u2'}}});
+        expect((await call(complete, {query: {nonce: 'n'}})).redirect).toBe('tasios://auth/callback?error=already_linked');
+    });
+
+    const result = (userId = 'u-owner') =>
+        signMobileLinkResult({userId, provider: 'kakao', providerSub: 'k-1', challenge: CHALLENGE});
+
+    it('확인: 내 결과 + 맞는 비밀값이면 붙인다', async () => {
+        prisma.authAccount.findUnique.mockResolvedValue(null);
+        const out = await call(linkConfirm, {method: 'POST', token: signMobileAccess(OWNER), body: {result: result(), verifier: VERIFIER}});
+        expect(out.status).toBe(200);
+        expect(prisma.authAccount.create).toHaveBeenCalledWith({data: {userId: 'u-owner', provider: 'kakao', providerSub: 'k-1'}});
+    });
+
+    it('확인: 남의 결과·틀린 비밀값·변조·로그인 없음은 붙이지 않는다', async () => {
+        prisma.authAccount.findUnique.mockResolvedValue(null);
+        // 공격자가 자기 표로 피해자 브라우저에서 연결을 돌려도, 결과는 피해자 앱(다른 Bearer)에서 쓸 수 없다
+        expect((await call(linkConfirm, {method: 'POST', token: signMobileAccess(STAFF), body: {result: result(), verifier: VERIFIER}})).status).toBe(400);
+        expect((await call(linkConfirm, {method: 'POST', token: signMobileAccess(OWNER), body: {result: result(), verifier: 'w'.repeat(43)}})).status).toBe(400);
+        expect((await call(linkConfirm, {method: 'POST', token: signMobileAccess(OWNER), body: {result: `${result()}x`, verifier: VERIFIER}})).status).toBe(400);
+        expect((await call(linkConfirm, {method: 'POST', body: {result: result(), verifier: VERIFIER}})).status).toBe(401);
+        expect(prisma.authAccount.create).not.toHaveBeenCalled();
+    });
+
+    it('확인: 다른 사용자에게 붙은 SNS 면 409, 이미 내 것이면 그대로 200', async () => {
+        prisma.authAccount.findUnique.mockResolvedValue({userId: 'u-other'});
+        expect((await call(linkConfirm, {method: 'POST', token: signMobileAccess(OWNER), body: {result: result(), verifier: VERIFIER}})).status).toBe(409);
+        prisma.authAccount.findUnique.mockResolvedValue({userId: 'u-owner'});
+        expect((await call(linkConfirm, {method: 'POST', token: signMobileAccess(OWNER), body: {result: result(), verifier: VERIFIER}})).status).toBe(200);
+        expect(prisma.authAccount.create).not.toHaveBeenCalled();
     });
 });
 
