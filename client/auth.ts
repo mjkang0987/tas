@@ -8,9 +8,14 @@ import Naver from 'next-auth/providers/naver';
 
 import {prisma} from '../server/db/prisma';
 import {resolveUserMembership} from '../server/auth/resolve-user-membership';
+import {isLinkProvider, signMobileLinkResult} from '../server/auth/mobile-token';
 import {syncAuthUser} from '../server/auth/sync-auth-user';
 
-type AuthRequestContext = {inviteCode?: string | null; linkUserId?: string | null};
+type AuthRequestContext = {
+    inviteCode?: string | null;
+    linkUserId?: string | null;
+    mobileLink?: {userId: string; provider: string; challenge: string} | null;
+};
 export const authRequestContext = new AsyncLocalStorage<AuthRequestContext>();
 
 type KakaoProfile = {
@@ -102,6 +107,21 @@ export const {handlers, auth, signIn, signOut} = NextAuth({
                 if (session?.name && !session?.storeId && !session?.clearPendingMerge) {
                     return token;
                 }
+            }
+
+            // 앱 SNS 연결(/api/mobile-auth/link 에서 시작): 여기선 붙이지도, 로그인 세션을 만들지도 않는다.
+            // 어느 SNS 계정이었는지만 서명해 두고, 앱이 비밀값으로 확인할 때 붙인다(link-confirm).
+            // SNS 가 다르면(쿠키가 남아 있는 채 다른 로그인을 하면) 연결로 보지 않고 평소 로그인으로 둔다.
+            const mobileLink = account ? authRequestContext.getStore()?.mobileLink : null;
+            if (account && mobileLink && isLinkProvider(account.provider) && account.provider === mobileLink.provider) {
+                return {
+                    mobileLinkResult: signMobileLinkResult({
+                        userId: mobileLink.userId,
+                        provider: account.provider,
+                        providerSub: account.providerAccountId,
+                        challenge: mobileLink.challenge,
+                    }),
+                };
             }
 
             if (account) {
@@ -206,6 +226,7 @@ export const {handlers, auth, signIn, signOut} = NextAuth({
                 session.user.termsVersion = token.termsVersion as string | undefined;
                 session.user.loginError = token.loginError as string | undefined;
                 session.user.pendingMerge = token.pendingMerge;
+                session.user.mobileLinkResult = token.mobileLinkResult;
             }
             return session;
         }

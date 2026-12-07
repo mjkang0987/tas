@@ -1,6 +1,8 @@
 import type {NextRequest} from 'next/server';
 
 import {handlers, authRequestContext} from '../../../../auth';
+import {MOBILE_LINK_COOKIE} from '../../../../../server/auth/mobile-link-cookie';
+import {verifyMobileLink} from '../../../../../server/auth/mobile-token';
 
 const INVITE_COOKIE = 'tas-invite-code';
 const LINK_COOKIE = 'tas-link-user';
@@ -30,8 +32,10 @@ async function handleAuthRequest(
 ) {
     const inviteCode = request.cookies.get(INVITE_COOKIE)?.value ?? null;
     const linkUserId = request.cookies.get(LINK_COOKIE)?.value ?? null;
+    const mobileLinkCookie = request.cookies.get(MOBILE_LINK_COOKIE)?.value ?? null;
+    const mobileLink = mobileLinkCookie ? verifyMobileLink(mobileLinkCookie) : null;
 
-    const response = await authRequestContext.run({inviteCode, linkUserId}, callback);
+    const response = await authRequestContext.run({inviteCode, linkUserId, mobileLink}, callback);
 
     if (!isCallbackRoute(request)) {
         return response;
@@ -39,6 +43,7 @@ async function handleAuthRequest(
 
     const cookiesToClear: string[] = [INVITE_COOKIE];
     if (linkUserId) cookiesToClear.push(LINK_COOKIE);
+    if (mobileLinkCookie) cookiesToClear.push(MOBILE_LINK_COOKIE);
 
     return appendClearCookies(response, cookiesToClear);
 }

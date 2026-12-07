@@ -11,17 +11,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const APP_CALLBACK = appCallback(req.query.app);
     const session = await auth(req, res);
 
-    // 앱의 SNS 계정 추가 연결(/api/mobile-auth/link)이 끝난 자리. 토큰은 새로 주지 않고 결과만 알린다.
-    // 다른 사용자에게 이미 붙은 SNS면 연결되지 않고 병합 대기가 된다(웹은 병합 창, 앱은 안내만).
+    // 앱의 SNS 계정 추가 연결(/api/mobile-auth/link)이 끝난 자리. 여기선 붙이지 않고 결과 표만 앱에 넘긴다.
+    // 앱이 Bearer + 비밀값으로 POST /api/account/link-confirm 해야 붙는다(남의 브라우저에서 열린 연결은 쓸모없다).
     if (req.query.link === '1') {
-        if (!session?.user?.id) {
-            return res.redirect(302, `${APP_CALLBACK}?error=no_session`);
+        const result = session?.user?.mobileLinkResult;
+        if (!result) {
+            return res.redirect(302, `${APP_CALLBACK}?error=link_failed`);
         }
-        return res.redirect(302, `${APP_CALLBACK}?${session.user.pendingMerge ? 'error=already_linked' : 'linked=1'}`);
+        return res.redirect(302, `${APP_CALLBACK}?link_result=${encodeURIComponent(result)}`);
     }
     const nonce = typeof req.query.nonce === 'string' ? req.query.nonce : '';
 
     // 세션 유효 + 매장/권한 확정(온보딩 완료)이어야 발급. 그 외는 오류 사유와 함께 앱으로 복귀.
+    // 병합 대기 세션은 이 SNS 의 주인이 아니라 연결하려던 사람의 세션이다(남은 연결 쿠키) — 토큰을 주지 않는다.
+    if (session?.user?.pendingMerge) {
+        return res.redirect(302, `${APP_CALLBACK}?error=already_linked`);
+    }
     if (!session?.user?.id || !session.user.storeId || !session.user.role) {
         const reason = session?.user?.id ? 'no_store' : 'no_session';
         return res.redirect(302, `${APP_CALLBACK}?error=${reason}`);
