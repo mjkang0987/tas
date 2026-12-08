@@ -167,6 +167,12 @@ export default function middleware(req: NextRequest, ev: NextFetchEvent) {
         if (langRedirect) return langRedirect;
     }
 
+    // API 는 게이트가 모두 면제(isExempt)이고 라우트가 스스로 세션을 읽는다. 여기서 auth() 를 부르면
+    // 요청마다 세션 복호화와 DB 조회 3번이 한 번 더 돌았다(앱 Bearer 요청 대비 웹이 200ms 넘게 느린 원인).
+    if (pathname.startsWith('/api/')) {
+        return NextResponse.next();
+    }
+
     // NextAuth auth()가 반환하는 핸들러의 2번째 인자 타입이 라우트핸들러용으로
     // 좁게 잡혀 NextFetchEvent와 안 맞음(런타임은 정상) → 타입만 우회.
     return authMiddleware(req, ev as never);
