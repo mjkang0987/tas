@@ -1,5 +1,6 @@
 import type {NextFetchEvent, NextRequest} from 'next/server';
 import {NextResponse} from 'next/server';
+import {getToken} from 'next-auth/jwt';
 
 import {auth} from './auth';
 import {
@@ -135,6 +136,17 @@ function redirectLegacyBookPath(req: NextRequest) {
     return NextResponse.redirect(url, LEGACY_REDIRECT_STATUS);
 }
 
+async function apiGate(req: NextRequest) {
+    // https 에선 __Secure- 이름(길면 .0 .1 로 나뉜다). 쿠키 이름은 auth.ts 기본값 그대로.
+    const secureCookie = req.cookies.getAll().some((c) => c.name.startsWith('__Secure-authjs.session-token'));
+    const token = await getToken({req, secret: process.env.AUTH_SECRET, secureCookie});
+    if (token?.loginError === 'no-account') {
+        // auth() 가 하던 대로 AUTH_URL 주소 기준(오리진 host 는 run.app 이라)
+        return Response.redirect(new URL('/login', process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? req.url));
+    }
+    return NextResponse.next();
+}
+
 // 점검 모드 게이트 — auth() '밖', 가장 먼저 실행.
 // NextAuth가 요청 URL을 AUTH_URL origin으로 치환하기 전의 '진짜 요청 origin'을 써야
 // 내부 rewrite가 외부 프록시로 새지 않는다. auth가 깨져도 점검 페이지는 뜬다(인증 독립).
@@ -167,10 +179,11 @@ export default function middleware(req: NextRequest, ev: NextFetchEvent) {
         if (langRedirect) return langRedirect;
     }
 
-    // API 는 게이트가 모두 면제(isExempt)이고 라우트가 스스로 세션을 읽는다. 여기서 auth() 를 부르면
-    // 요청마다 세션 복호화와 DB 조회 3번이 한 번 더 돌았다(앱 Bearer 요청 대비 웹이 200ms 넘게 느린 원인).
+    // API 는 auth() 를 부르지 않는다 — 라우트가 스스로 세션을 읽는데 여기서도 부르면 요청마다
+    // jwt 콜백(DB 조회 3번)이 한 번 더 돌았다(앱 Bearer 요청 대비 웹이 200ms 넘게 느린 원인).
+    // 다만 auth.ts 의 authorized 콜백이 하던 '없는 계정 세션은 /login' 은 쿠키만 풀어(DB 없이) 그대로 지킨다.
     if (pathname.startsWith('/api/')) {
-        return NextResponse.next();
+        return apiGate(req);
     }
 
     // NextAuth auth()가 반환하는 핸들러의 2번째 인자 타입이 라우트핸들러용으로

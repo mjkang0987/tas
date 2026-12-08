@@ -131,7 +131,7 @@ hair_reservations/
 - `storeId` 있고 `onboarded=false`인 사용자는 허용 경로 외 접근 시 `/onboarding`으로 리다이렉트
 - 온보딩 완료자의 `/onboarding` 진입 차단은 페이지 가드가 담당 (이전 페이지로 `router.back()`)
 - **주의**: `/api/*`는 동의 게이트에서 제외(exempt)됨 — 데이터 기록 API는 `requireRole`만 검증(동의는 클라이언트 흐름으로 보장)
-- **`/api/*`는 `auth()`를 아예 부르지 않는다**(호스트 분기·점검 모드 다음에 바로 통과). 게이트가 전부 면제라 하는 일이 없는데, 부르면 요청마다 세션 복호화 + DB 조회 3번이 라우트의 `auth(req,res)`와 **한 번 더** 돌았다 — 운영에서 같은 API가 앱(Bearer) 75~90ms, 웹(쿠키) 300~370ms였던 주원인(2026-12-08). 세션 쿠키 연장은 라우트의 `auth(req,res)`가 응답에 다시 싣는다
+- **`/api/*`는 `auth()`를 아예 부르지 않는다**(호스트 분기·점검 모드 다음에 바로 통과). 게이트가 전부 면제라 하는 일이 없는데, 부르면 요청마다 세션 복호화 + DB 조회 3번이 라우트의 `auth(req,res)`와 **한 번 더** 돌았다 — 운영에서 같은 API가 앱(Bearer) 75~90ms, 웹(쿠키) 300~370ms였던 주원인(2026-12-08). 세션 쿠키 연장은 라우트의 `auth(req,res)`가 응답에 다시 싣는다. `auth.ts` `authorized` 콜백이 하던 **없는 계정 세션(`loginError: 'no-account'`) → `/login`** 은 `apiGate`가 쿠키만 풀어(`getToken`, DB 없음) 그대로 지킨다
 - **정적 자산 exempt**: 확장자 있는 경로(`/logo/*.svg`·`/img-share.png` 등, `/\.[^/]+$/`)도 게이트 제외. 미포함 시 로그인+미동의 상태에서 로고 등 이미지 요청까지 `/consent`로 리다이렉트돼 이미지가 깨진다(HTML이 옴)
 - **고객 예약 호스트 분기**(`auth()` 밖, 점검 모드 다음): 요청 호스트(`x-forwarded-host` 우선 → `host`)로 판정.
   - `book.takeaseat.co.kr` = **공개 구역** — 인증·약관·온보딩 게이트 전부 우회. `/{slug}`·`/{lang}/{slug}`·`/{slug}/r/{token}` → 내부 `/book/[slug]*`로 rewrite(언어는 `?lang=`로 주입). `/api/book/*`만 통과하고 그 외 `/api/*`는 404, 루트(`/`)는 메인 사이트로 리다이렉트
