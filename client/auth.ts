@@ -174,30 +174,25 @@ export const {handlers, auth, signIn, signOut} = NextAuth({
                 }
             }
 
-            const membership = await resolveUserMembership((token.userId as string) ?? null, token.preferredStoreId);
+            // 매 요청 도는 자리라 서로 기다릴 필요 없는 조회는 같이 보낸다(순차 3번 → 왕복 2번).
+            const [{membership, onboarded}, consentUser] = await Promise.all([
+                resolveUserMembership((token.userId as string) ?? null, token.preferredStoreId).then(async (membership) => {
+                    if (!membership?.storeId) return {membership, onboarded: false};
+                    const store = await prisma.store.findUnique({
+                        where: {id: membership.storeId},
+                        select: {onboarded: true},
+                    });
+                    return {membership, onboarded: store?.onboarded ?? false};
+                }),
+                // 약관 동의 버전(매 요청 갱신) — 동의 게이트 판정용
+                token.userId
+                    ? prisma.user.findUnique({where: {id: token.userId as string}, select: {agreedTermsVersion: true}})
+                    : null,
+            ]);
             token.role = membership?.role;
             token.storeId = membership?.storeId;
-
-            if (membership?.storeId) {
-                const store = await prisma.store.findUnique({
-                    where: {id: membership.storeId},
-                    select: {onboarded: true},
-                });
-                token.onboarded = store?.onboarded ?? false;
-            } else {
-                token.onboarded = false;
-            }
-
-            // 약관 동의 버전(매 요청 갱신) — 동의 게이트 판정용
-            if (token.userId) {
-                const consentUser = await prisma.user.findUnique({
-                    where: {id: token.userId as string},
-                    select: {agreedTermsVersion: true},
-                });
-                token.termsVersion = consentUser?.agreedTermsVersion ?? undefined;
-            } else {
-                token.termsVersion = undefined;
-            }
+            token.onboarded = onboarded;
+            token.termsVersion = consentUser?.agreedTermsVersion ?? undefined;
 
             return token;
         },
