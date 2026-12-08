@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
         }
 
-        const [store, businessHours, closedDates, pointSettings] = await Promise.all([
+        const basePart = Promise.all([
             prisma.store.findUnique({where: {id: session.storeId}, select: {name: true, nameI18nJson: true, shopType: true, usePointSystem: true, useMembershipSystem: true, useCouponSystem: true}}),
             prisma.storeBusinessHour.findMany({where: {storeId: session.storeId}, orderBy: {dayIndex: 'asc'}}),
             prisma.storeClosedDate.findMany({where: {storeId: session.storeId}}),
@@ -47,18 +47,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // 온라인 예약 필드는 마이그레이션(0008) 이전이면 컬럼/테이블이 없어 조회가 실패할 수 있다.
         // 별도로 분리 조회하고 실패 시 기본값으로 폴백해, 마이그레이션 순서와 무관하게 앱이 500 없이 부팅되게 한다.
-        let useOnlineBooking = false;
-        let bookingSlug: string | null = null;
-        let bookingSettings: BookingSettings = DEFAULT_BOOKING_SETTINGS;
-        try {
-            const [bookingStore, bs] = await Promise.all([
-                prisma.store.findUnique({where: {id: session.storeId}, select: {useOnlineBooking: true, bookingSlug: true}}),
-                prisma.storeBookingSettings.findUnique({where: {storeId: session.storeId}}),
-            ]);
-            useOnlineBooking = bookingStore?.useOnlineBooking ?? false;
-            bookingSlug = bookingStore?.bookingSlug ?? null;
-            if (bs) {
-                bookingSettings = {
+        // 아래 세 조회는 서로 기다릴 필요가 없어 위 조회와 함께 보낸다(예전엔 차례로 기다려 왕복이 3번 더 들었다).
+        const bookingPart = (async () => {
+            try {
+                const [bookingStore, bs] = await Promise.all([
+                    prisma.store.findUnique({where: {id: session.storeId}, select: {useOnlineBooking: true, bookingSlug: true}}),
+                    prisma.storeBookingSettings.findUnique({where: {storeId: session.storeId}}),
+                ]);
+                const bookingSettings: BookingSettings = bs ? {
                     slotIntervalMin: bs.slotIntervalMin,
                     minLeadMinutes: bs.minLeadMinutes,
                     maxAdvanceDays: bs.maxAdvanceDays,
@@ -73,24 +69,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     cancelText: bs.cancelText,
                     cancelI18n: parseI18nText(bs.cancelI18nJson),
                     bookableServiceNames: parseBookableServiceNames(bs.bookableServiceIdsJson),
-                };
+                } : DEFAULT_BOOKING_SETTINGS;
+                return {useOnlineBooking: bookingStore?.useOnlineBooking ?? false, bookingSlug: bookingStore?.bookingSlug ?? null, bookingSettings};
+            } catch {
+                // 마이그레이션 미적용 등 — 기본값 유지 (앱 부팅 보장)
+                return {useOnlineBooking: false, bookingSlug: null as string | null, bookingSettings: DEFAULT_BOOKING_SETTINGS};
             }
-        } catch {
-            // 마이그레이션 미적용 등 — 기본값 유지 (앱 부팅 보장)
-        }
+        })();
 
         // 안내 메시지 문구 틀 — 0027 이전이면 컬럼이 없다. 따로 읽고 실패하면 기본 문구(빈 값)로 부팅.
-        let messageTemplates: MessageTemplates = {};
-        try {
-            const row = await prisma.store.findUnique({where: {id: session.storeId}, select: {messageTemplatesJson: true}});
-            messageTemplates = parseMessageTemplates(row?.messageTemplatesJson);
-        } catch {
-            // 마이그레이션 미적용 — 기본 문구
-        }
+        const templatesPart = prisma.store.findUnique({where: {id: session.storeId}, select: {messageTemplatesJson: true}})
+            .then((row): MessageTemplates => parseMessageTemplates(row?.messageTemplatesJson))
+            .catch((): MessageTemplates => ({})); // 마이그레이션 미적용 — 기본 문구
 
         // 네이버예약 연동 노출 여부. 판별은 서버에만 두고 클라이언트엔 결과(boolean)만 내려,
         // 메뉴·페이지·동기화 훅이 같은 값을 본다.
-        const naverBookingEnabled = await isNaverBookingEnabledStore(session.storeId);
+        const [[store, businessHours, closedDates, pointSettings], {useOnlineBooking, bookingSlug, bookingSettings}, messageTemplates, naverBookingEnabled] = await Promise.all([
+            basePart,
+            bookingPart,
+            templatesPart,
+            isNaverBookingEnabledStore(session.storeId),
+        ]);
 
         const result = dbStoreToFrontend({businessHours, closedDates, pointSettings});
         return res.status(200).json({
