@@ -20,6 +20,7 @@ import {toDateKey} from '../../../utils/reservations';
 import type {CustomerMap} from '../../../utils/customers';
 
 import {exportRevenueToExcel} from '../../../utils/revenue-export';
+import {useToastStore} from '../../../store/toastStore';
 import {RevenueFilters, type RevenueViewTab} from './RevenueFilters';
 import {buildStoreSales, addSalesToRevenue, type StoreSale} from '../../../features/sales/model';
 import type {CustomerMembership, MembershipsPayload} from '../../../features/memberships/model';
@@ -86,6 +87,7 @@ export const RevenueSection = ({
     setQuickRange,
 }: RevenueSectionProps) => {
     const labels = useStoreLabels();
+    const toast = useToastStore((s) => s.show);
     const [detailDateKey, setDetailDateKey] = useState<string | null>(null);
     const [metricLayerKey, setMetricLayerKey] = useState<RevenueMetricKey | null>(null);
     const [chartDetailKey, setChartDetailKey] = useState<ChartDetailKey | null>(null);
@@ -503,7 +505,7 @@ export const RevenueSection = ({
                     endDateKey: toDateKeyValue,
                     assigneeId: selectedAssigneeId,
                     filterMode: revenueFilterMode,
-                })}
+                }).catch(() => toast('엑셀 파일을 만들지 못했습니다. 다시 눌러 주세요.', 'error'))}
             />
 
             {(revenueViewTab === 'all' || revenueViewTab === 'chart') && (
