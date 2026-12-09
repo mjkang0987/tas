@@ -452,7 +452,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 <title>{SITE_TITLE}</title>
             </Head>
             <GlobalStyle/>
-            <LayoutComponent isLanding={isLanding}>
+            <LayoutComponent isLanding={isLanding} inert={isBooting}>
                 <Component {...pageProps} />
             </LayoutComponent>
             {isBooting && (
