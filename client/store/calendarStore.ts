@@ -418,25 +418,43 @@ function withFirstVisitDates(customerMap: CustomerMap, reservationMap: Reservati
     return next ?? customerMap;
 }
 
-/** 서버 모드: 예약 저장이 끝난 뒤 그 고객들의 첫 방문일을 서버 계산값으로 맞춘다(화면엔 일부 달만 있을 수 있다). 실패하면 화면 값을 둔다. */
+// 고객별 마지막으로 보낸 조회 번호 — 늦게 도착한 옛 응답이 새 값을 덮지 않게.
+const firstVisitRequestSeq = new Map<number, number>();
+let firstVisitSeq = 0;
+
+/**
+ * 서버 모드: 예약 저장이 끝난 뒤 그 고객들의 첫 방문일을 서버 계산값으로 맞춘다(화면엔 일부 달만 있을 수 있다).
+ * 한 명이면 그 고객만, 여럿이면 매장 집계를 한 번에 받는다. 실패하면 화면 값을 둔다.
+ */
 async function refreshFirstVisitDates(customerIds: number[]): Promise<void> {
-    for (const customerId of new Set(customerIds)) {
-        try {
-            const response = await fetch(`/api/customers/summary?customerId=${customerId}`);
-            if (!response.ok) {
-                console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', response.status);
-                continue;
-            }
-            const data = await response.json() as {customers?: Array<{customerId: number; firstVisitDate: string | null}>};
-            const value = data.customers?.find((c) => c.customerId === customerId)?.firstVisitDate ?? null;
-            useCalendarStore.setState((state) => {
-                const customer = state.customerMap[customerId];
-                if (!customer || (customer.firstVisitDate ?? null) === value) return state;
-                return {customerMap: {...state.customerMap, [customerId]: {...customer, firstVisitDate: value}}};
-            });
-        } catch (error) {
-            console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', error);
+    const ids = [...new Set(customerIds)];
+    if (ids.length === 0) return;
+    const seq = ++firstVisitSeq;
+    for (const id of ids) firstVisitRequestSeq.set(id, seq);
+    try {
+        const response = await fetch(ids.length === 1 ? `/api/customers/summary?customerId=${ids[0]}` : '/api/customers/summary');
+        if (!response.ok) {
+            console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', response.status);
+            return;
         }
+        const data = await response.json() as {customers?: Array<{customerId: number; firstVisitDate: string | null}>};
+        const valueOf = new Map((data.customers ?? []).map((c) => [c.customerId, c.firstVisitDate]));
+        useCalendarStore.setState((state) => {
+            let next: CustomerMap | null = null;
+            for (const id of ids) {
+                if (firstVisitRequestSeq.get(id) !== seq) continue;
+                const customer = state.customerMap[id];
+                const value = valueOf.get(id) ?? null;
+                if (!customer || (customer.firstVisitDate ?? null) === value) continue;
+                next ??= {...state.customerMap};
+                next[id] = {...customer, firstVisitDate: value};
+            }
+            return next ? {customerMap: next} : state;
+        });
+    } catch (error) {
+        console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', error);
+    } finally {
+        for (const id of ids) if (firstVisitRequestSeq.get(id) === seq) firstVisitRequestSeq.delete(id);
     }
 }
 
