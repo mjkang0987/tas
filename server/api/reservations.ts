@@ -45,10 +45,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (query.kind === 'invalid') return res.status(400).json({error: query.error});
 
         if (query.kind === 'range') {
-            // 저장 규칙(횡단 규칙 1)과 같은 자정으로 비교해야 양끝 날짜가 빠지지 않는다.
+            // 저장 규칙(횡단 규칙 1)과 같은 서버 로컬 자정 기준. 끝은 "다음 날 자정 미만" 이라야
+            // 자정이 아닌 시각으로 들어간 행(시드·옛 데이터)도 그 날에 포함된다(lte 자정이면 빠진다).
             const date = {
                 gte: new Date(`${query.from}T00:00:00`),
-                ...(query.to ? {lte: new Date(`${query.to}T00:00:00`)} : {}),
+                ...(query.toExclusive ? {lt: new Date(`${query.toExclusive}T00:00:00`)} : {}),
             };
             const rows = await prisma.reservation.findMany({where: {storeId, date}, select: reservationSelect});
             return res.status(200).json({reservations: rows.map(dbReservationToFrontend)});

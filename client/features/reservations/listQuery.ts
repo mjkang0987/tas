@@ -8,7 +8,8 @@ const MAX_INT4 = 2147483647;
 
 export type ReservationListQuery =
     | {kind: 'all'}
-    | {kind: 'range'; from: string; to: string | null}
+    // toExclusive = to 다음 날(YYYY-MM-DD). 서버는 [from 자정, toExclusive 자정) 으로 비교한다.
+    | {kind: 'range'; from: string; toExclusive: string | null}
     | {kind: 'id'; id: number}
     | {kind: 'customer'; customerId: number};
 
@@ -23,10 +24,17 @@ function dateKeyToUtcDay(value: string): number | null {
     const m = DATE_RE.exec(value);
     if (!m) return null;
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    // Date.UTC 는 0~99년을 1900년대로 읽고, 9999-12-31 의 다음 날은 YYYY 네 자리로 못 쓴다.
+    if (y < 1900 || y > 9998) return null;
     const t = Date.UTC(y, mo - 1, d);
     const back = new Date(t);
     if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
     return t / 86400000;
+}
+
+// UTC 로 센 일 번호 → 키. DB 값을 읽는 게 아니라서 toISOString 이 맞다(횡단 규칙 1과 무관).
+function utcDayToKey(day: number): string {
+    return new Date(day * 86400000).toISOString().slice(0, 10);
 }
 
 function parsePositiveInt(value: string): number | null {
@@ -64,7 +72,7 @@ export function parseReservationListQuery(query: RawQuery): ReservationListQuery
     if (values.from === undefined) return {kind: 'invalid', error: 'from is required with to'};
     const fromDay = dateKeyToUtcDay(values.from);
     if (fromDay === null) return {kind: 'invalid', error: 'from must be YYYY-MM-DD'};
-    if (values.to === undefined) return {kind: 'range', from: values.from, to: null};
+    if (values.to === undefined) return {kind: 'range', from: values.from, toExclusive: null};
 
     const toDay = dateKeyToUtcDay(values.to);
     if (toDay === null) return {kind: 'invalid', error: 'to must be YYYY-MM-DD'};
@@ -73,5 +81,5 @@ export function parseReservationListQuery(query: RawQuery): ReservationListQuery
     if (toDay - fromDay + 1 > RESERVATION_RANGE_MAX_DAYS) {
         return {kind: 'invalid', error: `range must be at most ${RESERVATION_RANGE_MAX_DAYS} days`};
     }
-    return {kind: 'range', from: values.from, to: values.to};
+    return {kind: 'range', from: values.from, toExclusive: utcDayToKey(toDay + 1)};
 }

@@ -14,14 +14,26 @@ describe('파라미터 없는 호출 — 앱 하위 호환', () => {
 });
 
 describe('기간 조회 from/to', () => {
-    it('양끝을 그대로 돌려준다', () => {
-        expect(parse({from: '2026-12-01', to: '2026-12-31'})).toEqual({kind: 'range', from: '2026-12-01', to: '2026-12-31'});
+    // 끝을 "to 자정 이하" 로 비교하면 자정이 아닌 시각으로 들어간 행이 to 날짜에서 빠진다(성능 DB 하루 조회가 0건).
+    // 그래서 끝은 to 다음 날(미포함)로 돌려준다.
+    it('끝은 to 의 다음 날(미포함)로 돌려준다', () => {
+        expect(parse({from: '2026-12-01', to: '2026-12-31'})).toEqual({kind: 'range', from: '2026-12-01', toExclusive: '2027-01-01'});
+    });
+    it('하루짜리(from=to)는 그 다음 날까지', () => {
+        expect(parse({from: '2026-12-09', to: '2026-12-09'})).toEqual({kind: 'range', from: '2026-12-09', toExclusive: '2026-12-10'});
+    });
+    it('월말·윤년 2월 말의 다음 날을 맞게 넘긴다', () => {
+        expect(parse({from: '2026-11-01', to: '2026-11-30'})).toMatchObject({toExclusive: '2026-12-01'});
+        expect(parse({from: '2028-02-01', to: '2028-02-28'})).toMatchObject({toExclusive: '2028-02-29'});
+        expect(parse({from: '2028-02-01', to: '2028-02-29'})).toMatchObject({toExclusive: '2028-03-01'});
     });
     it('to 를 빼면 끝 없음(null)', () => {
-        expect(parse({from: '2026-12-09'})).toEqual({kind: 'range', from: '2026-12-09', to: null});
+        expect(parse({from: '2026-12-09'})).toEqual({kind: 'range', from: '2026-12-09', toExclusive: null});
     });
-    it('하루짜리(from=to)도 된다', () => {
-        expect(parse({from: '2026-12-09', to: '2026-12-09'}).kind).toBe('range');
+    it('1900년 이전·9999년은 거부', () => {
+        invalid({from: '0050-01-01'});
+        invalid({from: '1899-12-31'});
+        invalid({from: '9999-12-01', to: '9999-12-31'});
     });
     it('to 만 있으면 거부', () => invalid({to: '2026-12-31'}));
     it('형식이 YYYY-MM-DD 가 아니면 거부', () => {
