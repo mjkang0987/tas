@@ -414,7 +414,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
             .catch(() => {
                 // Keep the current in-memory data if loading fails.
                 // 페이지 SSR 이 데이터를 싣지 않으므로 실패하면 화면이 비어 보인다 — 데이터가 사라진 게 아니라고 알린다.
-                useToastStore.getState().show('예약·고객 정보를 불러오지 못했습니다.', 'error', {label: '새로고침', onClick: () => window.location.reload()});
+                useToastStore.getState().show('매장 정보를 불러오지 못했습니다.', 'error', {label: '새로고침', onClick: () => window.location.reload(), key: 'boot-load-failed'});
                 setReservationsReady(true);
             });
     }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setMessageSettings, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
