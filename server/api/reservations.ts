@@ -44,22 +44,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const query = parseReservationListQuery(req.query);
         if (query.kind === 'invalid') return res.status(400).json({error: query.error});
 
-        if (query.kind === 'range') {
-            // 저장 규칙(횡단 규칙 1)과 같은 서버 로컬 자정 기준. 끝은 "다음 날 자정 미만" 이라야
-            // 자정이 아닌 시각으로 들어간 행(시드·옛 데이터)도 그 날에 포함된다(lte 자정이면 빠진다).
-            const date = {
-                gte: new Date(`${query.from}T00:00:00`),
-                ...(query.toExclusive ? {lt: new Date(`${query.toExclusive}T00:00:00`)} : {}),
-            };
-            const rows = await prisma.reservation.findMany({where: {storeId, date}, select: reservationSelect});
-            return res.status(200).json({reservations: rows.map(dbReservationToFrontend)});
-        }
-
-        if (query.kind === 'customer') {
-            const rows = await prisma.reservation.findMany({
-                where: {storeId, customer: {legacyId: query.customerId}},
-                select: reservationSelect,
-            });
+        if (query.kind === 'range' || query.kind === 'customer') {
+            const where =
+                query.kind === 'range'
+                    ? {
+                          storeId,
+                          // 저장 규칙(횡단 규칙 1)과 같은 서버 로컬 자정 기준. 끝은 "다음 날 자정 미만" 이라야
+                          // 자정이 아닌 시각으로 들어간 행(시드·옛 데이터)도 그 날에 포함된다(lte 자정이면 빠진다).
+                          date: {
+                              gte: new Date(`${query.from}T00:00:00`),
+                              ...(query.toExclusive ? {lt: new Date(`${query.toExclusive}T00:00:00`)} : {}),
+                          },
+                      }
+                    : {storeId, customer: {legacyId: query.customerId}};
+            const rows = await prisma.reservation.findMany({where, select: reservationSelect});
             return res.status(200).json({reservations: rows.map(dbReservationToFrontend)});
         }
 
@@ -71,7 +69,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 }),
                 prisma.reservationHistory.findMany({
                     where: {storeId, reservation: {storeId, legacyId: query.id}},
-                    include: {reservation: {select: {legacyId: true}}},
+                    select: {
+                        reservationId: true,
+                        beforeJson: true,
+                        afterJson: true,
+                        createdAt: true,
+                        reservation: {select: {legacyId: true}},
+                    },
                     orderBy: {createdAt: 'asc'},
                 }),
             ]);
