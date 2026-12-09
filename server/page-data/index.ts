@@ -1,10 +1,6 @@
 import type {GetServerSidePropsContext} from 'next';
 import {decode} from 'next-auth/jwt';
 
-import {prisma} from '../db/prisma';
-import {dbCustomerToFrontend, dbReservationToFrontend, dbHistoryToFrontend} from '../db/mappers';
-import {reservationSelect} from '../db/prisma-includes';
-
 export async function getPageSession(ctx: GetServerSidePropsContext) {
     const secureName = '__Secure-authjs.session-token';
     const plainName = 'authjs.session-token';
@@ -16,7 +12,8 @@ export async function getPageSession(ctx: GetServerSidePropsContext) {
     const secret = process.env.AUTH_SECRET;
     if (!secret) return null;
 
-    const decoded = await decode({token, salt: cookieName, secret});
+    // 다른 비밀키(교체 전·다른 환경)로 만든 쿠키나 깨진 쿠키는 복호화가 던진다. 그대로 두면 페이지가 500 이므로 로그인 전으로 본다.
+    const decoded = await decode({token, salt: cookieName, secret}).catch(() => null);
     if (!decoded?.storeId || !decoded?.role) return null;
 
     return {
@@ -25,36 +22,4 @@ export async function getPageSession(ctx: GetServerSidePropsContext) {
         role: decoded.role as string,
         onboarded: (decoded.onboarded as boolean) ?? false,
     };
-}
-
-export async function loadPageData(storeId: string) {
-    const [dbReservations, dbCustomers, dbHistories] = await Promise.all([
-        prisma.reservation.findMany({
-            where: {storeId},
-            select: reservationSelect,
-        }),
-        prisma.customer.findMany({
-            where: {storeId},
-            include: {
-                memoTags: true,
-                pointHistories: {
-                    orderBy: {createdAt: 'asc'},
-                    include: {relatedReservation: {select: {legacyId: true}}},
-                },
-            },
-        }),
-        prisma.reservationHistory.findMany({
-            where: {storeId},
-            include: {
-                reservation: {select: {legacyId: true}},
-            },
-            orderBy: {createdAt: 'asc'},
-        }),
-    ]);
-
-    const reservations = dbReservations.map(dbReservationToFrontend);
-    const customers = dbCustomers.map(dbCustomerToFrontend);
-    const history = dbHistories.map(dbHistoryToFrontend);
-
-    return {reservations, customers, history};
 }

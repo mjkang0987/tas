@@ -35,7 +35,7 @@ const FOOTER_AD_SLOT = process.env.NEXT_PUBLIC_ADSENSE_FOOTER_SLOT ?? '';
  * `isLanding` — 루트(`/`)가 익명 방문자에게 소개 화면을 서버렌더한 경우.
  * 경로만으로는 앱과 구분되지 않아 _app 이 pageProps 로 알려준다.
  */
-export default function LayoutComponent({children, isLanding = false}: NodeType & {isLanding?: boolean}) {
+export default function LayoutComponent({children, isLanding = false, inert = false}: NodeType & {isLanding?: boolean; inert?: boolean}) {
     const router = useRouter();
     const {status} = useSession();
 
@@ -204,7 +204,8 @@ export default function LayoutComponent({children, isLanding = false}: NodeType 
         return <>{children}</>;
     }
 
-    return (<StyledWrapper>
+    // inert: 부팅 오버레이가 덮는 동안 뒤의 빈 화면("등록된 데이터가 없습니다")을 스크린리더·키보드에서 뺀다.
+    return (<StyledWrapper inert={inert}>
             <Aside/>
             <StyledContent $asideOpen={aside.isVisible}>
                 {currValue.full === null && <Icon iconType="loading"/>}

@@ -8,11 +8,8 @@ import styled from 'styled-components';
 
 import {useCalendarStore} from '../store/calendarStore';
 import {buildServiceColorMap} from '../utils/services';
-import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
+import type {Reservation} from '../utils/reservations';
 import {groupByDate, toDateKey} from '../utils/reservations';
-import type {Customer} from '../utils/customers';
-import {toCustomerMap} from '../utils/customers';
-import type {CustomerMap} from '../utils/customers';
 
 import {LayerErrorBoundary} from '../components/calendar/overlays/LayerErrorBoundary';
 import {ReservationDetail} from '../components/calendar/overlays/ReservationDetail';
@@ -32,15 +29,13 @@ import {NoticeManageSection} from '../components/settings/NoticeManageSection';
 import {MessageTemplateSection} from '../components/settings/MessageTemplateSection';
 
 import {loadLocalDbSnapshot, subscribeLocalDb, type LocalDbSnapshot} from '../lib/local-db';
-import {getPageSession, loadPageData} from '../lib/page-data';
+import {getPageSession} from '../lib/page-data';
 import {isNaverBookingEnabledStore} from '../lib/naver-access';
 import {SeoHead} from '../components/ui/SeoHead';
 import {CsFooter} from '../components/ui/CsFooter';
 
+// 예약·고객·이력은 SSR 로 싣지 않는다 — `_app` 이 같은 것을 API 로 받아 스토어에 채운다(전엔 두 번 조회).
 type SettingsProps = {
-    reservations: Reservation[];
-    customers: Customer[];
-    history: ReservationHistoryEntry[];
     storageMode: 'remote' | 'local';
 };
 
@@ -78,17 +73,14 @@ function isSettingsTab(value: string): value is SettingsTab {
 
 /* ── Settings Page ── */
 
-const Settings: NextPage<SettingsProps> = ({reservations, customers, history, storageMode}) => {
+const Settings: NextPage<SettingsProps> = ({storageMode}) => {
     const resolveReservationsByIds = (reservationMap: ReturnType<typeof groupByDate>, reservationIds: number[]) => {
         const allReservations = Object.values(reservationMap).flat();
         return reservationIds
             .map((reservationId) => allReservations.find((item) => item.id === reservationId) ?? null)
             .filter((reservation): reservation is Reservation => reservation !== null);
     };
-    const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
     const storeCustomerMap = useCalendarStore((s) => s.customerMap);
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
-    const setReservationHistory = useCalendarStore((s) => s.setReservationHistory);
     const assignees = useCalendarStore((s) => s.assignees);
     const updateReservation = useCalendarStore((s) => s.updateReservation);
     const cancelReservation = useCalendarStore((s) => s.cancelReservation);
@@ -110,13 +102,6 @@ const Settings: NextPage<SettingsProps> = ({reservations, customers, history, st
     const [localSnapshot, setLocalSnapshot] = useState<LocalDbSnapshot | null>(() => (
         storageMode === 'local' ? loadLocalDbSnapshot() : null
     ));
-    const reservationMap = useMemo(
-        () => storageMode === 'local'
-            ? storeReservationMap
-            : (Object.keys(storeReservationMap).length > 0 ? storeReservationMap : groupByDate(reservations)),
-        [storageMode, storeReservationMap, reservations]
-    );
-    const initialCustomerMap: CustomerMap = useMemo(() => toCustomerMap(customers), [customers]);
     const serviceColorMap = useMemo(
         () => buildServiceColorMap(serviceCatalog, categoryBaseColorMap),
         [serviceCatalog, categoryBaseColorMap]
@@ -233,26 +218,11 @@ const Settings: NextPage<SettingsProps> = ({reservations, customers, history, st
         return subscribeLocalDb(setLocalSnapshot);
     }, [storageMode]);
 
-    const remoteReservationMap = useMemo(
-        () => storageMode === 'local' ? null : groupByDate(reservations),
-        [storageMode, reservations]
-    );
-
-    useEffect(() => {
-        if (storageMode === 'local' || !remoteReservationMap) {
-            return;
-        }
-
-        setCustomerMap(initialCustomerMap);
-        setReservationMap(remoteReservationMap);
-        setReservationHistory(history);
-    }, [storageMode, initialCustomerMap, remoteReservationMap, history, setCustomerMap, setReservationMap, setReservationHistory]);
-
     return (
         <StyledSection>
             <SeoHead title="설정" />
             <StyledContent>
-                {tab === 'revenue' && <RevenueSection reservationMap={reservationMap}
+                {tab === 'revenue' && <RevenueSection reservationMap={storeReservationMap}
                                                       assignees={assignees}
                                                       customerMap={storeCustomerMap}
                                                       serviceColorMap={serviceColorMap}
@@ -356,9 +326,6 @@ export const getServerSideProps: GetServerSideProps<SettingsProps> = async (ctx)
     if (!session) {
         return {
             props: {
-                reservations: [],
-                customers: [],
-                history: [],
                 storageMode: 'local',
             }
         };
@@ -368,16 +335,7 @@ export const getServerSideProps: GetServerSideProps<SettingsProps> = async (ctx)
         return {redirect: {destination: '/', permanent: false}};
     }
 
-    const data = await loadPageData(session.storeId);
-
-    return {
-        props: {
-            reservations: data.reservations,
-            customers: data.customers,
-            history: data.history,
-            storageMode: 'remote',
-        }
-    };
+    return {props: {storageMode: 'remote'}};
 };
 
 /* ── Page Layout Styles ── */
