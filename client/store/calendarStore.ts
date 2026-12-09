@@ -423,7 +423,10 @@ async function refreshFirstVisitDates(customerIds: number[]): Promise<void> {
     for (const customerId of new Set(customerIds)) {
         try {
             const response = await fetch(`/api/customers/summary?customerId=${customerId}`);
-            if (!response.ok) continue;
+            if (!response.ok) {
+                console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', response.status);
+                continue;
+            }
             const data = await response.json() as {customers?: Array<{customerId: number; firstVisitDate: string | null}>};
             const value = data.customers?.find((c) => c.customerId === customerId)?.firstVisitDate ?? null;
             useCalendarStore.setState((state) => {
@@ -569,10 +572,22 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     // 버그가 있었다(예약은 옮겨지고 빈 고객만 남음). 로드 시엔 다시 PUT하지 않는다.
     // 실제 고객 변경(addReservation/addCustomer/updateCustomer 등)은 각자 직접 동기화한다.
     // 첫 방문일: 서버 모드는 고객 조회에 서버가 계산한 값이 온다. 게스트만 불러온 예약으로 센다.
-    setReservationMap: (reservationMap) =>
-        set((state) => (shouldUseLocalDb()
-            ? {reservationMap, customerMap: withFirstVisitDates(state.customerMap, reservationMap)}
-            : {reservationMap})),
+    setReservationMap: (reservationMap) => {
+        if (shouldUseLocalDb()) {
+            set((state) => ({reservationMap, customerMap: withFirstVisitDates(state.customerMap, reservationMap)}));
+            return;
+        }
+        set({reservationMap});
+        // 고객은 다시 받지 않고 예약만 받은 경로(알림에서 새 예약 열기 등): 지금 값보다 이른 방문이 들어온 고객만 서버 값으로 맞춘다.
+        const {customerMap} = useCalendarStore.getState();
+        const earlier = [...firstVisitDateByCustomer(Object.values(reservationMap).flat())]
+            .filter(([id, date]) => {
+                const current = customerMap[id]?.firstVisitDate;
+                return customerMap[id] != null && (!current || date < current);
+            })
+            .map(([id]) => id);
+        if (earlier.length > 0) void refreshFirstVisitDates(earlier);
+    },
 
     setCustomerMap: (customerMap) =>
         set((state) => ({customerMap: shouldUseLocalDb() ? withFirstVisitDates(customerMap, state.reservationMap) : customerMap})),
