@@ -4,4 +4,4 @@
 
 CREATE INDEX IF NOT EXISTS "ReservationHistory_reservationId_idx" ON "ReservationHistory"("reservationId");
 
-CREATE INDEX IF NOT EXISTS "Reservation_storeId_customerId_idx" ON "Reservation"("storeId", "customerId");
+CREATE INDEX IF NOT EXISTS "Reservation_customerId_idx" ON "Reservation"("customerId");
