@@ -45,6 +45,19 @@
 - 넣지 않은 것: 전체 조회용 `ReservationHistory(storeId, createdAt)` — 이력 1만 정렬 10~20ms 로 전체 600ms 중 작은 몫이고, 전체 응답은 앱 전환 뒤 없앨 예정(11번). 자식 테이블 FK 인덱스는 지난번 결과대로 안 건드림.
 - 운영: PM이 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 2줄(PR 본문)을 Supabase 에 선적용. 인덱스가 없어도 코드는 동작(느릴 뿐).
 
+## 진행 — 고객 집계 + 첫 방문일 서버 계산 (`claude/issue-resv-customer-agg`, #342, #341 위에 쌓음)
+> 아래 기획의 구현 순서 4번. 화면 전환(5번~)은 하지 않는다.
+
+- 지금: 첫 방문일은 클라 `syncCustomerFirstVisitDates` 가 예약 맵 전체로 계산해 **예약이 바뀔 때마다 고객 전부를 새로 만들고**, 값이 바뀐 고객을 `PUT /api/customers` 로 DB 칼럼에 저장한다. 앱은 그 칼럼을 읽는다.
+- 규칙 불일치: 결정 4가 가리킨 `getFirstVisitDateByCustomer`(cancelled·noshow·requested 제외)는 **아무도 안 부르는 코드**. 화면 "신규" 판정에 실제로 쓰이는 값은 `syncCustomerFirstVisitDates`(cancelled·noshow만 제외)다. "판정 불변" 조건을 따라 후자로 옮긴다(PM 확인 요청함). 매출 신규/재방문은 `utils/revenue.ts` 의 별도 규칙(7번 범위, 손대지 않음).
+- 구현
+  - 순수 함수 `features/customers/aggregate.ts`: `firstVisitDateByCustomer(rows)`, `summarizeCustomers(rows, today)`(건수·예약·취소·완료·노쇼·최근 시술·마지막 방문 — 주소록 `customerStats` 와 같은 규칙). 서버·게스트 클라가 같이 쓴다. 테스트로 옛 함수와 같은 결과를 고정.
+  - `GET /api/customers`: `firstVisitDate` 를 DB 칼럼 대신 예약으로 계산(앱도 같은 값을 받는다). 칼럼은 그대로 둔다(스키마 변경 없음).
+  - `GET /api/customers/summary`(`?customerId=` 선택): 고객별 집계. 오늘은 KST(`nowKst`).
+  - 클라: `syncCustomerFirstVisitDates`·첫 방문일 PUT(`syncChangedCustomers`) 제거. 게스트는 같은 순수 함수로 계산. 서버 모드는 서버 값을 믿고, 예약 쓰기 때 해당 고객만 화면에서 즉시 다시 계산한 뒤 서버 저장이 끝나면 `summary?customerId=` 값으로 맞춘다.
+- 영향 파일: `features/customers/{aggregate,model}.ts`, `features/reservations/model.ts`(죽은 함수 삭제), `server/api/customers.ts`, `server/api/customers-summary.ts`(신규), `pages/api/customers/summary.ts`(신규), `store/calendarStore.ts`
+- 검증: 30,074건 매장에서 서버 첫 방문일 vs 옛 클라 계산 대조(다른 고객 수), 집계 API·`/api/customers` 전후 응답 시간, 화면 "신규" 표시 확인.
+
 ## 기획: 예약을 보고 있는 달만 불러오기 (`claude/plan-reservations-range`, 기획만·코드 변경 없음)
 > 2026-12-09 성능 점검 후속. `GET /api/reservations` 가 기간 구분 없이 매장 예약 전부 + 변경 이력 전부를 내려준다. 예약 3만 건 매장에서 로컬 620~830ms(관계 6개마다 id 3만 개 IN 목록, `perf/web-bottlenecks` 측정). 데이터가 쌓일수록 느려진다.
 > 기준안(지시자): **기본은 보고 있는 달만 불러온다.** 달 단위로 안 되는 곳은 아래 API 안과 구현 순서로 메운다.
