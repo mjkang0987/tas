@@ -5,9 +5,9 @@ import type {GetServerSideProps, NextPage} from 'next';
 import styled from 'styled-components';
 
 import type {Customer} from '../utils/customers';
-import {isSelectableCustomer, toCustomerMap} from '../utils/customers';
+import {isSelectableCustomer} from '../utils/customers';
 import {matchesChosung} from '../features/customers/chosung';
-import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
+import type {Reservation} from '../utils/reservations';
 import {groupByDate} from '../utils/reservations';
 import {buildAssigneeColorMap, buildAssigneeNameMap} from '../utils/assignees';
 import {buildServiceColorMap} from '../utils/services';
@@ -20,13 +20,12 @@ import {PageHero} from '../components/ui/PageHero';
 import {useCalendarStore} from '../store/calendarStore';
 
 import {loadLocalDbSnapshot, subscribeLocalDb, type LocalDbSnapshot} from '../lib/local-db';
-import {getPageSession, loadPageData} from '../lib/page-data';
+import {getPageSession} from '../lib/page-data';
 import {SeoHead} from '../components/ui/SeoHead';
 
+// 고객·예약·이력은 SSR 로 싣지 않는다 — `_app` 이 같은 것을 API 로 받아 스토어에 채운다(전엔 두 번 조회).
+// 채워지기 전엔 빈 명단이지만 부팅 오버레이가 가린다.
 type AddressProps = {
-    customers: Customer[];
-    reservations: Reservation[];
-    history: ReservationHistoryEntry[];
     storageMode: 'remote' | 'local';
 };
 
@@ -41,10 +40,10 @@ const TAG_COLORS = [
     '#E91E8C',
 ];
 
-const Address: NextPage<AddressProps> = ({customers, reservations, history, storageMode}) => {
-    const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
+const Address: NextPage<AddressProps> = ({storageMode}) => {
     const storeCustomerMap = useCalendarStore((s) => s.customerMap);
     const storeReservationMap = useCalendarStore((s) => s.reservationMap);
+    const storeHistory = useCalendarStore((s) => s.reservationHistory);
     const selectedCustomerId = useCalendarStore((s) => s.selectedCustomerId);
     const setSelectedCustomerId = useCalendarStore((s) => s.setSelectedCustomerId);
     const openReservationDetailFromCustomer = useCalendarStore((s) => s.openReservationDetailFromCustomer);
@@ -103,30 +102,16 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
         }
     }, []);
 
-    const effectiveCustomers = storageMode === 'local'
-        ? (localSnapshot?.customers ?? Object.values(storeCustomerMap))
-        : customers;
-    const effectiveReservations = useMemo(() => {
-        if (storageMode === 'local') {
-            return localSnapshot?.reservations ?? Object.values(storeReservationMap).flat();
-        }
-        const storeFlat = Object.values(storeReservationMap).flat();
-        return storeFlat.length > 0 ? storeFlat : reservations;
-    }, [storageMode, localSnapshot, storeReservationMap, reservations]);
-    const effectiveHistory = storageMode === 'local'
-        ? (localSnapshot?.history ?? history)
-        : history;
+    const effectiveReservations = useMemo(
+        () => (storageMode === 'local' && localSnapshot?.reservations) || Object.values(storeReservationMap).flat(),
+        [storageMode, localSnapshot, storeReservationMap]
+    );
+    const effectiveHistory = (storageMode === 'local' && localSnapshot?.history) || storeHistory;
 
-    const customerMap = useMemo(() => toCustomerMap(effectiveCustomers), [effectiveCustomers]);
-    // 고객명단은 고르는 목록이라 삭제(익명 처리)된 고객을 뺀다. customerMap(예약 표시용)엔 남는다.
+    // 고객명단은 고르는 목록이라 삭제(익명 처리)된 고객을 뺀다. 스토어 customerMap(예약 표시용)엔 남는다.
     const customerList = useMemo(
-        () => (storageMode === 'local'
-            ? Object.values(storeCustomerMap)
-            : Object.keys(storeCustomerMap).length > 0
-                ? Object.values(storeCustomerMap)
-                : effectiveCustomers
-        ).filter(isSelectableCustomer),
-        [storageMode, effectiveCustomers, storeCustomerMap]
+        () => Object.values(storeCustomerMap).filter(isSelectableCustomer),
+        [storeCustomerMap]
     );
     const reservationMap = useMemo(() => groupByDate(effectiveReservations), [effectiveReservations]);
     const serviceColorMap = useMemo(
@@ -222,14 +207,6 @@ const Address: NextPage<AddressProps> = ({customers, reservations, history, stor
 
         return {filteredCustomers: filtered, matchedTagsByCustomer: tagsByCustomer};
     }, [sortedCustomerList, searchTerm]);
-
-    useEffect(() => {
-        if (storageMode === 'local') {
-            return;
-        }
-
-        setCustomerMap(customerMap);
-    }, [storageMode, customerMap, setCustomerMap]);
 
     const addTag = (id: number) => {
         const value = tagInput.trim();
@@ -399,24 +376,12 @@ export const getServerSideProps: GetServerSideProps<AddressProps> = async (ctx) 
     if (!session) {
         return {
             props: {
-                customers: [],
-                reservations: [],
-                history: [],
                 storageMode: 'local',
             }
         };
     }
 
-    const data = await loadPageData(session.storeId);
-
-    return {
-        props: {
-            customers: data.customers,
-            reservations: data.reservations,
-            history: data.history,
-            storageMode: 'remote',
-        }
-    };
+    return {props: {storageMode: 'remote'}};
 };
 
 const StyledSection = styled.section`
