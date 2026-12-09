@@ -49,7 +49,7 @@
 > 아래 기획의 구현 순서 4번. 화면 전환(5번~)은 하지 않았다. 스키마 변경 없음.
 
 - 전: 첫 방문일은 클라 `syncCustomerFirstVisitDates` 가 예약 맵 전체로 계산해 **예약이 바뀔 때마다 고객 전부를 새로 만들고**, 바뀐 고객을 `PUT /api/customers` 로 DB 칼럼에 저장했다. 앱은 그 칼럼을 읽었다.
-- 규칙: 결정 4가 가리킨 `getFirstVisitDateByCustomer`(cancelled·noshow·requested 제외)는 **아무도 안 부르던 코드**였고, "신규" 판정에 실제로 쓰이던 값은 `syncCustomerFirstVisitDates`(cancelled·noshow만 제외 — 확정대기도 방문)였다. "판정 불변" 조건대로 후자를 옮겼다. PM 확인 요청함(requested 도 빼려면 `aggregate.ts` 의 `NOT_VISIT` 한 줄).
+- 규칙: 결정 4가 가리킨 `getFirstVisitDateByCustomer`(cancelled·noshow·requested 제외)는 **아무도 안 부르던 코드**였고, "신규" 판정에 실제로 쓰이던 값은 `syncCustomerFirstVisitDates`(cancelled·noshow만 제외 — 확정대기도 방문)였다. "판정 불변" 조건대로 후자를 옮겼다(PM 확정 2026-12-10). 죽은 함수는 사용처 0을 grep 으로 확인하고 지웠다 — 규칙이 둘 남아 있으면 다시 헷갈린다.
 - 한 것
   - 순수 함수 `features/customers/aggregate.ts` + 테스트(옛 클라 규칙·주소록 통계와 난수 20벌 대조).
   - `GET /api/customers`: `firstVisitDate` 를 매장 예약으로 계산(앱도 같은 값). 칼럼은 그대로(아무도 안 읽음).
@@ -145,7 +145,7 @@
 1. **기간 단위**: 보고 있는 달. 주·3일이 달 경계를 걸치면 두 달.
 2. **이웃 달 미리 받기**: 보이는 달 앞뒤 한 달씩(±1) 미리 받는다.
 3. **연 보기**: 서버 요약 API(`/api/reservations/summary?year=`).
-4. **첫 방문일·신규 판정**: 서버 계산값이 정답. 지금 클라 규칙(`getFirstVisitDateByCustomer`)을 그대로 옮긴다. → #342: 그 함수는 안 쓰이던 코드라, 화면이 실제로 쓰던 규칙(확정대기도 방문)으로 옮김. PM 확인 요청 중.
+4. **첫 방문일·신규 판정**: 서버 계산값이 정답. 규칙은 화면 "신규" 표시가 쓰던 그대로 — **취소·노쇼만 방문이 아니고 확정대기(requested)는 방문**(`features/customers/aggregate.ts`). 처음엔 `getFirstVisitDateByCustomer`(requested 도 제외)를 옮긴다고 적었으나 그 함수는 아무도 안 부르던 코드였다(#342 에서 삭제, PM 확정 2026-12-10). 매출 신규/재방문은 `utils/revenue.ts` 의 별도 규칙.
 5. **탭 복귀 재조회**: 추가. 탭으로 돌아오면 보이는 달을 다시 받는다.
 6. **매출 최대 기간**: 365일 유지.
 7. **옛 앱용 전체 응답**: 실사용 앱 다운로드 사용자가 없다. 파라미터 없는 전체 응답은 iOS·안드로이드 달 단위 판을 올릴 때까지만 두고 그 뒤 제거(구현 순서 11번).
