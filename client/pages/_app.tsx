@@ -343,6 +343,9 @@ function AppContent({Component, pageProps}: AppContentProps) {
             return;
         }
 
+        // 세션이 매장 없이 먼저 오면 위 로컬 분기가 빈 데이터로 준비 완료를 찍는다. 서버 조회가 끝날 때까지 다시 가린다 —
+        // 페이지 SSR 이 데이터를 싣지 않아, 안 가리면 그동안 "등록된 데이터가 없습니다"가 보인다.
+        setReservationsReady(false);
         Promise.all([
             fetch('/api/store'),
             fetch('/api/reservations'),
