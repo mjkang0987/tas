@@ -6,7 +6,8 @@ import {ViewType} from '../utils/constants';
 import {hasCompletedPayment, pointRefundOnCancel} from '../utils/reservations';
 import type {Customer, CustomerMap} from '../utils/customers';
 import type {PointHistoryEntry} from '../utils/customers';
-import {anonymizeCustomer, anonymizeCustomerReservation, appendPointHistories, syncCustomerFirstVisitDates} from '../utils/customers';
+import {anonymizeCustomer, anonymizeCustomerReservation, appendPointHistories} from '../utils/customers';
+import {firstVisitDateByCustomer} from '../features/customers/aggregate';
 import type {ServiceItem} from '../utils/services';
 import {CATEGORY_BASE_COLOR_MAP} from '../utils/services';
 import type {DaySchedule, Assignee, AssigneeStatus} from '../utils/assignees';
@@ -363,8 +364,8 @@ function applyServerPointRefund(refund: ServerPointRefund | null | undefined): v
     });
 }
 
-/** 취소·삭제 요청을 보내고, 서버가 돌려준 적립금을 반영한 뒤에 바뀐 고객(첫 방문일 등)을 저장한다. */
-function sendReservationRemoval(id: number, init: (savedId: number) => RequestInit, failMessage: string, prevCustomerMap: CustomerMap,
+/** 취소·삭제 요청을 보내고, 서버가 돌려준 적립금을 반영한 뒤 그 고객의 첫 방문일을 서버 값으로 맞춘다. */
+function sendReservationRemoval(id: number, init: (savedId: number) => RequestInit, failMessage: string, customerId: number,
     onSaved?: (savedId: number) => void): void {
     afterReservationSaved(id, async (savedId) => {
         try {
@@ -377,8 +378,7 @@ function sendReservationRemoval(id: number, init: (savedId: number) => RequestIn
             console.error('[sync] 예약 취소·삭제 실패:', error);
             useToastStore.getState().show(failMessage, 'error');
         } finally {
-            // 고객 저장(PUT)은 적립금을 절대값으로 쓴다 — 서버가 돌려준 뒤에 보내야 그 적립금을 덮지 않는다.
-            syncChangedCustomers(prevCustomerMap, useCalendarStore.getState().customerMap);
+            await refreshFirstVisitDates([customerId]);
         }
     });
 }
@@ -398,12 +398,43 @@ function refundPointsOnCancel(reservation: Reservation): void {
     });
 }
 
-function syncChangedCustomers(prev: CustomerMap, next: CustomerMap): void {
-    const changed = Object.values(next).filter((c) => {
-        const before = prev[c.id];
-        return !before || before.firstVisitDate !== c.firstVisitDate;
-    });
-    if (changed.length > 0) syncCustomerSettings(changed);
+/**
+ * 고객들(없으면 전부)의 첫 방문일을 화면에 불러온 예약으로 다시 센다. 바뀐 고객만 새 객체로 만든다.
+ * 게스트는 맵이 전부라 이게 정답이다. 서버 모드에선 즉시 보이기용이고, 저장이 끝나면 `refreshFirstVisitDates` 가 서버 값으로 맞춘다.
+ * 첫 방문일은 서버가 예약으로 계산하므로 고객 PUT 으로 저장하지 않는다.
+ */
+function withFirstVisitDates(customerMap: CustomerMap, reservationMap: ReservationMap, customerIds?: number[]): CustomerMap {
+    const ids = customerIds ? new Set(customerIds) : null;
+    const rows = Object.values(reservationMap).flat();
+    const first = firstVisitDateByCustomer(ids ? rows.filter((r) => ids.has(r.customerId)) : rows);
+    let next: CustomerMap | null = null;
+    for (const id of ids ?? Object.keys(customerMap).map(Number)) {
+        const customer = customerMap[id];
+        const value = first.get(id) ?? null;
+        if (!customer || (customer.firstVisitDate ?? null) === value) continue;
+        next ??= {...customerMap};
+        next[id] = {...customer, firstVisitDate: value};
+    }
+    return next ?? customerMap;
+}
+
+/** 서버 모드: 예약 저장이 끝난 뒤 그 고객들의 첫 방문일을 서버 계산값으로 맞춘다(화면엔 일부 달만 있을 수 있다). 실패하면 화면 값을 둔다. */
+async function refreshFirstVisitDates(customerIds: number[]): Promise<void> {
+    for (const customerId of new Set(customerIds)) {
+        try {
+            const response = await fetch(`/api/customers/summary?customerId=${customerId}`);
+            if (!response.ok) continue;
+            const data = await response.json() as {customers?: Array<{customerId: number; firstVisitDate: string | null}>};
+            const value = data.customers?.find((c) => c.customerId === customerId)?.firstVisitDate ?? null;
+            useCalendarStore.setState((state) => {
+                const customer = state.customerMap[customerId];
+                if (!customer || (customer.firstVisitDate ?? null) === value) return state;
+                return {customerMap: {...state.customerMap, [customerId]: {...customer, firstVisitDate: value}}};
+            });
+        } catch (error) {
+            console.warn('[firstVisit] 서버 첫 방문일 조회 실패:', error);
+        }
+    }
 }
 
 /** 월·년 뷰에 들어갔을 때 기본으로 열어 둘 목록 — 오늘 / 이번 달. 그 밖의 뷰는 목록이 없다. */
@@ -537,17 +568,14 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     // 이 때문에 병합으로 서버에서 삭제한 source 고객이 stale 목록 PUT으로 되살아나는
     // 버그가 있었다(예약은 옮겨지고 빈 고객만 남음). 로드 시엔 다시 PUT하지 않는다.
     // 실제 고객 변경(addReservation/addCustomer/updateCustomer 등)은 각자 직접 동기화한다.
+    // 첫 방문일: 서버 모드는 고객 조회에 서버가 계산한 값이 온다. 게스트만 불러온 예약으로 센다.
     setReservationMap: (reservationMap) =>
-        set((state) => {
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, reservationMap);
-            return {reservationMap, customerMap: nextCustomerMap};
-        }),
+        set((state) => (shouldUseLocalDb()
+            ? {reservationMap, customerMap: withFirstVisitDates(state.customerMap, reservationMap)}
+            : {reservationMap})),
 
     setCustomerMap: (customerMap) =>
-        set((state) => {
-            const nextCustomerMap = syncCustomerFirstVisitDates(customerMap, state.reservationMap);
-            return {customerMap: nextCustomerMap};
-        }),
+        set((state) => ({customerMap: shouldUseLocalDb() ? withFirstVisitDates(customerMap, state.reservationMap) : customerMap})),
 
     addCustomer: (customer) => {
         let toSync: Customer[] | null = null;
@@ -556,7 +584,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                 ...state.customerMap,
                 [customer.id]: customer
             };
-            const normalizedCustomerMap = syncCustomerFirstVisitDates(nextCustomerMap, state.reservationMap);
+            const normalizedCustomerMap = withFirstVisitDates(nextCustomerMap, state.reservationMap, [customer.id]);
             if (Object.keys(normalizedCustomerMap).length > 0) {
                 toSync = Object.values(normalizedCustomerMap);
             }
@@ -607,13 +635,14 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             const nextCustomer = {
                 ...customerWithHistory,
                 ...patch,
+                // 첫 방문일은 예약으로 정해진다 — 열린 폼이 들고 있던 옛 값으로 덮지 않는다.
+                firstVisitDate: currentCustomer.firstVisitDate,
             };
 
-            const nextCustomerMap = {
+            const normalizedCustomerMap = {
                 ...state.customerMap,
                 [customerId]: nextCustomer,
             };
-            const normalizedCustomerMap = syncCustomerFirstVisitDates(nextCustomerMap, state.reservationMap);
             // 수정된 고객 1명만 저장 (전체 목록 PUT 대신). 단건 PUT이라 메모태그·포인트이력도 처리됨.
             const editedCustomer = normalizedCustomerMap[customerId];
             if (editedCustomer) {
@@ -892,9 +921,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
         set((state) => {
             const nextMap = buildAddedReservationMap(state.reservationMap, reservation);
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, nextMap);
+            const nextCustomerMap = withFirstVisitDates(state.customerMap, nextMap, [reservation.customerId]);
             nextReservationMap = nextMap;
-            syncChangedCustomers(state.customerMap, nextCustomerMap);
             return {reservationMap: nextMap, customerMap: nextCustomerMap, createReservationInitial: null};
         });
 
@@ -943,6 +971,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                 return null;
             });
         trackSaving(reservation.id, saving);
+        void saving.then((savedId) => { if (savedId != null) void refreshFirstVisitDates([reservation.customerId]); });
     },
 
     updateReservation: (prevInput, updatedInput) => {
@@ -957,10 +986,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
         set((state) => {
             const nextState = buildUpdatedReservationState(state, prev, updated);
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, nextState.reservationMap);
+            const nextCustomerMap = withFirstVisitDates(state.customerMap, nextState.reservationMap, [prev.customerId, updated.customerId]);
             nextReservationMap = nextState.reservationMap;
             nextHistory = nextState.reservationHistory;
-            syncChangedCustomers(state.customerMap, nextCustomerMap);
             return {...nextState, customerMap: nextCustomerMap};
         });
 
@@ -1031,7 +1059,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                 console.error('[updateReservation] 저장 요청 실패:', error);
                 useToastStore.getState().show(
                     '예약 수정 저장에 실패했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
-            }));
+            })
+            .then(() => refreshFirstVisitDates([prev.customerId, updated.customerId])));
     },
 
     cancelReservation: (reservationInput, status = 'cancelled', reason) => {
@@ -1043,14 +1072,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
         let nextReservationMap: ReservationMap | null = null;
         let nextHistory: ReservationHistoryEntry[] = [];
-        let prevCustomerMap: CustomerMap = {};
 
         set((state) => {
             const nextState = buildCancelledReservationState(state, reservation, updated);
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, nextState.reservationMap);
+            const nextCustomerMap = withFirstVisitDates(state.customerMap, nextState.reservationMap, [reservation.customerId]);
             nextReservationMap = nextState.reservationMap;
             nextHistory = nextState.reservationHistory;
-            prevCustomerMap = state.customerMap;
             return {...nextState, customerMap: nextCustomerMap};
         });
 
@@ -1062,13 +1089,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
         if (shouldUseLocalDb()) {
             if (offerKind) useCalendarStore.getState().offerReservationMessage(updated.id, offerKind);
-            syncChangedCustomers(prevCustomerMap, useCalendarStore.getState().customerMap);
             if (status === 'cancelled') refundPointsOnCancel(reservation);
             return;
         }
 
         sendReservationRemoval(reservation.id, (savedId) => jsonRequest('PATCH', {id: savedId, status, ...(reason ? {reason} : {})}),
-            '예약 상태 변경이 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.', prevCustomerMap,
+            '예약 상태 변경이 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.', reservation.customerId,
             offerKind ? (savedId) => useCalendarStore.getState().offerReservationMessage(savedId, offerKind) : undefined);
     },
 
@@ -1093,8 +1119,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             };
             nextHistory = [...state.reservationHistory, historyEntry];
             nextReservationMap = nextMap;
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, nextMap);
-            syncChangedCustomers(state.customerMap, nextCustomerMap);
+            const nextCustomerMap = withFirstVisitDates(state.customerMap, nextMap, [reservation.customerId]);
             return {
                 reservationMap: nextMap,
                 reservationHistory: nextHistory,
@@ -1111,21 +1136,20 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         }
 
         afterReservationSaved(reservation.id, (savedId) => requestServerSync('/api/reservations', jsonRequest('PATCH', {id: savedId, status: 'active'}),
-            '예약 복원이 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.'));
+            '예약 복원이 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.')
+            .then(() => refreshFirstVisitDates([reservation.customerId])));
     },
 
     deleteReservation: (reservationInput) => {
         const reservation = withSavedReservationId(reservationInput);
         let nextReservationMap: ReservationMap | null = null;
-        let prevCustomerMap: CustomerMap = {};
 
         set((state) => {
             const dateReservations = state.reservationMap[reservation.date] ?? [];
             const nextDateReservations = dateReservations.filter((r) => r.id !== reservation.id);
             const nextMap = {...state.reservationMap, [reservation.date]: nextDateReservations};
-            const nextCustomerMap = syncCustomerFirstVisitDates(state.customerMap, nextMap);
+            const nextCustomerMap = withFirstVisitDates(state.customerMap, nextMap, [reservation.customerId]);
             nextReservationMap = nextMap;
-            prevCustomerMap = state.customerMap;
             return {reservationMap: nextMap, customerMap: nextCustomerMap};
         });
 
@@ -1134,13 +1158,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         }
 
         if (shouldUseLocalDb()) {
-            syncChangedCustomers(prevCustomerMap, useCalendarStore.getState().customerMap);
             refundPointsOnCancel(reservation);
             return;
         }
 
         sendReservationRemoval(reservation.id, (savedId) => jsonRequest('DELETE', {id: savedId}),
-            '예약 삭제가 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.', prevCustomerMap);
+            '예약 삭제가 서버에 반영되지 않았습니다. 새로고침 후 다시 시도해 주세요.', reservation.customerId);
     },
 
     addSyncNotifications: (items) =>
