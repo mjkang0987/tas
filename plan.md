@@ -33,6 +33,17 @@
 - 파라미터 없는 호출은 코드 그대로, 변경 전(main 빌드)·후 응답 바이트 동일(웹 쿠키·앱 Bearer 둘 다).
 - 측정(로컬 `takeaseat_perf`, 예약 3만·이력 1만 매장, `next start`, 10회 중앙값): 전체 746ms·9.9MB → 한 달 63ms·274KB, 석 달 91ms·707KB, 오늘 이후 42ms, 단건 28ms, 고객별 63ms(인덱스 없음, 3번에서).
 
+## PR 대기 — 예약 조회 인덱스 (`claude/issue-resv-indexes`, #340, v0.70.1, #339 위에 쌓음)
+> 아래 기획의 구현 순서 3번. 스키마 인덱스 2개 + 마이그레이션 `0028_reservation_lookup_indexes`(멱등). 코드 변경 없음.
+
+- 넣은 것: `ReservationHistory @@index([reservationId])`(단건 `?id=` 이력), `Reservation @@index([storeId, customerId])`(고객별 `?customerId=`).
+- 측정(로컬 `takeaseat_perf`, 매장 예약 3만·이력 1만, 전 매장 이력 10만, `EXPLAIN ANALYZE` 7회 중앙값 / API `next start`·Bearer 10회 중앙값 3벌):
+  - 단건 이력 쿼리 15~19ms → 0.13ms(이력 전체 Seq Scan → 예약 유니크 + 새 인덱스 Nested Loop). API 는 18~28ms 로 전후 같음(이 크기에선 고정 비용이 대부분). 이력 Seq Scan 은 **전 매장** 이력 수에 비례해 늘므로 운영에서 더 의미가 크다.
+  - 고객별 쿼리 25~39ms → 0.5ms(매장 예약 3만 Bitmap Scan + Hash Join → 고객 10명 × 새 인덱스). API 36~63ms → 27~35ms.
+  - 전체(파라미터 없음)·한 달 조회: **계획 동일**(새 인덱스를 안 탄다), API 전체 전 615~765ms·후 600~660ms, 한 달 전 41~53ms·후 37~45ms 로 차이는 잡음 범위. 지난번처럼 느려지지 않음.
+- 넣지 않은 것: 전체 조회용 `ReservationHistory(storeId, createdAt)` — 이력 1만 정렬 10~20ms 로 전체 600ms 중 작은 몫이고, 전체 응답은 앱 전환 뒤 없앨 예정(11번). 자식 테이블 FK 인덱스는 지난번 결과대로 안 건드림.
+- 운영: PM이 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 2줄(PR 본문)을 Supabase 에 선적용. 인덱스가 없어도 코드는 동작(느릴 뿐).
+
 ## 기획: 예약을 보고 있는 달만 불러오기 (`claude/plan-reservations-range`, 기획만·코드 변경 없음)
 > 2026-12-09 성능 점검 후속. `GET /api/reservations` 가 기간 구분 없이 매장 예약 전부 + 변경 이력 전부를 내려준다. 예약 3만 건 매장에서 로컬 620~830ms(관계 6개마다 id 3만 개 IN 목록, `perf/web-bottlenecks` 측정). 데이터가 쌓일수록 느려진다.
 > 기준안(지시자): **기본은 보고 있는 달만 불러온다.** 달 단위로 안 되는 곳은 아래 API 안과 구현 순서로 메운다.
@@ -85,8 +96,8 @@
 
 ### DB 인덱스
 - 기간 조회: `Reservation @@index([storeId, date])` 이미 있음. 추가 불필요.
-- 이력: `ReservationHistory` 에 **인덱스가 하나도 없다**(지금 `storeId` 조회도 전체 스캔). 예약별 이력 조회용 `@@index([reservationId])` 필요.
-- 고객별 조회: `Reservation` 에 `customerId` 인덱스 없음. `@@index([storeId, customerId])` 후보.
+- 이력: 예약별 이력 조회용 `ReservationHistory @@index([reservationId])` 추가(#340). `storeId` 전체 조회는 여전히 Seq Scan(넣지 않은 이유는 위 #340 절).
+- 고객별 조회: `Reservation @@index([storeId, customerId])` 추가(#340).
 - `perf/web-bottlenecks` 에서 FK 인덱스가 전체 조회의 IN 목록 쿼리를 오히려 느리게 했다(0.6s→1.4s). 그래서 **로컬 성능 DB(`takeaseat_perf`)에서 바뀐 조회 기준으로 `EXPLAIN ANALYZE` 전후를 재고 넣는다.** `takeaseat`(실제 매장 복사본)는 쓰지 않는다.
 - 운영 적용은 가산만: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 를 Supabase 에서 수동 선적용 → 코드 배포. 인덱스가 없어도 코드는 동작(느릴 뿐)하므로 배포 순서 사고 위험은 낮다.
 
