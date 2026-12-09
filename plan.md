@@ -24,16 +24,14 @@
   `/api/reservations`(601ms)·`/api/customers`(104ms)는 그대로 — 기획 2번 이후 과제.
 - 남은 위험(낮음): 첫 조회 실패 뒤 토스트를 무시하고 빈 화면에서 예약을 만들면 고객 매칭이 안 돼 같은 번호 고객이 새로 생길 수 있다(서버는 번호 중복을 막지 않음).
 
-## 진행 중 — 예약 조회 파라미터 (`claude/issue-resv-query-params`, #337)
-> 아래 기획의 구현 순서 2번. 서버 가산만, 클라 화면·인덱스는 안 바꾼다.
+## PR 대기 — 예약 조회 파라미터 (`claude/issue-resv-query-params`, #337, v0.70.0)
+> 아래 기획의 구현 순서 2번. 서버 가산만, 클라 화면·인덱스는 안 바꿨다.
 
-- 요구: `GET /api/reservations` 에 `from`/`to`(history 없음, `to` 생략=끝 없음, 형식 오류·400일 초과 400), `id`(예약 + 그 이력, 없거나 남의 매장 404), `customerId`(그 고객 전 기간, 같은 매장).
-- 구현: 쿼리 해석은 순수 함수 `client/features/reservations/listQuery.ts` `parseReservationListQuery` (테스트). 핸들러는 그 결과로 분기, 셀렉트는 `reservationSelect`.
-  파라미터 여러 종류를 섞으면 400(뜻이 모호). 같은 키 두 번도 400. 모르는 키는 무시(파라미터 없는 것과 같게 → 전체).
-  번호는 양의 정수, Postgres int 범위 넘으면 400(Prisma 가 500 내지 않게).
-- 파라미터 없는 호출: 코드 경로 그대로. 실제 호출로 변경 전후 응답이 같은지 확인.
-- 영향 파일: `server/api/reservations.ts`, `client/features/reservations/listQuery.ts`(+테스트), `index.md` API 표.
-- 측정: 로컬 `takeaseat_perf` 예약 3만 매장, 전체 vs 한 달·석 달 조회.
+- `GET /api/reservations` 에 `from`/`to`(history 없음, `to` 생략=끝 없음, 형식 오류·400일 초과 400), `id`(예약 + 그 이력, 없거나 남의 매장 404), `customerId`(그 고객 전 기간, 같은 매장, 없는 고객은 빈 목록).
+- 쿼리 해석은 순수 함수 `client/features/reservations/listQuery.ts`(테스트). 섞으면 400, 같은 키 두 번 400, 모르는 키는 무시(=전체). 번호는 Postgres int 범위.
+- 기간 끝은 `to` 다음 날 자정 **미만**. 처음엔 `lte <to>T00:00` 로 했다가 성능 DB(시드가 UTC 자정=KST 09:00 으로 들어감) 하루 조회가 0건 → 고침. 앱이 저장한 KST 자정 행도 맞는 날에 들어오는 것 확인.
+- 파라미터 없는 호출은 코드 그대로, 변경 전(main 빌드)·후 응답 바이트 동일(웹 쿠키·앱 Bearer 둘 다).
+- 측정(로컬 `takeaseat_perf`, 예약 3만·이력 1만 매장, `next start`, 10회 중앙값): 전체 746ms·9.9MB → 한 달 63ms·274KB, 석 달 91ms·707KB, 오늘 이후 42ms, 단건 28ms, 고객별 63ms(인덱스 없음, 3번에서).
 
 ## 기획: 예약을 보고 있는 달만 불러오기 (`claude/plan-reservations-range`, 기획만·코드 변경 없음)
 > 2026-12-09 성능 점검 후속. `GET /api/reservations` 가 기간 구분 없이 매장 예약 전부 + 변경 이력 전부를 내려준다. 예약 3만 건 매장에서 로컬 620~830ms(관계 6개마다 id 3만 개 IN 목록, `perf/web-bottlenecks` 측정). 데이터가 쌓일수록 느려진다.

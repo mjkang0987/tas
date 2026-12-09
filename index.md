@@ -298,7 +298,7 @@ NextAuth 5.0 설정. Google·Kakao·Naver OAuth 지원.
 
 | 파일 | 엔드포인트 | 메서드 | 권한 | 설명 |
 |------|-----------|-------|------|------|
-| `reservations.ts` | `/api/reservations` | GET/POST/PUT/PATCH(staff) / DELETE(manager) | - | 예약 CRUD + 상태 변경. legacyId↔CUID 변환. 신규/취소/노쇼/삭제/변경 시 Slack 알림(`notifySlackForStore`). DELETE=영구삭제(매니저 이상). **`publicToken` 있는 건(예약페이지 유입)은 삭제 시 `DeletedBooking` 흔적을 트랜잭션으로 남긴다** — 고객 관리 링크가 404로 죽지 않게[^39] |
+| `reservations.ts` | `/api/reservations` | GET/POST/PUT/PATCH(staff) / DELETE(manager) | - | 예약 CRUD + 상태 변경. legacyId↔CUID 변환. **GET 조회 파라미터**(`features/reservations/listQuery.ts`, #337): 없음=예약 전부+이력 전부(iOS·안드로이드 앱이 씀, 앱 달 단위 판까지 모양 고정) · `from`/`to`=그 기간(양끝 포함, `to` 생략=끝 없음, 최대 400일, `{reservations}`만) · `id`=예약 하나+그 이력(`{reservation, history}`, 없거나 남의 매장 404) · `customerId`=그 고객 전 기간(없는 고객은 빈 목록). 섞으면·형식 틀리면 400. 기간 끝은 **`to` 다음 날 자정 미만**으로 비교 — `lte <to>T00:00` 이면 자정이 아닌 시각으로 들어간 행(성능 DB 시드 등)이 그 날에서 빠진다. 신규/취소/노쇼/삭제/변경 시 Slack 알림(`notifySlackForStore`). DELETE=영구삭제(매니저 이상). **`publicToken` 있는 건(예약페이지 유입)은 삭제 시 `DeletedBooking` 흔적을 트랜잭션으로 남긴다** — 고객 관리 링크가 404로 죽지 않게[^39] |
 | `customers.ts` | `/api/customers` | GET/PUT/POST(staff) / DELETE(owner) | - | GET 조회, PUT 다건 upsert, **POST 단건 저장(신규 고객→예약 레이스 방지)**, DELETE 고객 삭제 = **익명 처리**(오너 전용, 0023): 이름 "삭제된 고객"·연락처·메모·적립금·병합/변경 이력 삭제, `deletedAt` 기록, **예약(시술 내역·매출)은 남김**(메모·네이버 링크·관리 링크만 비움), **받은 금액이 기록된 적립금 충전 이력도 남김**(매출). POST/PUT 은 삭제된 고객을 되살리지 않는다(409/건너뜀). 클라이언트는 `deleted` 고객을 customerMap 에 두고 고르는 목록(`isSelectableCustomer`)에서만 뺀다 — 빼면 새 고객 번호(최댓값+1)가 재사용된다 |
 | `customers-merge.ts` | `/api/customers/merge` | POST | staff | 고객 병합 (예약·포인트·태그 이전) |
 | `customer-merge-skip.ts` | `/api/customer-merge-skip` | GET·POST | staff | 병합 제안 '건너뛰기' 기록[^36] |
