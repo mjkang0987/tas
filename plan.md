@@ -24,6 +24,99 @@
   `/api/reservations`(601ms)·`/api/customers`(104ms)는 그대로 — 기획 2번 이후 과제.
 - 남은 위험(낮음): 첫 조회 실패 뒤 토스트를 무시하고 빈 화면에서 예약을 만들면 고객 매칭이 안 돼 같은 번호 고객이 새로 생길 수 있다(서버는 번호 중복을 막지 않음).
 
+## 기획: 예약을 보고 있는 달만 불러오기 (`claude/plan-reservations-range`, 기획만·코드 변경 없음)
+> 2026-12-09 성능 점검 후속. `GET /api/reservations` 가 기간 구분 없이 매장 예약 전부 + 변경 이력 전부를 내려준다. 예약 3만 건 매장에서 로컬 620~830ms(관계 6개마다 id 3만 개 IN 목록, `perf/web-bottlenecks` 측정). 데이터가 쌓일수록 느려진다.
+> 기준안(지시자): **기본은 보고 있는 달만 불러온다.** 달 단위로 안 되는 곳은 아래 API 안과 구현 순서로 메운다.
+
+### 지금 불러오는 것
+- 서버 `server/api/reservations.ts` GET: `reservation.findMany({where:{storeId}})`(조건 없음) + `reservationHistory.findMany({where:{storeId}})`(조건 없음). 응답 `{reservations, history}`.
+- **같은 전체 조회가 SSR에서도 한 번 더 돈다.** `server/page-data/index.ts` `loadPageData` 를 `pages/index.tsx`·`settings.tsx`·`address.tsx` 의 `getServerSideProps` 가 부르고(예약·이력·고객 전부), 결과가 HTML(`__NEXT_DATA__`)에 실린다. 그 뒤 `_app.tsx` 가 `/api/reservations` 를 또 부른다. 첫 화면에서 전체 조회 2번 + 그 크기만큼의 HTML.
+- 전체 재조회 경로: 네이버 동기화 뒤(`useNaverBookingSync.ts` `reloadStoreData`), 고객 병합 뒤(`CustomerDetail.tsx`, `useCustomerMergeSuggestion.ts`), 알림에서 맵에 없는 예약을 열 때(`NotificationCenter.tsx`).
+- 클라는 전부 zustand `reservationMap`(날짜키→예약 배열)·`reservationHistory` 한 덩어리에 넣고 모든 화면이 여기서 계산한다. 탭 복귀·주기 재조회는 없다(네이버 자동 동기화 1시간 주기 뒤 재조회만).
+
+### 사용처 분류 (달 단위로 바꿨을 때)
+| 분류 | 사용처 | 달 단위로 되나 |
+|---|---|---|
+| 보이는 기간 | 일·3일·주 타임라인(`Timeline`, `Calendar`), 월(`Month`), 오른쪽 예약 목록(`ReservationListSection`, 일·월 합계), 매출 하루 상세(`RevenueDailyDetailModal`) | 됨. 주·3일이 달 경계를 걸치면 두 달 |
+| 그 날만 | 시간 겹침 검사 `findOverlap`(생성·수정·드래그·네이버 충돌 확인), 오늘 곧 시작하는 예약(`features/notifications/upcoming.ts`) | 됨. 대상 날짜의 달을 보장하면 됨. 오늘이 속한 달은 항상 불러둔다 |
+| 1년 | 연 보기(`Year`, 달별 건수·매출) | 안 됨 → 서버 요약 |
+| 고른 기간(최대 365일) | 매출 화면·엑셀(`RevenueSection`, `utils/revenue*.ts`, `REVENUE_MAX_RANGE_DAYS=365`) | 안 됨 → 기간 조회 |
+| 고객 전 기간 | 고객 상세 방문 이력·노쇼 수(`CustomerDetail`), 주소록 고객별 건수·최근 시술(`pages/address.tsx`), 병합 제안 요약(`merge-suggestion.ts`, `useCustomerMergeSuggestion`, `CustomerMergeSuggestionModal`, `AddressContent`), **첫 방문일 `syncCustomerFirstVisitDates`**(맵이 바뀔 때마다 모든 고객 값을 덮어씀, "신규" 표시·매출 신규/재방문 판정에 쓰임) | 안 됨 → 고객별 조회·서버 집계 |
+| 오늘 이후 전부 | 서비스 카탈로그 수정 시 예약 일괄 반영(`calendarStoreServiceHelpers.ts`, 오늘 이후 active·미결제만), 네이버 담당자 겹침 감지(`detectConflictsFromStore`, 지금은 전 날짜) | 안 됨 → `from=오늘` 조회 또는 서버로 |
+| 예약 하나 찾기 | 알림 클릭(`NotificationCenter`, `NaverSyncNotification`), 안내 메시지(`ReservationMessageLayer`), 적립금 이력의 관련 예약(`CustomerDetail`, `PointManageSection`), 선택된 예약 id(`pages/index·settings·mypage`) | 맵에 없으면 단건 조회 |
+| 매장 전 기간 건수 | 담당자 영구 삭제 확인창의 예약 수(`AssigneeManageSection`) | 서버 건수 |
+| 변경 이력 | 예약 상세의 이력 레이어·이전 담당자 복원(`ReservationDetail.tsx`)만 씀 | 상세를 열 때 그 예약 것만 |
+| 쓰기 | 낙관적 갱신(`calendarStore.ts`, `calendarStoreReservationHelpers.ts`), 고객 삭제·담당자 삭제 시 맵 전체 익명화·미지정화 | 불러온 범위만 고치면 됨(서버가 실제 처리) |
+- 헤더 검색은 고객만 찾는다(예약 안 봄). 네이버 중복 판정은 서버가 DB 전체 `naverBookingId` 로 한다(영향 없음).
+- 함정: 새 예약 임시 번호가 `맵 전체 최댓값+1`(`useReservationCreateForm.ts`). 부분 맵이면 안 불러온 달의 진짜 번호와 겹칠 수 있고, 저장 뒤 `mapReservationIds` 가 그 번호를 바꿀 때 엉뚱한 예약을 건드릴 위험. 임시 번호를 음수 등 서버 번호와 겹칠 수 없는 범위로 바꾼다.
+- 게스트 모드(로그인 전, `localStorage` 스냅샷)는 서버 조회가 아니다. 쓸 때마다 맵 전체로 스냅샷을 다시 쓴다(`calendarStoreHelpers.ts` `syncReservationState`). **게스트는 지금처럼 전체를 유지하고, 서버 모드에서 부분 맵이 스냅샷 쓰기로 흘러가지 않게 막는다**(흘러가면 게스트 데이터 유실).
+
+### 앱(iOS·안드로이드) 하위 호환
+- iOS `TASService.fetchReservations()`(`api/reservations`, 파라미터 없음)를 달력·고객·매출·서비스 화면이 각자 부르고 `history` 도 쓴다. 안드로이드 `ServerStore.load()` 도 파라미터 없이 받아 `reservations`·`history` 를 통째로 스냅샷에 둔다.
+- **파라미터 없는 호출은 앱이 달 단위로 옮길 때까지만 지금 응답(전체 + 이력) 그대로 둔다.** 실사용 앱 다운로드 사용자가 없으므로 두 앱의 달 단위 판이 올라가면 제거한다(결정 7). 새 동작은 파라미터가 있을 때만. 앱 전환은 각 저장소 별도 작업(웹 서버가 먼저 배포된 뒤).
+
+### API 안 (전부 가산, 기존 호출 무변경)
+- `GET /api/reservations?from=YYYY-MM-DD&to=YYYY-MM-DD`: `date` 가 그 사이(양끝 포함)인 예약만, **`history` 없음.** `to` 생략 시 끝 없음(오늘 이후 전부 용). 날짜 형식 틀리면 400, 기간 상한(안: 400일) 넘으면 400. 날짜 비교는 저장 규칙과 같게 ``new Date(`${d}T00:00:00`)``(횡단 규칙 1).
+- `GET /api/reservations?id=<번호>`: 예약 하나 + 그 예약의 이력. 없으면 404. 알림·메시지·적립금 이력에서 맵에 없는 예약을 열 때, 예약 상세 이력 레이어를 열 때.
+- `GET /api/reservations?customerId=<번호>`: 그 고객 전 기간 예약(고객 상세·병합 화면).
+- 연 보기 요약(결정 3): `GET /api/reservations/summary?year=YYYY` → 달별 건수·매출(지금 `Year` 가 쓰는 계산을 서버로). 매출 계산 규칙이 클라 `utils/revenue.ts` 에 있으므로 순수 함수로 `features/` 에 두고 양쪽이 같이 쓴다.
+- 고객 집계: `GET /api/customers` 응답에 고객별 `firstVisitDate`(서버 계산), 건수(예약·취소·완료·노쇼), 마지막 방문, 최근 시술. 클라의 `syncCustomerFirstVisitDates` 덮어쓰기를 없애고 서버 값을 믿는다.
+- 담당자 예약 수: `GET /api/assignees` 에 건수 추가 또는 삭제 확인창이 따로 묻기.
+- 셀렉트는 계속 `reservationSelect`(횡단 규칙 2).
+
+### 클라 캐시·재조회 규칙 (달 단위)
+- 스토어에 `loadedMonths`(불러온 `YYYY-MM` 집합)와 `ensureMonths(from, to)` 하나. 화면은 보이는 기간을 넘기기만 한다.
+  - 일·월: 그 달. 주·3일: 걸친 달 모두(최대 2개). 오늘이 속한 달은 항상(곧 시작하는 예약·겹침 검사).
+  - 보이는 달 앞뒤 한 달씩(±1) 미리 받는다(결정 2). 이미 받은 달은 다시 받지 않는다.
+  - 날짜를 다른 달로 옮기는 수정·새 예약 날짜 선택 시 그 달을 먼저 `ensure` 하고 겹침 검사.
+- 받은 달은 그 달의 날짜키를 통째로 갈아끼운다(낙관적으로 넣어둔 것과 섞여도 서버 값이 이김). 쓰는 중(저장 대기) 예약은 덮지 않는다: 안드로이드 `ServerStore` 가 하는 "받는 동안 생긴 변경은 새 데이터 위에 다시" 와 같은 방식.
+- 무효화: 네이버 동기화 뒤·고객 병합 뒤·알림 재조회는 지금의 "전체 다시 받기" 대신 **불러온 달을 비우고 보이는 달만 다시** 받는다.
+- 탭 복귀(`visibilitychange` 로 보이게 될 때) 보이는 달을 다시 받는다(결정 5). 지금은 없는 동작.
+- 매출 화면 기간 조회는 달력 맵에 섞지 않고 화면 안에서만 들고 있는다(1년치가 달력 맵에 쌓이면 다시 전체가 된다).
+
+### DB 인덱스
+- 기간 조회: `Reservation @@index([storeId, date])` 이미 있음. 추가 불필요.
+- 이력: `ReservationHistory` 에 **인덱스가 하나도 없다**(지금 `storeId` 조회도 전체 스캔). 예약별 이력 조회용 `@@index([reservationId])` 필요.
+- 고객별 조회: `Reservation` 에 `customerId` 인덱스 없음. `@@index([storeId, customerId])` 후보.
+- `perf/web-bottlenecks` 에서 FK 인덱스가 전체 조회의 IN 목록 쿼리를 오히려 느리게 했다(0.6s→1.4s). 그래서 **로컬 성능 DB(`takeaseat_perf`)에서 바뀐 조회 기준으로 `EXPLAIN ANALYZE` 전후를 재고 넣는다.** `takeaseat`(실제 매장 복사본)는 쓰지 않는다.
+- 운영 적용은 가산만: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 를 Supabase 에서 수동 선적용 → 코드 배포. 인덱스가 없어도 코드는 동작(느릴 뿐)하므로 배포 순서 사고 위험은 낮다.
+
+### 구현 순서 (이슈 단위, 각각 `main` 에서 분기·PR 하나)
+> 원칙: **서버 가산 → 화면을 하나씩 "전체 맵이 없어도 되게" 옮김 → 마지막에 초기 로드를 달 단위로 전환.** 전환 전까지는 전체 맵이 그대로 있으므로 중간 배포가 어느 단계에서 멈춰도 안전하다.
+1. **SSR 중복 전체 조회 제거**(먼저 단독 배포, 결정 8): `index`·`settings`·`address` 의 `loadPageData` 가 예약·이력을 싣지 않게(`_app` 조회와 겹침). 단독으로도 첫 화면이 빨라진다. 주소록은 6번 전까지 `_app` 맵을 기다리게.
+2. **서버: 기간·단건·고객별 조회 파라미터**(`from`/`to`/`id`/`customerId`) + 입력 검증. 검증 함수는 `features/` 순수 모듈로 두고 테스트.
+3. **인덱스 측정·마이그레이션**(`ReservationHistory.reservationId`, `Reservation(storeId, customerId)`). 로컬 `takeaseat_perf` 로 전후 수치. 빨라질 때만 넣는다. 운영은 PM이 수치를 보여주고 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`(결정 9).
+4. **서버: 고객 집계 + 첫 방문일 서버 계산**, 클라 `syncCustomerFirstVisitDates` 제거. 첫 방문일 규칙은 지금 클라 `getFirstVisitDateByCustomer` 를 순수 함수로 옮겨 양쪽 같은 결과(테스트).
+5. **고객 화면 전환**: 고객 상세·주소록·병합 제안을 고객별 조회·서버 집계로.
+6. **예약 하나 찾기 전환**: 알림·메시지·적립금 이력·선택된 예약을 "맵에 없으면 단건 조회"로. 이력은 상세를 열 때 받는다.
+7. **매출·연 보기 전환**: 매출 화면·엑셀은 기간 조회, 연 보기는 서버 요약.
+8. **오늘 이후 전체가 필요한 곳 전환**: 서비스 일괄 반영(`from=오늘` 조회 후 계산, 또는 서버가 직접), 네이버 담당자 겹침 감지(`from=오늘`), 담당자 예약 수(서버 건수). 임시 예약 번호 음수화.
+9. **전환**: `_app` 초기 로드를 `ensureMonths(보이는 달 ±1 + 오늘 달)` 로, 재조회 경로를 달 무효화로, 탭 복귀 시 보이는 달 재조회. 게스트 모드는 그대로 전체, 스냅샷 쓰기 경로에 서버 모드 차단.
+10. **앱**: iOS·안드로이드가 달 단위 호출로 옮김(각 저장소).
+11. **전체 응답 제거**: 두 앱의 달 단위 판이 올라간 뒤 서버의 파라미터 없는 전체 응답(예약 전부 + 이력 전부)을 없앤다. 웹·앱 어디에도 무파라미터 호출이 남지 않았는지 확인 뒤.
+
+### 위험
+- **첫 방문일·"신규" 표시가 틀어짐**: 부분 맵에서 클라가 첫 방문일을 계산해 서버에 저장까지 하면(고객 PUT) 잘못된 값이 DB에 남는다. 4번이 9번보다 반드시 먼저.
+- **게스트 스냅샷 유실**: 부분 맵이 스냅샷 쓰기로 흘러가면 로컬 데이터가 지워진다. 9번에서 서버 모드 차단을 테스트로 고정.
+- **임시 번호 충돌**: 위 함정. 8번에서 처리, 9번보다 먼저.
+- **안 불러온 달 예약이 겹침 검사에서 빠짐**: 다른 달로 옮길 때 `ensure` 를 빠뜨리면 겹침을 못 잡는다. 겹침 검사 진입점(`findOverlap` 호출 4곳)에서 대상 달 보장을 강제.
+- **달 이동마다 로딩**: 앞뒤 한 달을 미리 받으므로(결정 2) 한 달씩 넘길 때는 즉시. 여러 달을 건너뛰면 그 달은 받는 동안 로딩.
+- **앱 하위 호환**: 11번 전까지 파라미터 없는 응답 모양을 바꾸면 앱이 깨진다. 2번에서 무파라미터 경로를 테스트로 고정하고 11번에서 테스트와 함께 지운다.
+- 측정 한계: 운영 데이터 분포(매장당 예약 수)는 이번에 보지 않았다(운영 DB 접근 안 함). 근거는 `perf/web-bottlenecks` 의 운영 요청 로그 p50(웹 328ms, 앱 232ms)과 로컬 성능 DB 수치뿐.
+
+### 결정됨 (지시자, 2026-12-09)
+1. **기간 단위**: 보고 있는 달. 주·3일이 달 경계를 걸치면 두 달.
+2. **이웃 달 미리 받기**: 보이는 달 앞뒤 한 달씩(±1) 미리 받는다.
+3. **연 보기**: 서버 요약 API(`/api/reservations/summary?year=`).
+4. **첫 방문일·신규 판정**: 서버 계산값이 정답. 지금 클라 규칙(`getFirstVisitDateByCustomer`)을 그대로 옮긴다.
+5. **탭 복귀 재조회**: 추가. 탭으로 돌아오면 보이는 달을 다시 받는다.
+6. **매출 최대 기간**: 365일 유지.
+7. **옛 앱용 전체 응답**: 실사용 앱 다운로드 사용자가 없다. 파라미터 없는 전체 응답은 iOS·안드로이드 달 단위 판을 올릴 때까지만 두고 그 뒤 제거(구현 순서 11번).
+8. **SSR 중복 제거(1번)**: 먼저 단독 배포.
+9. **인덱스**: 로컬 `takeaseat_perf` 에서 측정해 빨라질 때만 넣는다. 운영 적용은 PM이 측정 결과를 보여주고 사용자 허락을 받은 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 실행.
+
+---
+
 ## PR 대기 — 웹 느린 곳 (`perf/web-bottlenecks`, v0.69.3)
 > 지시자 2026-12-08 "세 플랫폼 실제로 느린 곳 찾아 개선". 웹만. 근거: Cloud Run 요청 로그 7~14일 + 로컬 테스트 DB(`takeaseat_perf`, 10매장·예약 30만).
 
