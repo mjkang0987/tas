@@ -36,11 +36,12 @@
 ## PR 대기 — 예약 조회 인덱스 (`claude/issue-resv-indexes`, #340, v0.70.1, #339 위에 쌓음)
 > 아래 기획의 구현 순서 3번. 스키마 인덱스 2개 + 마이그레이션 `0028_reservation_lookup_indexes`(멱등). 코드 변경 없음.
 
-- 넣은 것: `ReservationHistory @@index([reservationId])`(단건 `?id=` 이력), `Reservation @@index([storeId, customerId])`(고객별 `?customerId=`).
-- 측정(로컬 `takeaseat_perf`, 매장 예약 3만·이력 1만, 전 매장 이력 10만, `EXPLAIN ANALYZE` 7회 중앙값 / API `next start`·Bearer 10회 중앙값 3벌):
-  - 단건 이력 쿼리 15~19ms → 0.13ms(이력 전체 Seq Scan → 예약 유니크 + 새 인덱스 Nested Loop). API 는 18~28ms 로 전후 같음(이 크기에선 고정 비용이 대부분). 이력 Seq Scan 은 **전 매장** 이력 수에 비례해 늘므로 운영에서 더 의미가 크다.
-  - 고객별 쿼리 25~39ms → 0.5ms(매장 예약 3만 Bitmap Scan + Hash Join → 고객 10명 × 새 인덱스). API 36~63ms → 27~35ms.
-  - 전체(파라미터 없음)·한 달 조회: **계획 동일**(새 인덱스를 안 탄다), API 전체 전 615~765ms·후 600~660ms, 한 달 전 41~53ms·후 37~45ms 로 차이는 잡음 범위. 지난번처럼 느려지지 않음.
+- 넣은 것: `ReservationHistory @@index([reservationId])`(단건 `?id=` 이력), `Reservation @@index([customerId])`(고객별 `?customerId=`).
+  - 기획 후보는 `(storeId, customerId)` 였는데 `customerId` 단독으로 바꿨다. 고객 병합(`customers-merge`·`unmerge`)·고객 삭제·손님 예약 조회(`book/[slug]/lookup`)가 `customerId` 만으로 예약을 찾는데, 앞 열이 `storeId` 인 인덱스는 그 조회를 못 받친다(로컬 PG18 은 skip scan 으로 받쳤지만 운영 버전에서 되는지는 확인 안 함). 고객 id 는 cuid 라 매장 조건이 없어도 좁혀진다. 고객별 조회 쿼리 시간은 둘이 같았다(0.5ms).
+- 측정(로컬 `takeaseat_perf`, 매장 예약 3만·이력 1만, 전 매장 예약 30만·이력 10만):
+  - `EXPLAIN ANALYZE` 7회 중앙값: 단건 이력 15~19ms → 0.13ms(이력 전체 Seq Scan → 예약 유니크 + 새 인덱스 Nested Loop), 고객별 25~39ms → 0.57ms(매장 예약 3만 Bitmap Scan + Hash Join → 고객 10명 × 새 인덱스), 전체 예약·전체 이력·한 달은 **계획 동일**(새 인덱스를 안 탄다).
+  - API(`next start`, 앱 Bearer, 10회 중앙값, 인덱스 없음/있음을 같은 시간대에 3번 번갈아): 전체 716·620·615ms ↔ 690·611·624ms(차이 없음, 지난번처럼 느려지지 않음), 고객별 57·43·44ms ↔ 28·31·34ms, 단건 47·26·18ms ↔ 29·22·23ms(이 크기에선 고정 비용이 대부분이라 잡음 범위), 한 달 68·43·44ms ↔ 50·47·47ms(계획 동일, 잡음). 측정 중 머신 부하(load 25~49)가 높아 API 수치는 흔들렸다.
+  - 단건 이력 Seq Scan 은 **전 매장** 이력 수에 비례해 늘므로 운영에서 데이터가 쌓일수록 차이가 커진다.
 - 넣지 않은 것: 전체 조회용 `ReservationHistory(storeId, createdAt)` — 이력 1만 정렬 10~20ms 로 전체 600ms 중 작은 몫이고, 전체 응답은 앱 전환 뒤 없앨 예정(11번). 자식 테이블 FK 인덱스는 지난번 결과대로 안 건드림.
 - 운영: PM이 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 2줄(PR 본문)을 Supabase 에 선적용. 인덱스가 없어도 코드는 동작(느릴 뿐).
 
@@ -97,7 +98,7 @@
 ### DB 인덱스
 - 기간 조회: `Reservation @@index([storeId, date])` 이미 있음. 추가 불필요.
 - 이력: 예약별 이력 조회용 `ReservationHistory @@index([reservationId])` 추가(#340). `storeId` 전체 조회는 여전히 Seq Scan(넣지 않은 이유는 위 #340 절).
-- 고객별 조회: `Reservation @@index([storeId, customerId])` 추가(#340).
+- 고객별 조회: `Reservation @@index([customerId])` 추가(#340, 후보였던 `(storeId, customerId)` 대신. 이유는 위 #340 절).
 - `perf/web-bottlenecks` 에서 FK 인덱스가 전체 조회의 IN 목록 쿼리를 오히려 느리게 했다(0.6s→1.4s). 그래서 **로컬 성능 DB(`takeaseat_perf`)에서 바뀐 조회 기준으로 `EXPLAIN ANALYZE` 전후를 재고 넣는다.** `takeaseat`(실제 매장 복사본)는 쓰지 않는다.
 - 운영 적용은 가산만: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 를 Supabase 에서 수동 선적용 → 코드 배포. 인덱스가 없어도 코드는 동작(느릴 뿐)하므로 배포 순서 사고 위험은 낮다.
 
@@ -105,7 +106,7 @@
 > 원칙: **서버 가산 → 화면을 하나씩 "전체 맵이 없어도 되게" 옮김 → 마지막에 초기 로드를 달 단위로 전환.** 전환 전까지는 전체 맵이 그대로 있으므로 중간 배포가 어느 단계에서 멈춰도 안전하다.
 1. **SSR 중복 전체 조회 제거**(먼저 단독 배포, 결정 8): `index`·`settings`·`address` 의 `loadPageData` 가 예약·이력을 싣지 않게(`_app` 조회와 겹침). 단독으로도 첫 화면이 빨라진다. 주소록은 6번 전까지 `_app` 맵을 기다리게.
 2. **서버: 기간·단건·고객별 조회 파라미터**(`from`/`to`/`id`/`customerId`) + 입력 검증. 검증 함수는 `features/` 순수 모듈로 두고 테스트.
-3. **인덱스 측정·마이그레이션**(`ReservationHistory.reservationId`, `Reservation(storeId, customerId)`). 로컬 `takeaseat_perf` 로 전후 수치. 빨라질 때만 넣는다. 운영은 PM이 수치를 보여주고 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`(결정 9).
+3. **인덱스 측정·마이그레이션**(`ReservationHistory.reservationId`, `Reservation(storeId, customerId)` → 실제로는 `Reservation(customerId)`, #340). 로컬 `takeaseat_perf` 로 전후 수치. 빨라질 때만 넣는다. 운영은 PM이 수치를 보여주고 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`(결정 9).
 4. **서버: 고객 집계 + 첫 방문일 서버 계산**, 클라 `syncCustomerFirstVisitDates` 제거. 첫 방문일 규칙은 지금 클라 `getFirstVisitDateByCustomer` 를 순수 함수로 옮겨 양쪽 같은 결과(테스트).
 5. **고객 화면 전환**: 고객 상세·주소록·병합 제안을 고객별 조회·서버 집계로.
 6. **예약 하나 찾기 전환**: 알림·메시지·적립금 이력·선택된 예약을 "맵에 없으면 단건 조회"로. 이력은 상세를 열 때 받는다.

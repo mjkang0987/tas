@@ -393,7 +393,7 @@ NextAuth 5.0 설정. Google·Kakao·Naver OAuth 지원.
 - **`@prisma/adapter-pg`**: PostgreSQL driver adapter (`server/db/prisma.ts`·seed 스크립트에서 `PrismaPg` 사용)
 - import 경로: `../../client/prisma/generated/prisma/client` (generated 클라이언트)
 - **마이그레이션**: `server/prisma/migrations/`. 빈 DB에서도 `prisma migrate deploy`로 전체 재생 가능(히스토리/`db push` 드리프트는 `202606120002_replay_drift_repair`가 멱등 구문으로 보정). 배포는 `pnpm prisma:deploy`, 시드는 `pnpm prisma:seed`(→`server/prisma/seed.mjs`)
-- **인덱스는 로컬 성능 DB(`takeaseat_perf`)에서 전후를 재고 넣는다.** 자식 테이블 FK 인덱스(`ReservationPaymentEntry.reservationId` 등)는 전체 예약 조회의 id 수만 개 IN 목록 쿼리를 오히려 느리게 했다(0.6s→1.4s, `perf/web-bottlenecks`) → 없음. `ReservationHistory(reservationId)`·`Reservation(storeId, customerId)` 는 단건·고객별 조회용으로 쟀을 때 쿼리 15ms→0.1ms·30ms→0.5ms, 전체 조회 계획 불변이라 넣었다(#340). 운영 적용은 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 수동 선적용.
+- **인덱스는 로컬 성능 DB(`takeaseat_perf`)에서 전후를 재고 넣는다.** 자식 테이블 FK 인덱스(`ReservationPaymentEntry.reservationId` 등)는 전체 예약 조회의 id 수만 개 IN 목록 쿼리를 오히려 느리게 했다(0.6s→1.4s, `perf/web-bottlenecks`) → 없음. `ReservationHistory(reservationId)`·`Reservation(customerId)` 는 단건·고객별 조회용으로 쟀을 때 쿼리 15ms→0.1ms·30ms→0.6ms, 전체 조회 계획 불변이라 넣었다(#340). 고객 쪽을 `(storeId, customerId)` 로 하지 않은 건 병합·삭제·손님 예약 조회가 `customerId` 만으로 찾기 때문. 운영 적용은 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 수동 선적용.
 - **PostgreSQL 12+ 필요**: 일부 마이그레이션이 트랜잭션 내 `ALTER TYPE ... ADD VALUE IF NOT EXISTS` 사용
 
 ### 핵심 모델 관계
