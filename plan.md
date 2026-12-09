@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 중 — 첫 화면 SSR 중복 전체 조회 제거 (`feature/ssr-dedupe-reservations`)
+## PR 대기 — 첫 화면 SSR 중복 전체 조회 제거 (`feature/ssr-dedupe-reservations`, #334, v0.69.4)
 > 기획 PR #333 "예약을 보고 있는 달만 불러오기" 구현 순서 1번. 지시자 결정 8: 먼저 단독 배포.
 
 - 문제: `index`·`settings`·`address` 의 `getServerSideProps` 가 `loadPageData` 로 예약 전부·이력 전부·고객 전부를 읽어 `__NEXT_DATA__` 에 싣고,
@@ -19,7 +19,10 @@
 - 첫 조회 실패: 전엔 SSR 데이터가 남아 화면이 찼지만 이제 빈 화면이 된다 → 새로고침 버튼 토스트(8초). 실패를 화면에 계속 붙잡는 배너·쓰기 차단은 넣지 않았다.
   SSR 과 API 가 같은 DB 를 같은 쿼리로 읽어 한쪽만 실패하는 경우가 드물고, 전에도 SSR 이 실패하면 페이지 자체가 500 이었다.
 - 게스트(로컬 모드): SSR 은 원래 빈 배열이었고 `_app` 이 로컬 스냅샷으로 채운다 → 영향 없음 확인.
-- 측정: 로컬 `takeaseat_perf`(10매장·예약 30만, `default-store` 예약 3만·이력 1만·고객 3천), `next build && next start`, 첫 HTML 크기·응답 시간 전후.
+- 측정(로컬 `takeaseat_perf`, 10매장·예약 30만, 측정 매장 예약 3만·이력 1만·고객 3천, `next start`, 10회 중앙값):
+  첫 HTML `/` 11.6MB(gzip 385KB)·747ms → 41KB(gzip 9KB)·9ms, `/address` 같음, `/settings/revenue` 1273ms → 8ms. 화면 이동 데이터 요청 71B·5ms.
+  `/api/reservations`(601ms)·`/api/customers`(104ms)는 그대로 — 기획 2번 이후 과제.
+- 남은 위험(낮음): 첫 조회 실패 뒤 토스트를 무시하고 빈 화면에서 예약을 만들면 고객 매칭이 안 돼 같은 번호 고객이 새로 생길 수 있다(서버는 번호 중복을 막지 않음).
 
 ## PR 대기 — 웹 느린 곳 (`perf/web-bottlenecks`, v0.69.3)
 > 지시자 2026-12-08 "세 플랫폼 실제로 느린 곳 찾아 개선". 웹만. 근거: Cloud Run 요청 로그 7~14일 + 로컬 테스트 DB(`takeaseat_perf`, 10매장·예약 30만).
