@@ -8,9 +8,7 @@ import {useCalendarStore} from '../store/calendarStore';
 
 import {computeTargetDerived} from '../utils/calendarDerived';
 
-import {groupByDate, Reservation, ReservationHistoryEntry} from '../utils/reservations';
-
-import {Customer, toCustomerMap} from '../utils/customers';
+import {groupByDate, Reservation} from '../utils/reservations';
 
 import {Calendar} from '../components/calendar/views/Calendar';
 
@@ -22,7 +20,7 @@ import {ReservationListSection} from '../components/calendar/views/ReservationLi
 import {CustomerDetail} from '../components/calendar/overlays/CustomerDetail';
 
 
-import {getPageSession, loadPageData} from '../lib/page-data';
+import {getPageSession} from '../lib/page-data';
 import {SeoHead} from '../components/ui/SeoHead';
 import {LandingContent} from '../components/landing/LandingContent';
 import {LANDING_DESCRIPTION} from '../lib/seo';
@@ -42,11 +40,8 @@ const MAIN_TOUR_STEPS: TourStep[] = [
     {targetId: 'tour-notify', title: '알림', description: '곧 시작하는 예약·고객 예약 요청·네이버 알림·만료 임박 쿠폰/회원권이 여기에 모여요.'},
 ];
 
+// 예약·고객·이력은 SSR 로 싣지 않는다 — `_app` 이 같은 것을 API 로 받아 스토어에 채운다(전엔 두 번 조회).
 type HomeProps = {
-    reservations: Reservation[];
-    customers: Customer[];
-    history: ReservationHistoryEntry[];
-    storageMode: 'remote' | 'local';
     /**
      * 익명 첫 방문 — 캘린더 대신 소개 화면을 서버렌더한다.
      * 크롤러가 루트에서 받는 것이 앱 셸이 아니라 색인 가능한 내용이 되게 하려는 것이다.
@@ -54,7 +49,7 @@ type HomeProps = {
     landing?: boolean;
 };
 
-const Home: NextPage<HomeProps> = (props) => {
+const Home = () => {
     const resolveReservationsByIds = (reservationMap: ReturnType<typeof groupByDate>, reservationIds: number[]) => {
         const allReservations = Object.values(reservationMap).flat();
         return reservationIds
@@ -64,8 +59,6 @@ const Home: NextPage<HomeProps> = (props) => {
     const aside = useCalendarStore((s) => s.aside);
     const target = useCalendarStore((s) => s.target);
     const curr = useMemo(() => computeTargetDerived(target), [target]);
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
-    const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
     const selectedReservationIds = useCalendarStore((s) => s.selectedReservations);
     const closeReservationDetail = useCalendarStore((s) => s.closeReservationDetail);
     const openReservationDetailFromCustomer = useCalendarStore((s) => s.openReservationDetailFromCustomer);
@@ -74,7 +67,6 @@ const Home: NextPage<HomeProps> = (props) => {
     const restoreReservation = useCalendarStore((s) => s.restoreReservation);
     const deleteReservation = useCalendarStore((s) => s.deleteReservation);
     const reservationHistory = useCalendarStore((s) => s.reservationHistory);
-    const setReservationHistory = useCalendarStore((s) => s.setReservationHistory);
     const customerMap = useCalendarStore((s) => s.customerMap);
     const reservationMap = useCalendarStore((s) => s.reservationMap);
     const reservationListFilter = useCalendarStore((s) => s.reservationListFilter);
@@ -89,16 +81,6 @@ const Home: NextPage<HomeProps> = (props) => {
         () => resolveReservationsByIds(reservationMap, selectedReservationIds),
         [reservationMap, selectedReservationIds]
     );
-
-    useEffect(() => {
-        if (props.storageMode === 'local') {
-            return;
-        }
-
-        setReservationMap(groupByDate(props.reservations));
-        setCustomerMap(toCustomerMap(props.customers));
-        setReservationHistory(props.history);
-    }, [props.storageMode, props.reservations, props.customers, props.history, setReservationMap, setCustomerMap, setReservationHistory]);
 
     useEffect(() => {
         if (selectedReservations.length > 0) {
@@ -223,7 +205,7 @@ const Landing: NextPage = () => {
  * 루트는 두 화면을 겸한다 — 로그인·게스트는 캘린더, 익명 첫 방문은 소개.
  * `Home` 안에서 early return 하면 훅 순서가 깨지므로 컴포넌트 자체를 갈라 놓는다.
  */
-const HomePage: NextPage<HomeProps> = (props) => (props.landing ? <Landing/> : <Home {...props}/>);
+const HomePage: NextPage<HomeProps> = (props) => (props.landing ? <Landing/> : <Home/>);
 
 export default HomePage;
 
@@ -278,23 +260,10 @@ export const getServerSideProps: GetServerSideProps<HomeProps> = async (ctx) => 
         // 15KB 페이지를 캐시해서 얻는 것보다 오너 화면이 소개 페이지로 바뀌는 쪽이 훨씬 비싸다.
         return {
             props: {
-                reservations: [],
-                customers: [],
-                history: [],
-                storageMode: 'local',
                 landing: !isGuest,
             }
         };
     }
 
-    const data = await loadPageData(session.storeId);
-
-    return {
-        props: {
-            reservations: data.reservations,
-            customers: data.customers,
-            history: data.history,
-            storageMode: 'remote',
-        }
-    };
+    return {props: {}};
 };

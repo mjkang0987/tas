@@ -14,6 +14,7 @@ import styled from 'styled-components';
 
 import {GlobalStyle} from '../styles/globalStyle';
 import {useCalendarStore} from '../store/calendarStore';
+import {useToastStore} from '../store/toastStore';
 import type {ServiceItem} from '../utils/services';
 import type {Assignee} from '../utils/assignees';
 import type {StoreSettings} from '../utils/storeSettings';
@@ -342,6 +343,9 @@ function AppContent({Component, pageProps}: AppContentProps) {
             return;
         }
 
+        // 세션이 매장 없이 먼저 오면 위 로컬 분기가 빈 데이터로 준비 완료를 찍는다. 서버 조회가 끝날 때까지 다시 가린다 —
+        // 페이지 SSR 이 데이터를 싣지 않아, 안 가리면 그동안 "등록된 데이터가 없습니다"가 보인다.
+        setReservationsReady(false);
         Promise.all([
             fetch('/api/store'),
             fetch('/api/reservations'),
@@ -412,6 +416,8 @@ function AppContent({Component, pageProps}: AppContentProps) {
             })
             .catch(() => {
                 // Keep the current in-memory data if loading fails.
+                // 페이지 SSR 이 데이터를 싣지 않으므로 실패하면 화면이 비어 보인다 — 데이터가 사라진 게 아니라고 알린다.
+                useToastStore.getState().show('매장 정보를 불러오지 못했습니다.', 'error', {label: '새로고침', onClick: () => window.location.reload(), key: 'boot-load-failed'});
                 setReservationsReady(true);
             });
     }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setMessageSettings, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
@@ -446,7 +452,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 <title>{SITE_TITLE}</title>
             </Head>
             <GlobalStyle/>
-            <LayoutComponent isLanding={isLanding}>
+            <LayoutComponent isLanding={isLanding} inert={isBooting}>
                 <Component {...pageProps} />
             </LayoutComponent>
             {isBooting && (
