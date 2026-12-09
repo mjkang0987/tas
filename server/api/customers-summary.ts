@@ -2,7 +2,7 @@ import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {prisma} from '../db/prisma';
 import {getApiSession, requireRole} from '../auth/api-session';
-import {loadCustomerReservationRows} from '../db/customer-aggregate';
+import {queryCustomerReservations, toCustomerReservationRows} from '../db/customer-aggregate';
 import {nowKst} from './book/booking-helpers';
 import {summarizeCustomers} from '../../client/features/customers/aggregate';
 import {parsePositiveInt} from '../../client/features/reservations/listQuery';
@@ -16,19 +16,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const session = await getApiSession(req, res);
     if (!requireRole(session, 'staff', res)) return;
     const storeId = session.storeId;
+    const today = nowKst().todayStr;
 
-    let customerCuid: string | undefined;
     const raw = req.query.customerId;
+    let customers: Array<{id: string; legacyId: number | null}>;
+    let reservations: Awaited<ReturnType<typeof queryCustomerReservations>>;
     if (raw !== undefined) {
         const customerId = typeof raw === 'string' ? parsePositiveInt(raw) : null;
         if (customerId == null) return res.status(400).json({error: 'customerId must be a positive integer'});
-        const customer = await prisma.customer.findUnique({where: {storeId_legacyId: {storeId, legacyId: customerId}}, select: {id: true}});
-        if (!customer) return res.status(200).json({today: nowKst().todayStr, customers: []});
-        customerCuid = customer.id;
+        const customer = await prisma.customer.findUnique({where: {storeId_legacyId: {storeId, legacyId: customerId}}, select: {id: true, legacyId: true}});
+        if (!customer) return res.status(200).json({today, customers: []});
+        customers = [customer];
+        reservations = await queryCustomerReservations(storeId, customer.id);
+    } else {
+        [customers, reservations] = await Promise.all([
+            prisma.customer.findMany({where: {storeId}, select: {id: true, legacyId: true}}),
+            queryCustomerReservations(storeId),
+        ]);
     }
 
-    const today = nowKst().todayStr;
-    const summary = summarizeCustomers(await loadCustomerReservationRows(storeId, customerCuid), today);
+    const summary = summarizeCustomers(toCustomerReservationRows(reservations, customers), today);
     return res.status(200).json({
         today,
         customers: Array.from(summary, ([customerId, s]) => ({customerId, ...s})),

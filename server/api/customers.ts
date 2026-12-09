@@ -6,7 +6,7 @@ import {prisma} from '../db/prisma';
 import {createWithFreeLegacyId, isUniqueConflict, nextCustomerLegacyId} from '../db/legacy-id';
 import {getApiSession, requireRole} from '../auth/api-session';
 import {dbCustomerToFrontend, frontendPaymentMethodToDb} from '../db/mappers';
-import {loadCustomerReservationRows} from '../db/customer-aggregate';
+import {queryCustomerReservations, toCustomerReservationRows} from '../db/customer-aggregate';
 import {firstVisitDateByCustomer} from '../../client/features/customers/aggregate';
 import {notifySlackOpsError} from '../notify/slack';
 import type {Customer, PointHistoryType} from '../../client/features/customers/model';
@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'GET') {
         if (!requireRole(session, 'staff', res)) return;
 
-        const [dbCustomers, visitRows] = await Promise.all([
+        const [dbCustomers, reservations] = await Promise.all([
             prisma.customer.findMany({
                 where: {storeId: session.storeId},
                 include: {
@@ -31,11 +31,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 },
                 orderBy: {legacyId: 'asc'},
             }),
-            loadCustomerReservationRows(session.storeId),
+            queryCustomerReservations(session.storeId),
         ]);
 
         // 첫 방문일은 저장된 칸이 아니라 예약으로 계산한다 — 칸은 화면이 예약을 바꿀 때마다 써 넣던 값이라 어긋날 수 있다.
-        const firstVisit = firstVisitDateByCustomer(visitRows);
+        const firstVisit = firstVisitDateByCustomer(toCustomerReservationRows(reservations, dbCustomers));
         const customers = dbCustomers.map((row) => ({...dbCustomerToFrontend(row), firstVisitDate: firstVisit.get(row.legacyId!) ?? null}));
         return res.status(200).json({customers});
     }
