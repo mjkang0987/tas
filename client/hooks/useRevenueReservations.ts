@@ -57,13 +57,12 @@ export function useRevenueReservations(from: string, to: string, assigneeId: num
         return () => { cancelled = true; };
     }, [remote, from, to, assigneeId, mode, priorKey, tick]);
 
-    const serverReady = remote && range?.key === rangeKey && prior?.key === priorKey;
-    const localPrior = useMemo(
-        () => (serverReady ? null : getPriorVisitDates(Object.values(storeMap).flat(), from, assigneeId, mode)),
-        [serverReady, storeMap, from, assigneeId, mode],
-    );
-
-    return remote && range?.key === rangeKey && prior?.key === priorKey
+    const server = remote && range?.key === rangeKey && prior?.key === priorKey
         ? {reservationMap: range.map, priorVisitDates: prior.dates}
-        : {reservationMap: storeMap, priorVisitDates: localPrior ?? new Map()};
+        : null;
+    const local = useMemo(
+        () => (server ? null : {reservationMap: storeMap, priorVisitDates: getPriorVisitDates(Object.values(storeMap).flat(), from, assigneeId, mode)}),
+        [server, storeMap, from, assigneeId, mode],
+    );
+    return server ?? local!;
 }
