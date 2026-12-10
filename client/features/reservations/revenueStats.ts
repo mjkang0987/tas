@@ -1,6 +1,6 @@
-import type {PaymentMethod, Reservation, ReservationChannel, ReservationMap} from './reservations';
-import {getReservationRevenue, isRevenuePaymentMethod} from './reservations';
-import {parseServiceString, sumPrice} from './services';
+import type {PaymentMethod, Reservation, ReservationChannel, ReservationMap} from './model';
+import {getReservationRevenue, isRevenuePaymentMethod} from './model';
+import {parseServiceString, sumPrice} from '../services/model';
 
 interface RevenueItem {
     reservationId: number;
@@ -102,7 +102,7 @@ export function resolveRevenue(reservation: Reservation): number {
     return getReservationRevenue(resolvePrice(reservation.service, reservation.price), reservation.paymentEntries);
 }
 
-function matchAssignee(assigneeId: number | null | undefined, targetAssigneeId: number | null): boolean {
+export function matchAssignee(assigneeId: number | null | undefined, targetAssigneeId: number | null): boolean {
     if (targetAssigneeId == null) return true;
     // 0 = 캘린더 '미지정' — 카드 거르기(`calendarAssigneeId === 0 ? !assigneeId`)와 같은 기준
     if (targetAssigneeId === 0) return !assigneeId;
@@ -214,12 +214,38 @@ export function getMonthlyRevenue(
     return {days, total, count};
 }
 
+/**
+ * 고객별로 `beforeDateKey` 전(그 날 제외) 마지막 매출 대상 예약 날짜. 매출 신규/재방문 판정에 쓴다:
+ * 기간 안에 대상 예약이 있는 고객은 기간 시작 전 대상 예약이 없으면 신규, 있으면 재방문이고 이 날짜가 '이전 방문'이다.
+ * 서버(`/api/reservations/summary?priorVisitsBefore=`)와 게스트(로컬 맵)가 같이 쓴다.
+ */
+export function getPriorVisitDates(
+    reservations: Iterable<Reservation>,
+    beforeDateKey: string,
+    assigneeId: number | null,
+    filterMode: RevenueFilterMode
+): Map<number, string> {
+    const result = new Map<number, string>();
+    for (const reservation of reservations) {
+        if (reservation.date >= beforeDateKey) continue;
+        if (!isRevenueReservationTarget(reservation, assigneeId, filterMode)) continue;
+        const current = result.get(reservation.customerId);
+        if (!current || reservation.date > current) result.set(reservation.customerId, reservation.date);
+    }
+    return result;
+}
+
+/**
+ * `priorVisitDates` 는 `getPriorVisitDates(…, startDateKey, …)` 값 — 맵이 기간만 들고 있어도 신규/재방문을 셀 수 있게.
+ * 생략하면 맵에서 계산한다(맵이 전 기간일 때만 맞다).
+ */
 export function getRevenueInsights(
     reservationMap: ReservationMap,
     startDateKey: string,
     endDateKey: string,
     assigneeId: number | null = null,
-    filterMode: RevenueFilterMode = 'completed'
+    filterMode: RevenueFilterMode = 'completed',
+    priorVisitDates: ReadonlyMap<number, string> = getPriorVisitDates(Object.values(reservationMap).flat(), startDateKey, assigneeId, filterMode)
 ): RevenueInsights {
     const start = new Date(startDateKey + 'T00:00:00');
     const end = new Date(endDateKey + 'T00:00:00');
@@ -228,22 +254,10 @@ export function getRevenueInsights(
     const assigneeTotals = new Map<number | null, RevenueAssigneeEntry>();
     const paymentTotals = new Map<PaymentMethod, number>();
     const channelTotals = new Map<ReservationChannel, number>();
-    const firstVisitByCustomer = new Map<number, string>();
     const customerIdsInRange = new Set<number>();
     let total = 0;
     let count = 0;
     let paidTotal = 0;
-
-    for (const [dateKey, reservations] of Object.entries(reservationMap)) {
-        for (const reservation of reservations) {
-            if (!isRevenueReservationTarget(reservation, assigneeId, filterMode)) continue;
-
-            const existingDate = firstVisitByCustomer.get(reservation.customerId);
-            if (!existingDate || dateKey < existingDate) {
-                firstVisitByCustomer.set(reservation.customerId, dateKey);
-            }
-        }
-    }
 
     const cursor = new Date(from);
 
@@ -293,8 +307,7 @@ export function getRevenueInsights(
     let returningCustomerCount = 0;
 
     for (const customerId of customerIdsInRange) {
-        const firstVisitDate = firstVisitByCustomer.get(customerId);
-        if (firstVisitDate && firstVisitDate >= startDateKey && firstVisitDate <= endDateKey) {
+        if (!priorVisitDates.has(customerId)) {
             newCustomerCount += 1;
         } else {
             returningCustomerCount += 1;
