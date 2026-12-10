@@ -1,5 +1,3 @@
-import {useMemo} from 'react';
-
 import {useRouter} from 'next/router';
 
 import styled from 'styled-components';
@@ -9,14 +7,12 @@ import {
     ViewType,
 } from '../../../utils/constants';
 
-import type {Reservation} from '../../../utils/reservations';
-
 import {useCalendarStore} from '../../../store/calendarStore';
 
 import {setRouter} from '../../../utils/router';
 
-import {getMonthlyRevenue} from '../../../utils/revenue';
 import {formatPrice} from '../../../utils/services';
+import {useYearSummary} from '../../../hooks/useRevenueReservations';
 
 import {Num} from './Num';
 
@@ -26,7 +22,6 @@ export const Year = () => {
     const currValue = useCalendarStore((s) => s.target);
     const setCurr = useCalendarStore((s) => s.setTargetFromDate);
     const setView = useCalendarStore((s) => s.setView);
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
     const calendarAssigneeId = useCalendarStore((s) => s.calendarAssigneeId);
     const setReservationListFilter = useCalendarStore((s) => s.setReservationListFilter);
     const reservationListFilter = useCalendarStore((s) => s.reservationListFilter);
@@ -35,28 +30,7 @@ export const Year = () => {
 
     const months = Array.from({length: 12}, (_, index) => index);
 
-    const monthlyReservations = useMemo(() => {
-        const grouped: Reservation[][] = Array.from({length: 12}, () => []);
-
-        for (const [key, list] of Object.entries(reservationMap)) {
-            const [y, m] = key.split('-').map(Number);
-            if (y === fullYear) {
-                grouped[m - 1].push(...list.filter((reservation) => (
-                    calendarAssigneeId == null || (calendarAssigneeId === 0 ? !reservation.assigneeId : reservation.assigneeId === calendarAssigneeId)
-                )));
-            }
-        }
-
-        return grouped;
-    }, [reservationMap, fullYear, calendarAssigneeId]);
-
-    // 매출은 매출 화면과 같은 집계(getMonthlyRevenue)를 쓰되 'booked' 모드 —
-    // 취소·노쇼를 뺀 확정 예약 기준이다. 'completed'(시술 완료 처리된 건)로 잡으면
-    // 완료 처리를 쓰지 않는 운영에서 늘 0원이 된다. iOS 연 뷰도 같은 기준이다.
-    const monthlyRevenue = useMemo(
-        () => months.map((m) => getMonthlyRevenue(reservationMap, fullYear, m, calendarAssigneeId ?? null, 'booked').total),
-        [months, reservationMap, fullYear, calendarAssigneeId],
-    );
+    const monthly = useYearSummary(fullYear, calendarAssigneeId ?? null);
 
     return (<StyledYear>
         {today && months.map((m) =>
@@ -70,12 +44,12 @@ export const Year = () => {
                          isToday={isTodayValue(today, +fullYear, m, today.getDate())}
                          isSelected={reservationListFilter?.type === 'month' && reservationListFilter.year === fullYear && reservationListFilter.month === m}>{m + 1}</Num>
                 </StyledMonthHeader>
-                {monthlyReservations[m].length > 0 && (
+                {monthly[m].count > 0 && (
                     <StyledMonthSummary type="button"
-                                        aria-label={`${m + 1}월 예약 ${monthlyReservations[m].length}건 보기`}
+                                        aria-label={`${m + 1}월 예약 ${monthly[m].count}건 보기`}
                                         onClick={() => setReservationListFilter({type: 'month', year: fullYear, month: m})}>
-                        <StyledMonthCount>{monthlyReservations[m].length}건</StyledMonthCount>
-                        <StyledMonthRevenue>{formatPrice(monthlyRevenue[m])}</StyledMonthRevenue>
+                        <StyledMonthCount>{monthly[m].count}건</StyledMonthCount>
+                        <StyledMonthRevenue>{formatPrice(monthly[m].revenue)}</StyledMonthRevenue>
                     </StyledMonthSummary>
                 )}
                 <StyledMonthDetail type="button"
