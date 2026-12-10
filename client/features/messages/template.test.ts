@@ -9,6 +9,7 @@ import {
     isMobileUserAgent,
     messageKindForStatusChange,
     parseMessageTemplates,
+    shouldOfferConfirmOnCreate,
     smsHref,
     templateFor,
 } from './template';
@@ -115,5 +116,22 @@ describe('messageKindForStatusChange', () => {
         expect(messageKindForStatusChange(base, {...base, status: 'noshow', date: '2026-12-06'})).toBeNull();
         // 확정대기인 채로 옮긴 것은 변경 안내가 아니다
         expect(messageKindForStatusChange({...base, status: 'requested'}, {...base, status: 'requested', date: '2026-12-06'})).toBeNull();
+    });
+});
+
+describe('shouldOfferConfirmOnCreate', () => {
+    const r = {status: 'active', date: '2026-12-10'};
+    const c = {tel: '010-1234-5678'};
+    it('오늘·앞으로의 확정 예약에 번호가 있으면 권한다', () => {
+        expect(shouldOfferConfirmOnCreate(r, c, '2026-12-10')).toBe(true);
+        expect(shouldOfferConfirmOnCreate({date: '2026-12-11'}, c, '2026-12-10')).toBe(true);
+    });
+    it('번호 없음·지난 날짜·네이버·확정 전은 권하지 않는다', () => {
+        expect(shouldOfferConfirmOnCreate(r, {tel: ''}, '2026-12-10')).toBe(false);
+        expect(shouldOfferConfirmOnCreate(r, {tel: ' - '}, '2026-12-10')).toBe(false);
+        expect(shouldOfferConfirmOnCreate(r, undefined, '2026-12-10')).toBe(false);
+        expect(shouldOfferConfirmOnCreate(r, c, '2026-12-11')).toBe(false);
+        expect(shouldOfferConfirmOnCreate({...r, naverBookingId: 'N1'}, c, '2026-12-10')).toBe(false);
+        expect(shouldOfferConfirmOnCreate({...r, status: 'requested'}, c, '2026-12-10')).toBe(false);
     });
 });
