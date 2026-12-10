@@ -8,7 +8,7 @@ import {ConfirmDialog} from '../../ui/ConfirmDialog';
 import {Emphasis} from '../../ui/Emphasis';
 import {CustomerMergeSuggestionModal} from '../../modals/CustomerMergeSuggestionModal';
 import type {Customer, CustomerMemoTag, PointHistoryEntry} from '../../../utils/customers';
-import type {Reservation, ReservationMap} from '../../../utils/reservations';
+import type {Reservation} from '../../../utils/reservations';
 import {groupByDate} from '../../../utils/reservations';
 
 import {
@@ -26,6 +26,7 @@ import {summarizeCustomerReservations} from '../../../features/customers/merge-s
 import {shouldUseLocalDb} from '../../../lib/local-db';
 import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {useCustomerReservations} from '../../../hooks/useCustomerReservations';
+import {openReservationById} from '../../../hooks/useReservationLookup';
 import {describeBenefitCoupon, describeBenefitMembership} from '../../../features/customers/benefits';
 import type {Customer as CustomerType} from '../../../utils/customers';
 import {useCalendarStore} from '../../../store/calendarStore';
@@ -95,7 +96,6 @@ const PAGE_SIZE = 5;
 
 interface CustomerDetailProps {
     customer: Customer;
-    reservationMap: ReservationMap;
     onClose: () => void;
     onReservationClick?: (reservation: Reservation) => void;
 }
@@ -114,7 +114,7 @@ function buildCustomerEditForm(customer: Customer): CustomerEditForm {
     };
 }
 
-export const CustomerDetail = ({customer, reservationMap, onClose, onReservationClick}: CustomerDetailProps) => {
+export const CustomerDetail = ({customer, onClose, onReservationClick}: CustomerDetailProps) => {
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
     const [isPointHistoryOpen, setIsPointHistoryOpen] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
@@ -216,11 +216,8 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
     const visibleList = customerReservations.slice(0, visibleCount);
     const hasMore = visibleCount < customerReservations.length;
     const pointHistories = [...(customer.pointHistories ?? [])].reverse();
-    const allReservations = useMemo(() => Object.values(reservationMap).flat(), [reservationMap]);
     const handlePointHistoryClick = (entry: PointHistoryEntry) => {
-        if (!entry.relatedReservationId || !onReservationClick) return;
-        const reservation = allReservations.find((r) => r.id === entry.relatedReservationId);
-        if (reservation) onReservationClick(reservation);
+        if (entry.relatedReservationId && onReservationClick) void openReservationById(entry.relatedReservationId, onReservationClick);
     };
     const displayMemoTags = isEditing ? editForm.memoTags : (customer.memoTags ?? []);
     const today = useMemo(() => {

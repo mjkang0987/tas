@@ -338,7 +338,6 @@ const MyPage: NextPage<MyPageProps> = ({linkedProviders}) => {
             )}
             {selectedCustomerId !== null && storeCustomerMap[selectedCustomerId] && (
                 <CustomerDetail customer={storeCustomerMap[selectedCustomerId]}
-                                reservationMap={storeReservationMap}
                                 onReservationClick={openReservationDetailFromCustomer}
                                 onClose={() => setSelectedCustomerId(null)}/>
             )}

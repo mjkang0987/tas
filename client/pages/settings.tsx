@@ -271,7 +271,6 @@ const Settings: NextPage<SettingsProps> = ({storageMode}) => {
             ))}
             {selectedCustomerId !== null && storeCustomerMap[selectedCustomerId] && (
                 <CustomerDetail customer={storeCustomerMap[selectedCustomerId]}
-                                reservationMap={storeReservationMap}
                                 onReservationClick={openReservationDetailFromCustomer}
                                 onClose={() => setSelectedCustomerId(null)}/>
             )}
