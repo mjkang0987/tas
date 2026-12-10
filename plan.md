@@ -5,17 +5,27 @@
 
 ---
 
-## 진행 — 예약 하나 찾기 전환 (`claude/issue-resv-find-one`, v0.72.0)
+## PR 대기 — 예약 하나 찾기 전환 (`claude/issue-resv-find-one`, #348, v0.71.1)
 > 아래 기획의 구현 순서 6번. 전체 맵은 그대로(9번에서 끊음). "맵에 있으면 맵, 없으면 `GET /api/reservations?id=`" 라 어느 단계에서 멈춰도 안전. 게스트는 서버 요청 없이 지금 계산 그대로.
 
-- 손댈 곳
-  - 알림: `NotificationCenter`(맵에 없으면 전체 재조회 → 단건), `NaverSyncNotification`(맵에 없으면 아무 일 없음 → 단건).
-  - 안내 메시지: `ReservationMessageLayer` 의 새로고침 뒤 남겨 둔 제안(맵에 없으면 버림 → 단건으로 찾아 띄움).
-  - 적립금 이력의 관련 예약: `CustomerDetail`, `PointManageSection`. `CustomerDetail` 의 `reservationMap` prop 은 이걸로 마지막 사용처가 없어져 지운다(호출하는 `pages/index·settings·mypage·address`, `NotificationCenter`).
-  - 선택된 예약 id: 페이지는 선택 번호를 맵에서 찾는다(`resolveReservationsByIds`). 그래서 **상세를 여는 store 동작(`openReservationDetail`·`FromCustomer`)이 맵에 없는 예약을 맵에 넣는다**(서버 모드만, 이미 있으면 맵 값 우선). 9번에서 고객 상세의 서버 목록(맵 밖 예약)을 눌러도 열린다. 헤더의 네이버 충돌 클릭이 이미 같은 방식(맵에 끼워 넣기)이다.
-  - 변경 이력: `ReservationDetail` 이 열릴 때 `?id=` 로 그 예약 이력만 받는다(서버 모드). 받기 전·실패·게스트는 넘겨받은 스토어 이력. 받은 뒤 이 화면에서 생긴 이력(낙관적)은 요청 시작 이후 시각의 스토어 이력만 덧붙이고, 저장이 끝나면 다시 받는다(5번 `useReservationsSettledTick`).
-- 방식: 순수 모듈 `features/reservations/lookup.ts`(맵에서 찾기·없을 때만 넣기·이력 합치기) + 테스트, 훅 `hooks/useReservationLookup.ts`(`lookupReservation`·`useReservationHistory`).
-- 알려진 한계: 맵에 끼워 넣은 예약은 9번의 달 단위 맵에서 "안 불러온 달의 낱개" 로 남는다(그 달을 받으면 통째로 갈아끼워져 사라짐). 알림 재조회가 하던 "다른 새 예약도 함께 들어옴" 은 없어진다(9번 무효화 규칙이 맡음).
+- 한 것
+  - 순수 모듈 `features/reservations/lookup.ts`(맵에서 번호로 찾기·없을 때만 넣기·상세 이력 합치기) + 테스트. 훅 `hooks/useReservationLookup.ts`: `lookupReservation`(맵 → 서버 모드면 `?id=` → 맵에 넣기), `openReservationById`(못 찾으면 알림 문구), `useReservationHistory`.
+  - 맵에 넣는 곳은 store 동작 `rememberReservation` 하나(서버 모드만, 이미 있으면 맵 값 우선). 상세를 여는 `openReservationDetail`·`FromCustomer`, 헤더의 상세 열기(알림·병합 제안·네이버 충돌)가 이걸 쓴다. 페이지(`index·settings·mypage`)는 선택 번호를 맵에서 찾으므로(`resolveReservationsByIds`) 고칠 것이 없었다 — 여는 쪽이 맵에 넣는다. 9번에서 고객 상세의 서버 목록(맵 밖 예약)을 눌러도 열린다.
+  - 알림: `NotificationCenter` 예약 요청(맵에 없으면 **전체 재조회 → 단건**), `NaverSyncNotification`(맵에 없으면 아무 일 없음 → 단건, 못 찾으면 알림 문구).
+  - 적립금 이력의 관련 예약: `CustomerDetail`, `PointManageSection`, 같은 패턴인 주소록 펼친 행 `AddressCustomerRecharge` 까지. `CustomerDetail`·`AddressCustomerRecharge` 의 예약 prop(`reservationMap`·`customerReservations`)은 마지막 사용처가 없어져 지웠다.
+  - 안내 메시지: `ReservationMessageLayer` 의 새로고침 뒤 남겨 둔 제안이 맵에 없으면 버리던 것을 단건으로 찾아 띄운다.
+  - 예약 상세 이력: 열 때 그 예약 것만 `?id=`(서버 모드). 받기 전·실패·게스트는 스토어 이력. 이 예약 이력이 늘면(수정·취소 등) 저장이 끝난 뒤 다시 받고, 그 사이엔 요청 이후 생긴 스토어 이력을 덧붙인다. 방금 단건 조회로 연 예약은 그 응답의 이력을 10초 안에 한 번 재사용(요청 1번).
+- 검증(로컬 `takeaseat_perf`, `default-store` 예약 30,074, `next dev` 127.0.0.1:3100, 브라우저 창에 남아 있던 사장 세션)
+  - 맵에서 예약 3번을 빼고 고객 상세 → 적립금 이력 클릭: `?id=3` **1건만**, 상세·"변경 이력 (2)"(DB 2건) 열림, 맵에 다시 들어감.
+  - 화면 로드 뒤 DB에 온라인 신청(900001)을 넣고 알림 종 → 요청 클릭: `?id=900001` **1건만**(전체 재조회 없음), 상세 열림, 달력 12/20 에도 표시. 확정 → 새로고침 뒤 "안내 보내기" 제안. 상세에서 가격·담당자 변경 → "변경 이력 (1)", 저장 뒤 `?id=` 한 번 다시 받고 중복 없음.
+  - 게스트: 로그아웃하지 않고 이 탭의 게스트 판정 플래그만 잠깐 빼서 상세 열기 → `?id=` 요청 0건, 맵 밖 예약을 열어도 맵에 안 섞임, 이력은 스토어 값.
+  - 확인 못 함: 네이버 알림 클릭(같은 `openReservationById` 경로, 시드에 네이버 확정 알림 없음), 남겨 둔 안내 제안의 "맵에 없는" 경우(새로고침 뒤 맵이 전부라 재현 불가), 실제 게스트 세션.
+- 알려진 한계
+  - 맵에 넣은 예약은 9번의 달 단위 맵에서 "안 불러온 달의 낱개" 로 남는다(그 달을 받으면 통째로 갈아끼워져 사라짐). 알림 재조회가 하던 "다른 새 예약도 함께 들어옴" 은 없어진다(9번 무효화 규칙이 맡음).
+  - 지운 예약이 저장이 끝나기 전(약 300ms + 저장) 고객별 서버 목록에 남아 있을 때 누르면 맵에 다시 들어갈 수 있다.
+- 발견(이번 범위 밖)
+  - `ReservationDetail` 의 `latestKnownAssigneeId`("이전 담당자 복원")는 main 에서도 아무 데서도 안 쓰는 죽은 코드다(그래서 이력만 받으면 됐다).
+  - 주소록 고객 상세 위에 연 예약 상세(z-index 150)에서 "예약전환"·확인창(140)이 상세 아래에 깔려 안 보인다. z-index 는 이번에 안 건드렸다.
 
 ## PR 대기 — 새 예약 저장 직후 안내 보내기 제안 (`claude/issue-notify-offer-on-create-405433`, v0.70.0)
 > 기획 "예약 안내를 무료로 두고 덜 깜빡하게"(`claude/plan-free-notify-b2e87d`) 단계별 구현 2번. 안 1·위험 4·결정 1·5.
@@ -180,7 +190,7 @@
 3. **인덱스 측정·마이그레이션**(`ReservationHistory.reservationId`, `Reservation(storeId, customerId)` → 실제로는 `Reservation(customerId)`, #340). 로컬 `takeaseat_perf` 로 전후 수치. 빨라질 때만 넣는다. 운영은 PM이 수치를 보여주고 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`(결정 9).
 4. **서버: 고객 집계 + 첫 방문일 서버 계산**(#342), 클라 `syncCustomerFirstVisitDates` 제거. 첫 방문일 규칙은 지금 클라 규칙을 순수 함수로 옮겨 양쪽 같은 결과(테스트). 실제로 화면이 쓰던 건 `getFirstVisitDateByCustomer` 가 아니라 `syncCustomerFirstVisitDates` 규칙이었다(위 #342 절).
 5. **고객 화면 전환**: 고객 상세·주소록·병합 제안을 고객별 조회·서버 집계로.
-6. **예약 하나 찾기 전환**: 알림·메시지·적립금 이력·선택된 예약을 "맵에 없으면 단건 조회"로. 이력은 상세를 열 때 받는다.
+6. **예약 하나 찾기 전환**(#348): 알림·메시지·적립금 이력·선택된 예약을 "맵에 없으면 단건 조회"로. 이력은 상세를 열 때 받는다.
 7. **매출·연 보기 전환**: 매출 화면·엑셀은 기간 조회, 연 보기는 서버 요약.
 8. **오늘 이후 전체가 필요한 곳 전환**: 서비스 일괄 반영(`from=오늘` 조회 후 계산, 또는 서버가 직접), 네이버 담당자 겹침 감지(`from=오늘`), 담당자 예약 수(서버 건수). 임시 예약 번호 음수화.
 9. **전환**: `_app` 초기 로드를 `ensureMonths(보이는 달 ±1 + 오늘 달)` 로, 재조회 경로를 달 무효화로, 탭 복귀 시 보이는 달 재조회. 게스트 모드는 그대로 전체, 스냅샷 쓰기 경로에 서버 모드 차단.
