@@ -173,7 +173,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     };
 
     const hint = !isMobile
-        ? 'PC에서는 문자·카카오톡 버튼이 글을 복사해요. 휴대폰 문자나 카카오톡에 붙여 넣어 주세요.'
+        ? 'PC에서는 문자·카카오톡 버튼이 글을 복사해요. 휴대폰에서 열면 바로 보낼 수 있어요.'
         : [
             tel ? '' : '고객 전화번호가 없어요. 문자 앱에서 받는 사람을 골라 주세요.',
             canShare ? '카카오톡은 공유 창에서 카카오톡을 고른 뒤 손님을 골라 주세요.' : '카카오톡 버튼은 글을 복사해요. 카카오톡에 붙여 넣어 주세요.',
