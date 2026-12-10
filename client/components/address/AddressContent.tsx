@@ -10,6 +10,7 @@ import {
 } from '../../features/customers/merge-suggestion';
 import type {MergeSelection} from '../../features/customers/merge-suggestion';
 import {CustomerMergeSuggestionModal} from '../modals/CustomerMergeSuggestionModal';
+import {loadCustomerReservations} from '../../hooks/useCustomerReservations';
 import {AddressCustomerRow} from './AddressCustomerRow';
 import {EMPTY_TEXT, StyledEmpty as StyledEmptyBase} from '../settings/settings-styles';
 import {InputWrap} from '../ui/Input';
@@ -24,9 +25,6 @@ type CustomerStats = {
 
 type AddressContentProps = {
     filteredCustomers: Customer[];
-    reservationsByCustomer: Record<number, Reservation[]>;
-    /** 날짜 키 예약 맵. 병합 레이어가 예약 건수·최근 예약을 낼 때 쓴다 */
-    reservationMap: Record<string, Reservation[]>;
     editingId: number | null;
     tagColors: string[];
     tagInput: string;
@@ -56,8 +54,6 @@ type AddressContentProps = {
 
 export function AddressContent({
     filteredCustomers,
-    reservationsByCustomer,
-    reservationMap,
     editingId,
     tagColors,
     tagInput,
@@ -96,16 +92,20 @@ export function AddressContent({
         });
     }, []);
 
-    const openMergeLayer = useCallback(() => {
-        if (selectedIds.size < 2) return;
+    const [openingMerge, setOpeningMerge] = useState(false);
+
+    const openMergeLayer = useCallback(async () => {
+        if (selectedIds.size < 2 || openingMerge) return;
 
         const ids = [...selectedIds];
         const customers = ids.map((id) => filteredCustomers.find((c) => c.id === id)).filter(Boolean) as Customer[];
         if (customers.length !== ids.length) return;
 
         // 기준 고객 기본값은 자동 제안과 같은 규칙을 쓴다(`selectManualMergeTarget`).
-        // 두 경로가 다른 기본값을 내놓으면 같은 고객을 두고 판단이 갈린다.
-        const summary = summarizeCustomerReservations(ids, reservationMap);
+        // 두 경로가 다른 기본값을 내놓으면 같은 고객을 두고 판단이 갈린다. 고른 고객 예약만 받아 센다.
+        setOpeningMerge(true);
+        const rows = await loadCustomerReservations(ids).finally(() => setOpeningMerge(false));
+        const summary = summarizeCustomerReservations(ids, rows);
         setMergeSelection({
             // `buildMergeGroupKey` 를 쓰지 않는다 — 그 키는 "다시 띄우지 않음"
             // 기록(`customer-merge-reviewed`)의 식별자다. 같은 고객 조합을 수동으로
@@ -117,7 +117,7 @@ export function AddressContent({
             targetChoices: customers,
             targetId: selectManualMergeTarget(customers, summary),
         });
-    }, [selectedIds, filteredCustomers, reservationMap]);
+    }, [selectedIds, filteredCustomers, openingMerge]);
 
     const confirmMerge = useCallback((targetId: number) => {
         if (!mergeSelection) return;
@@ -148,7 +148,7 @@ export function AddressContent({
                         />
                     </InputWrap>
                     {selectedIds.size >= 2 && (
-                        <StyledMergeButton type="button" onClick={openMergeLayer}>병합({selectedIds.size}명)</StyledMergeButton>
+                        <StyledMergeButton type="button" onClick={() => void openMergeLayer()} disabled={openingMerge}>병합({selectedIds.size}명)</StyledMergeButton>
                     )}
                     {selectedIds.size === 1 && (
                         <StyledMergeHint>병합할 고객을 더 선택하세요</StyledMergeHint>
@@ -168,7 +168,6 @@ export function AddressContent({
             ) : (
                 <StyledItems>
                     {filteredCustomers.map((customer) => {
-                        const customerReservations = reservationsByCustomer[customer.id] || [];
                         const isEditing = editingId === customer.id;
                         const customerTags = customer.memoTags ?? [];
                         const stats = customerStats[customer.id];
@@ -177,7 +176,6 @@ export function AddressContent({
                             <AddressCustomerRow
                                 key={customer.id}
                                 customer={customer}
-                                customerReservations={customerReservations}
                                 customerTags={customerTags}
                                 searchTerm={searchTerm}
                                 matchedTags={matchedTagsByCustomer[customer.id] ?? []}
@@ -207,7 +205,6 @@ export function AddressContent({
             )}
             {mergeSelection && (
                 <CustomerMergeSuggestionModal selection={mergeSelection}
-                                              reservationMap={reservationMap}
                                               merging={false}
                                               onMerge={confirmMerge}
                                               onSkip={closeMergeLayer}
