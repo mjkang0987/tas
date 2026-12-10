@@ -1,5 +1,3 @@
-import {useEffect, useMemo, useState} from 'react';
-
 import {useRouter} from 'next/router';
 
 import styled from 'styled-components';
@@ -13,10 +11,8 @@ import {useCalendarStore} from '../../../store/calendarStore';
 
 import {setRouter} from '../../../utils/router';
 
-import {summarizeYear, type YearMonthSummary} from '../../../features/reservations/revenueSummary';
 import {formatPrice} from '../../../utils/services';
-import {shouldUseLocalDb} from '../../../lib/local-db';
-import {useReservationsSettledTick} from '../../../hooks/useCustomerReservations';
+import {useYearSummary} from '../../../hooks/useRevenueReservations';
 
 import {Num} from './Num';
 
@@ -26,7 +22,6 @@ export const Year = () => {
     const currValue = useCalendarStore((s) => s.target);
     const setCurr = useCalendarStore((s) => s.setTargetFromDate);
     const setView = useCalendarStore((s) => s.setView);
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
     const calendarAssigneeId = useCalendarStore((s) => s.calendarAssigneeId);
     const setReservationListFilter = useCalendarStore((s) => s.setReservationListFilter);
     const reservationListFilter = useCalendarStore((s) => s.reservationListFilter);
@@ -35,35 +30,7 @@ export const Year = () => {
 
     const months = Array.from({length: 12}, (_, index) => index);
 
-    const remote = !shouldUseLocalDb();
-    const assigneeId = calendarAssigneeId ?? null;
-    const summaryKey = `${fullYear}~${assigneeId}`;
-    const tick = useReservationsSettledTick(reservationMap, remote);
-    const [server, setServer] = useState<{key: string; months: YearMonthSummary[]} | null>(null);
-
-    // 서버 모드는 GET /api/reservations/summary?year= (맵이 바뀌면 저장이 끝난 뒤 다시). 게스트는 로컬 맵으로 같은 계산.
-    useEffect(() => {
-        if (!remote || !fullYear) return;   // 스토어 초기값 0
-        let cancelled = false;
-        const params = new URLSearchParams({year: String(fullYear)});
-        if (assigneeId != null) params.set('assigneeId', String(assigneeId));
-        fetch(`/api/reservations/summary?${params}`)
-            .then(async (response) => {
-                if (!response.ok) throw new Error(String(response.status));
-                const data = await response.json() as {months: YearMonthSummary[]};
-                if (!cancelled) setServer({key: summaryKey, months: data.months});
-            })
-            .catch((error) => console.warn('[year] 연 요약 조회 실패:', error));
-        return () => { cancelled = true; };
-    }, [remote, fullYear, assigneeId, summaryKey, tick]);
-
-    // shortcut: 받기 전·실패 시엔 스토어 맵으로 계산 — 맵이 전부인 지금은 같은 값. 9번에서 로딩 표시로 바꿀 것.
-    const serverMonths = remote && server?.key === summaryKey ? server.months : null;
-    const localMonths = useMemo(
-        () => (serverMonths ? null : summarizeYear(Object.values(reservationMap).flat(), fullYear, assigneeId)),
-        [serverMonths, reservationMap, fullYear, assigneeId],
-    );
-    const monthly = serverMonths ?? localMonths ?? [];
+    const monthly = useYearSummary(fullYear, calendarAssigneeId ?? null);
 
     return (<StyledYear>
         {today && months.map((m) =>
@@ -77,7 +44,7 @@ export const Year = () => {
                          isToday={isTodayValue(today, +fullYear, m, today.getDate())}
                          isSelected={reservationListFilter?.type === 'month' && reservationListFilter.year === fullYear && reservationListFilter.month === m}>{m + 1}</Num>
                 </StyledMonthHeader>
-                {(monthly[m]?.count ?? 0) > 0 && (
+                {monthly[m].count > 0 && (
                     <StyledMonthSummary type="button"
                                         aria-label={`${m + 1}월 예약 ${monthly[m].count}건 보기`}
                                         onClick={() => setReservationListFilter({type: 'month', year: fullYear, month: m})}>

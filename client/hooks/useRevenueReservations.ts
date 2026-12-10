@@ -1,10 +1,11 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useMemo} from 'react';
 
 import {shouldUseLocalDb} from '../lib/local-db';
 import {useCalendarStore} from '../store/calendarStore';
-import {groupByDate, type Reservation, type ReservationMap} from '../utils/reservations';
-import {getPriorVisitDates, type RevenueFilterMode} from '../utils/revenue';
-import {useReservationsSettledTick} from './useCustomerReservations';
+import {groupByDate, type Reservation, type ReservationMap} from '../features/reservations/model';
+import {getPriorVisitDates, type RevenueFilterMode} from '../features/reservations/revenueStats';
+import {summarizeYear, type YearMonthSummary} from '../features/reservations/revenueSummary';
+import {useServerJson} from './useServerJson';
 
 interface RevenueReservations {
     /** 기간 예약(서버 모드) 또는 스토어 맵(게스트·받기 전·실패). 기간 밖 날짜로 계산하지 않는다. */
@@ -22,47 +23,34 @@ interface RevenueReservations {
 export function useRevenueReservations(from: string, to: string, assigneeId: number | null, mode: RevenueFilterMode): RevenueReservations {
     const storeMap = useCalendarStore((s) => s.reservationMap);
     const remote = !shouldUseLocalDb();
-    const tick = useReservationsSettledTick(storeMap, remote);
+    const priorParams = new URLSearchParams({priorVisitsBefore: from, to, mode});
+    if (assigneeId != null) priorParams.set('assigneeId', String(assigneeId));
 
-    const rangeKey = `${from}~${to}`;
-    const priorKey = `${rangeKey}~${assigneeId}~${mode}`;
-    const [range, setRange] = useState<{key: string; map: ReservationMap} | null>(null);
-    const [prior, setPrior] = useState<{key: string; dates: ReadonlyMap<number, string>} | null>(null);
+    const range = useServerJson<{reservations: Reservation[]}>(remote ? `/api/reservations?from=${from}&to=${to}` : null);
+    const prior = useServerJson<{priorVisits: Record<string, string>}>(remote ? `/api/reservations/summary?${priorParams}` : null);
 
-    useEffect(() => {
-        if (!remote) return;
-        let cancelled = false;
-        fetch(`/api/reservations?from=${from}&to=${to}`)
-            .then(async (response) => {
-                if (!response.ok) throw new Error(String(response.status));
-                const data = await response.json() as {reservations: Reservation[]};
-                if (!cancelled) setRange({key: rangeKey, map: groupByDate(data.reservations)});
-            })
-            .catch((error) => console.warn('[revenue] 기간 예약 조회 실패:', error));
-        return () => { cancelled = true; };
-    }, [remote, from, to, rangeKey, tick]);
+    return useMemo(() => (range && prior
+        ? {
+            reservationMap: groupByDate(range.reservations),
+            priorVisitDates: new Map(Object.entries(prior.priorVisits).map(([id, date]) => [Number(id), date])),
+        }
+        : {reservationMap: storeMap, priorVisitDates: getPriorVisitDates(Object.values(storeMap).flat(), from, assigneeId, mode)}
+    ), [range, prior, storeMap, from, assigneeId, mode]);
+}
 
-    useEffect(() => {
-        if (!remote) return;
-        let cancelled = false;
-        const params = new URLSearchParams({priorVisitsBefore: from, to, mode});
-        if (assigneeId != null) params.set('assigneeId', String(assigneeId));
-        fetch(`/api/reservations/summary?${params}`)
-            .then(async (response) => {
-                if (!response.ok) throw new Error(String(response.status));
-                const data = await response.json() as {priorVisits: Record<string, string>};
-                if (!cancelled) setPrior({key: priorKey, dates: new Map(Object.entries(data.priorVisits).map(([id, date]) => [Number(id), date]))});
-            })
-            .catch((error) => console.warn('[revenue] 이전 방문일 조회 실패:', error));
-        return () => { cancelled = true; };
-    }, [remote, from, to, assigneeId, mode, priorKey, tick]);
+/**
+ * 연 보기 달별(0=1월) 건수·매출. 서버 모드는 `GET /api/reservations/summary?year=`, 게스트는 로컬 맵으로 같은 계산.
+ * shortcut: 받기 전·실패 시엔 스토어 맵으로 계산 — 맵이 전부인 지금은 같은 값. 9번에서 로딩 표시로 바꿀 것.
+ */
+export function useYearSummary(year: number, assigneeId: number | null): YearMonthSummary[] {
+    const storeMap = useCalendarStore((s) => s.reservationMap);
+    const params = new URLSearchParams({year: String(year)});
+    if (assigneeId != null) params.set('assigneeId', String(assigneeId));
+    // year 0 = 스토어 초기값
+    const server = useServerJson<{months: YearMonthSummary[]}>(!shouldUseLocalDb() && year ? `/api/reservations/summary?${params}` : null);
 
-    const server = remote && range?.key === rangeKey && prior?.key === priorKey
-        ? {reservationMap: range.map, priorVisitDates: prior.dates}
-        : null;
-    const local = useMemo(
-        () => (server ? null : {reservationMap: storeMap, priorVisitDates: getPriorVisitDates(Object.values(storeMap).flat(), from, assigneeId, mode)}),
-        [server, storeMap, from, assigneeId, mode],
+    return useMemo(
+        () => server?.months ?? summarizeYear(Object.values(storeMap).flat(), year, assigneeId),
+        [server, storeMap, year, assigneeId],
     );
-    return server ?? local!;
 }
