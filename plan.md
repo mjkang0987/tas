@@ -5,6 +5,18 @@
 
 ---
 
+## 진행 — 예약 하나 찾기 전환 (`claude/issue-resv-find-one`, v0.72.0)
+> 아래 기획의 구현 순서 6번. 전체 맵은 그대로(9번에서 끊음). "맵에 있으면 맵, 없으면 `GET /api/reservations?id=`" 라 어느 단계에서 멈춰도 안전. 게스트는 서버 요청 없이 지금 계산 그대로.
+
+- 손댈 곳
+  - 알림: `NotificationCenter`(맵에 없으면 전체 재조회 → 단건), `NaverSyncNotification`(맵에 없으면 아무 일 없음 → 단건).
+  - 안내 메시지: `ReservationMessageLayer` 의 새로고침 뒤 남겨 둔 제안(맵에 없으면 버림 → 단건으로 찾아 띄움).
+  - 적립금 이력의 관련 예약: `CustomerDetail`, `PointManageSection`. `CustomerDetail` 의 `reservationMap` prop 은 이걸로 마지막 사용처가 없어져 지운다(호출하는 `pages/index·settings·mypage·address`, `NotificationCenter`).
+  - 선택된 예약 id: 페이지는 선택 번호를 맵에서 찾는다(`resolveReservationsByIds`). 그래서 **상세를 여는 store 동작(`openReservationDetail`·`FromCustomer`)이 맵에 없는 예약을 맵에 넣는다**(서버 모드만, 이미 있으면 맵 값 우선). 9번에서 고객 상세의 서버 목록(맵 밖 예약)을 눌러도 열린다. 헤더의 네이버 충돌 클릭이 이미 같은 방식(맵에 끼워 넣기)이다.
+  - 변경 이력: `ReservationDetail` 이 열릴 때 `?id=` 로 그 예약 이력만 받는다(서버 모드). 받기 전·실패·게스트는 넘겨받은 스토어 이력. 받은 뒤 이 화면에서 생긴 이력(낙관적)은 요청 시작 이후 시각의 스토어 이력만 덧붙이고, 저장이 끝나면 다시 받는다(5번 `useReservationsSettledTick`).
+- 방식: 순수 모듈 `features/reservations/lookup.ts`(맵에서 찾기·없을 때만 넣기·이력 합치기) + 테스트, 훅 `hooks/useReservationLookup.ts`(`lookupReservation`·`useReservationHistory`).
+- 알려진 한계: 맵에 끼워 넣은 예약은 9번의 달 단위 맵에서 "안 불러온 달의 낱개" 로 남는다(그 달을 받으면 통째로 갈아끼워져 사라짐). 알림 재조회가 하던 "다른 새 예약도 함께 들어옴" 은 없어진다(9번 무효화 규칙이 맡음).
+
 ## PR 대기 — 새 예약 저장 직후 안내 보내기 제안 (`claude/issue-notify-offer-on-create-405433`, v0.70.0)
 > 기획 "예약 안내를 무료로 두고 덜 깜빡하게"(`claude/plan-free-notify-b2e87d`) 단계별 구현 2번. 안 1·위험 4·결정 1·5.
 
