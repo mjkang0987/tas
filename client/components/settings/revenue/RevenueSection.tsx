@@ -253,24 +253,17 @@ export const RevenueSection = ({
     }, [fromDateKey, toDateKeyValue, reservationMap, selectedAssigneeId, revenueFilterMode]);
 
     // metricReservations 는 날짜순이라 고객마다 첫 항목이 기간 안 첫 방문이다. 기간 전 대상 예약이 없으면 신규.
-    const firstEntryPerCustomer = useMemo(() => {
+    const [newCustomerEntries, returningCustomerEntries] = useMemo(() => {
         const seen = new Set<number>();
-        return metricReservations.filter((reservation) => {
-            if (seen.has(reservation.customerId)) return false;
+        const news: Reservation[] = [];
+        const returning: Reservation[] = [];
+        for (const reservation of metricReservations) {
+            if (seen.has(reservation.customerId)) continue;
             seen.add(reservation.customerId);
-            return true;
-        });
-    }, [metricReservations]);
-
-    const newCustomerEntries = useMemo(
-        () => firstEntryPerCustomer.filter((reservation) => !priorVisitDates.has(reservation.customerId)),
-        [firstEntryPerCustomer, priorVisitDates]
-    );
-
-    const returningCustomerEntries = useMemo(
-        () => firstEntryPerCustomer.filter((reservation) => priorVisitDates.has(reservation.customerId)),
-        [firstEntryPerCustomer, priorVisitDates]
-    );
+            (priorVisitDates.has(reservation.customerId) ? returning : news).push(reservation);
+        }
+        return [news, returning];
+    }, [metricReservations, priorVisitDates]);
 
     const newCustomerList = useMemo(
         () => newCustomerEntries.map((reservation) => ({

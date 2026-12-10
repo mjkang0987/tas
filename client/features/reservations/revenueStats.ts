@@ -237,17 +237,14 @@ export function getPriorVisitDates(
     return result;
 }
 
-/**
- * `priorVisitDates` 는 `getPriorVisitDates(…, startDateKey, …)` 값 — 맵이 기간만 들고 있어도 신규/재방문을 셀 수 있게.
- * 생략하면 맵에서 계산한다(맵이 전 기간일 때만 맞다).
- */
+/** `priorVisitDates` 는 `getPriorVisitDates(…, startDateKey, …)` 값 — 맵이 기간만 들고 있어도 신규/재방문을 셀 수 있게. */
 export function getRevenueInsights(
     reservationMap: ReservationMap,
     startDateKey: string,
     endDateKey: string,
-    assigneeId: number | null = null,
-    filterMode: RevenueFilterMode = 'completed',
-    priorVisitDates: ReadonlyMap<number, string> = getPriorVisitDates(Object.values(reservationMap).flat(), startDateKey, assigneeId, filterMode)
+    assigneeId: number | null,
+    filterMode: RevenueFilterMode,
+    priorVisitDates: ReadonlyMap<number, string>
 ): RevenueInsights {
     const start = new Date(startDateKey + 'T00:00:00');
     const end = new Date(endDateKey + 'T00:00:00');

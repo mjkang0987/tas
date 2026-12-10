@@ -109,15 +109,12 @@ describe('기간 맵 + 이전 방문일 = 전 기간 맵 계산', () => {
         const prior = getPriorVisitDates(all, from, assigneeId, mode);
 
         expect(getRevenueInsights(rangeMap, from, to, assigneeId, mode, prior))
-            .toEqual(getRevenueInsights(fullMap, from, to, assigneeId, mode));
-        expect(newCustomerLists(rangeMap, prior, assigneeId, mode))
-            .toEqual(oldCustomerLists(fullMap, from, to, assigneeId, mode));
-    });
-
-    it('이전 방문일을 안 주면 맵에서 계산한다(게스트 전 기간 맵)', () => {
-        const insights = getRevenueInsights(fullMap, '2026-01-01', '2026-01-31', null, 'booked');
-        expect(insights.newCustomerCount + insights.returningCustomerCount).toBeGreaterThan(0);
-        expect(insights.returningCustomerCount).toBeGreaterThan(0);
+            .toEqual(getRevenueInsights(fullMap, from, to, assigneeId, mode, getPriorVisitDates(all, from, assigneeId, mode)));
+        const old = oldCustomerLists(fullMap, from, to, assigneeId, mode);
+        expect(newCustomerLists(rangeMap, prior, assigneeId, mode)).toEqual(old);
+        // 전환 전 getRevenueInsights 는 전 기간 첫 방문일로 셌다 — 그 수(= 전환 전 목록 길이)와 같아야 한다
+        const insights = getRevenueInsights(rangeMap, from, to, assigneeId, mode, prior);
+        expect([insights.newCustomerCount, insights.returningCustomerCount]).toEqual([old.newIds.length, old.returning.length]);
     });
 });
 

@@ -16,11 +16,10 @@ export interface YearMonthSummary {
  * `assigneeId` null = 전체, 0 = 미지정.
  */
 export function summarizeYear(reservations: readonly Reservation[], year: number, assigneeId: number | null): YearMonthSummary[] {
-    const map = groupByDate(reservations.filter((r) => r.date.startsWith(`${year}-`)));
+    const inYear = reservations.filter((r) => r.date.startsWith(`${year}-`));
     const counts = Array.from({length: 12}, () => 0);
-    for (const [dateKey, list] of Object.entries(map)) {
-        counts[Number(dateKey.slice(5, 7)) - 1] += list.filter((r) => matchAssignee(r.assigneeId, assigneeId)).length;
-    }
+    for (const r of inYear) if (matchAssignee(r.assigneeId, assigneeId)) counts[Number(r.date.slice(5, 7)) - 1] += 1;
+    const map = groupByDate(inYear);
     return counts.map((count, month) => ({count, revenue: getMonthlyRevenue(map, year, month, assigneeId, 'booked').total}));
 }
 
