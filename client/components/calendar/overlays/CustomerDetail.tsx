@@ -25,6 +25,7 @@ import {findSimilarCustomers} from '../../../features/customers/similar';
 import {summarizeCustomerReservations} from '../../../features/customers/merge-suggestion';
 import {shouldUseLocalDb} from '../../../lib/local-db';
 import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
+import {useCustomerReservations} from '../../../hooks/useCustomerReservations';
 import {describeBenefitCoupon, describeBenefitMembership} from '../../../features/customers/benefits';
 import type {Customer as CustomerType} from '../../../utils/customers';
 import {useCalendarStore} from '../../../store/calendarStore';
@@ -161,10 +162,18 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
             : []
     ), [isEditing, canMergeSimilar, customerMap, customer.id, editForm.name, editForm.tel]);
 
-    // 후보마다 예약을 따로 훑지 않는다 — 예약 맵을 한 번만 지나며 건수·최근 예약을 낸다.
+    // 이 고객과 비슷한 고객의 예약은 고객별 조회로 받는다(매장 전체 맵을 훑지 않는다).
+    const reservationIds = useMemo(
+        () => [customer.id, ...similarCustomers.map((m) => m.customer.id)],
+        [customer.id, similarCustomers],
+    );
+    const reservationsByCustomer = useCustomerReservations(reservationIds);
     const similarSummary = useMemo(
-        () => summarizeCustomerReservations(similarCustomers.map((m) => m.customer.id), reservationMap),
-        [similarCustomers, reservationMap],
+        () => summarizeCustomerReservations(
+            similarCustomers.map((m) => m.customer.id),
+            similarCustomers.flatMap((m) => reservationsByCustomer[m.customer.id] ?? []),
+        ),
+        [similarCustomers, reservationsByCustomer],
     );
     const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const {data: session} = useSession();
@@ -186,21 +195,12 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
     const assigneeColorMap = useMemo(() => buildAssigneeColorMap(assignees), [assignees]);
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees), [assignees]);
 
-    const customerReservations = useMemo(() => {
-        const list: Reservation[] = [];
-
-        for (const items of Object.values(reservationMap)) {
-            for (const r of items) {
-                if (r.customerId === customer.id) {
-                    list.push(r);
-                }
-            }
-        }
-
+    const ownReservations = reservationsByCustomer[customer.id];
+    const customerReservations = useMemo(
         // 최신 순 — 최근 방문이 '더 보기' 없이 맨 위에 보이게.
-        list.sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime));
-        return list;
-    }, [reservationMap, customer.id]);
+        () => [...(ownReservations ?? [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
+        [ownReservations],
+    );
 
     // 번호가 비어 있을 때만 네이버 예약으로 가는 길을 연다.
     // 네이버예약 유입 고객은 동기화가 tel: '' 로 만들고(naver-booking-sync), 번호는 네이버
@@ -421,7 +421,6 @@ export const CustomerDetail = ({customer, reservationMap, onClose, onReservation
                                           targetChoices: [target],
                                           targetId: target.id,
                                       }}
-                                      reservationMap={reservationMap}
                                       merging={isMergingDup}
                                       onMerge={canMergeSimilar ? (targetId) => mergeIntoCustomer(targetId) : undefined}
                                       onSkip={close}
