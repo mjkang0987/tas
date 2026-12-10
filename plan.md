@@ -5,6 +5,21 @@
 
 ---
 
+## 진행 — 매출·연 보기 전환 (`claude/issue-350-resv-revenue-year`, #350, v0.72.0)
+> 아래 기획의 구현 순서 7번. 전체 맵·초기 로드는 그대로(9번). 게스트는 지금처럼 로컬 전체 맵.
+
+- 기획에 없던 의존: 매출 **신규/재방문**(`getRevenueInsights`·`RevenueSection` 의 `firstVisitByCustomer`·`prevVisitByCustomer`)이 기간 밖 **전 기간** 맵을 본다. 기간 조회만으로는 모두 "신규"가 된다.
+  - 규칙을 풀면: 기간 안에 대상 예약이 있는 고객은 **기간 시작 전 대상 예약(같은 담당자·모드 규칙)이 없으면 신규, 있으면 재방문**이고, 재방문 목록의 "이전 방문"은 **시작 전 마지막 대상 날짜**다. 그래서 고객별 "시작 전 마지막 방문일" 하나면 지금 숫자와 같다.
+  - 서버가 같은 순수 함수로 계산해 준다: `GET /api/reservations/summary?priorVisitsBefore=<from>&to=<to>&mode=booked|completed[&assigneeId=]` → `{priorVisits: {고객번호: 날짜}}`(기간에 예약이 하나라도 있는 고객만).
+- 연 보기(결정 3): `GET /api/reservations/summary?year=YYYY[&assigneeId=]` → `{year, months: [{count, revenue}] ×12}`. 건수 = 담당자만 거른 전체 상태, 매출 = `getMonthlyRevenue(..., 'booked')`(지금 `Year` 계산 그대로). `assigneeId=0` 은 미지정.
+- 순수 모듈: `utils/revenue.ts` 본문을 `features/reservations/revenueStats.ts` 로 옮기고 utils 는 재수출(`utils/reservations.ts` 와 같은 방식, 서버가 import). 새 `features/reservations/revenueSummary.ts`: `summarizeYear`, `getPriorVisitDates`, `parseReservationSummaryQuery` + 테스트.
+- 화면
+  - 매출(`RevenueSection`): 훅 `useRevenueReservations(from, to, assigneeId, mode)` — 서버 모드는 `/api/reservations?from=&to=`(맵에 섞지 않고 화면 안에서만) + 이전 방문일, 게스트는 스토어 맵과 맵에서 계산한 이전 방문일. 받기 전·실패는 스토어 맵(지금은 전부라 같은 값). 맵이 바뀌면 저장이 끝난 뒤 다시 받는다(`useCustomerReservations` 의 신호 재사용). `getRevenueInsights` 는 이전 방문일을 인자로 받는다.
+  - 엑셀: 같은 기간 맵을 넘긴다(계산 그대로).
+  - 하루 상세(`RevenueDailyDetailModal`)도 같은 기간 맵.
+  - 연 보기(`Year`): 서버 모드는 요약 API(맵 바뀌면 저장 뒤 재조회), 게스트는 `summarizeYear` 로컬.
+- 검증: 로컬 `takeaseat_perf` 만. 같은 기간(오늘 달·1년)·담당자·모드에서 전환 전 `main` 계산과 새 API·화면 숫자 비교, 엑셀 행 비교. 사장 계정 + 게스트.
+
 ## PR 대기 — 예약 하나 찾기 전환 (`claude/issue-resv-find-one`, #348, v0.71.1)
 > 아래 기획의 구현 순서 6번. 전체 맵은 그대로(9번에서 끊음). "맵에 있으면 맵, 없으면 `GET /api/reservations?id=`" 라 어느 단계에서 멈춰도 안전. 게스트는 서버 요청 없이 지금 계산 그대로.
 
