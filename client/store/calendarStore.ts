@@ -63,7 +63,7 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {messageKindForStatusChange, type MessageKind, type MessageTemplates} from '../features/messages/template';
+import {messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
 
@@ -220,7 +220,7 @@ export interface CalendarState {
     openMessageSheet: (reservationId: number, kind: MessageKind) => void;
     closeMessageSheet: () => void;
     /** 상태를 바꾼 직후 "안내 보내기"를 토스트로 제안(강제 아님) */
-    offerReservationMessage: (reservationId: number, kind: MessageKind) => void;
+    offerReservationMessage: (reservationId: number, kind: MessageKind, message?: string) => void;
     updateStoreBusinessHours: (hours: Partial<StoreSettings['businessHours']>) => void;
     updateStorePointSettings: (pointSettings: Partial<StoreSettings['pointSettings']>) => void;
     updateStoreClosedDates: (dates: string[]) => void;
@@ -699,13 +699,13 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     },
     openMessageSheet: (reservationId, kind) => set({messageSheet: {reservationId, kind}}),
     closeMessageSheet: () => set({messageSheet: null}),
-    offerReservationMessage: (reservationId, kind) => {
+    offerReservationMessage: (reservationId, kind, message) => {
         // 지운 고객에겐 보낼 곳이 없다(상세의 '안내 보내기'도 숨긴다)
         const {reservationMap, customerMap} = useCalendarStore.getState();
         const target = Object.values(reservationMap).flat().find((r) => r.id === reservationId);
         if (!target || customerMap[target.customerId]?.deleted) return;
         const done = kind === 'confirm' ? '예약을 확정했어요' : kind === 'cancel' ? '예약을 취소했어요' : '예약을 바꿨어요';
-        useToastStore.getState().show(done, 'success', {
+        useToastStore.getState().show(message ?? done, 'success', {
             label: '안내 보내기',
             onClick: () => useCalendarStore.getState().openMessageSheet(reservationId, kind),
             key: `message-${reservationId}-${kind}`,
@@ -902,7 +902,13 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             syncReservationState(nextReservationMap, useCalendarStore.getState().reservationHistory);
         }
 
+        const today = new Date();
+        const offerConfirm = shouldOfferConfirmOnCreate(reservation, useCalendarStore.getState().customerMap[reservation.customerId],
+            toDateKey(today.getFullYear(), today.getMonth(), today.getDate()));
+        const offer = (id: number) => useCalendarStore.getState().offerReservationMessage(id, 'confirm', '예약을 저장했어요');
+
         if (shouldUseLocalDb()) {
+            if (offerConfirm) offer(reservation.id);
             return;
         }
 
@@ -926,6 +932,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                             : entry)),
                     }));
                 }
+                // 서버에 들어간 뒤에만 권한다 — 실패한 예약을 안내하면 안 된다
+                if (offerConfirm) offer(savedId);
                 return savedId;
             })
             .catch((error) => {
