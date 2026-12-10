@@ -1,4 +1,4 @@
-import type {PaymentMethod, Reservation, ReservationMap} from '../reservations/model';
+import type {PaymentMethod, Reservation} from '../reservations/model';
 
 export type PointHistoryType = 'manual_add' | 'manual_subtract' | 'recharge' | 'payment_use' | 'payment_earn' | 'payment_adjust';
 
@@ -128,38 +128,6 @@ export function toCustomerMap(list: Customer[]): CustomerMap {
     }
 
     return map;
-}
-
-export function syncCustomerFirstVisitDates(customerMap: CustomerMap, reservationMap: ReservationMap): CustomerMap {
-    const firstVisitByCustomer = new Map<number, string>();
-
-    for (const [dateKey, reservations] of Object.entries(reservationMap)) {
-        for (const reservation of reservations) {
-            if (reservation.status === 'cancelled' || reservation.status === 'noshow') continue;
-            const existingDate = firstVisitByCustomer.get(reservation.customerId);
-            if (!existingDate || dateKey < existingDate) {
-                firstVisitByCustomer.set(reservation.customerId, dateKey);
-            }
-        }
-    }
-
-    return Object.fromEntries(
-        Object.entries(customerMap).map(([id, customer]) => {
-            const customerId = Number(id);
-            return [
-                customerId,
-                {
-                    ...customer,
-                    firstVisitDate: firstVisitByCustomer.get(customerId) ?? null,
-                },
-            ];
-        })
-    );
-}
-
-export function syncCustomerFirstVisitDateList(customers: Customer[], reservationMap: ReservationMap): Customer[] {
-    const nextCustomerMap = syncCustomerFirstVisitDates(toCustomerMap(customers), reservationMap);
-    return customers.map((customer) => nextCustomerMap[customer.id] ?? customer);
 }
 
 export function isNewCustomerVisit(firstVisitDate: string | null | undefined, reservationDate?: string): boolean {

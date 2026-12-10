@@ -249,6 +249,9 @@ model Reservation {
   @@unique([storeId, legacyId])
   @@unique([storeId, naverBookingId])
   @@index([storeId, date])
+  // 고객별 예약 조회(?customerId=)·고객 병합·삭제·손님 예약 조회가 customerId 만으로 찾는다.
+  // (storeId, customerId) 는 앞 열이 달라 customerId 단독 조회를 못 받친다(PG18 skip scan 전).
+  @@index([customerId])
 }
 
 // 예약페이지로 들어온 예약(publicToken 보유)을 오너가 영구 삭제했을 때 남기는 흔적.
@@ -301,6 +304,9 @@ model ReservationHistory {
   createdAt     DateTime    @default(now())
   reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   store         Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  // 예약 하나의 이력 조회(?id=). 없으면 이력 테이블 전체(모든 매장)를 훑는다.
+  @@index([reservationId])
 }
 
 model StorePointSettings {
