@@ -6,7 +6,8 @@ import {useToastStore} from '../../store/toastStore';
 import {useBookingRequests} from '../../hooks/useBookingRequests';
 import {useExpiringBenefits} from '../../hooks/useExpiringBenefits';
 import type {SyncNotification} from '../../hooks/useNaverBookingSync';
-import {groupByDate, type Reservation} from '../../utils/reservations';
+import type {Reservation} from '../../utils/reservations';
+import {openReservationById} from '../../hooks/useReservationLookup';
 import {getAssigneeColor} from '../../utils/assignees';
 import {bellIndicator, untilLabel, upcomingReservations, type UpcomingReservation} from '../../features/notifications/upcoming';
 import {daysUntil, dDayLabel, type ExpiringBenefit} from '../../features/notifications/expiring';
@@ -119,8 +120,6 @@ export const NotificationCenter = ({
     onSelectConflict,
 }: Props) => {
     const reservationMap = useCalendarStore((s) => s.reservationMap);
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
-    const setReservationHistory = useCalendarStore((s) => s.setReservationHistory);
     const customerMap = useCalendarStore((s) => s.customerMap);
     const assignees = useCalendarStore((s) => s.assignees);
     const useOnlineBooking = useCalendarStore((s) => s.useOnlineBooking);
@@ -166,24 +165,11 @@ export const NotificationCenter = ({
         setOpen(false);
     };
 
-    // 요청을 누르면 그 예약 상세 — 맵에 없으면(로드 뒤 들어온 신규 예약) 다시 불러와 찾는다.
-    const openRequestReservation = useCallback(async (legacyId: number) => {
-        const inMap = Object.values(reservationMap).flat().find((r) => r.id === legacyId);
-        if (inMap) { onSelectReservation(inMap); setOpen(false); return; }
-        try {
-            const res = await fetch('/api/reservations');
-            if (!res.ok) { toast('예약을 불러오지 못했습니다.', 'error'); return; }
-            const data = await res.json();
-            const list: Reservation[] = Array.isArray(data.reservations) ? data.reservations : [];
-            setReservationMap(groupByDate(list));
-            if (Array.isArray(data.history)) setReservationHistory(data.history);
-            const found = list.find((r) => r.id === legacyId);
-            if (found) { onSelectReservation(found); setOpen(false); return; }
-            toast('예약을 찾지 못했습니다.', 'error');
-        } catch {
-            toast('예약을 불러오지 못했습니다.', 'error');
-        }
-    }, [reservationMap, onSelectReservation, setReservationMap, setReservationHistory, toast]);
+    // 요청을 누르면 그 예약 상세 — 맵에 없으면(로드 뒤 들어온 신규 예약) 그 예약 하나만 받아 찾는다.
+    const openRequestReservation = useCallback((legacyId: number) => openReservationById(legacyId, (found) => {
+        onSelectReservation(found);
+        setOpen(false);
+    }), [onSelectReservation]);
 
     const naverCount = canUseSync ? unreadCount : 0;
     const requestCount = useOnlineBooking ? requests.length : 0;
@@ -335,7 +321,6 @@ export const NotificationCenter = ({
                                         <StyledSectionList>
                                             <NaverSyncSection notifications={notifications}
                                                               markRead={markRead}
-                                                              reservationMap={reservationMap}
                                                               onSelectReservation={onSelectReservation}
                                                               onSelectConflict={onSelectConflict}
                                                               onNavigate={close}
@@ -372,7 +357,6 @@ export const NotificationCenter = ({
 
             {detailCustomerId !== null && customerMap[detailCustomerId] && (
                 <CustomerDetail customer={customerMap[detailCustomerId]}
-                                reservationMap={reservationMap}
                                 onReservationClick={onSelectReservation}
                                 onClose={() => setDetailCustomerId(null)} />
             )}
@@ -380,7 +364,6 @@ export const NotificationCenter = ({
             {showAllNaver && (
                 <NaverNotificationModal notifications={notifications}
                                         assignees={assignees}
-                                        reservationMap={reservationMap}
                                         markRead={markRead}
                                         markAllRead={markAllRead}
                                         onSelectReservation={onSelectReservation}
