@@ -8,6 +8,7 @@ import {AddressCustomerRecharge} from './AddressCustomerRecharge';
 import {AddressCustomerReservations} from './AddressCustomerReservations';
 import {AddressCustomerSummary} from './AddressCustomerSummary';
 import {AddressCustomerTags} from './AddressCustomerTags';
+import {useCustomerReservations} from '../../hooks/useCustomerReservations';
 import type {CustomerMemoTag} from '../../utils/customers';
 
 type CustomerStats = {
@@ -20,7 +21,6 @@ type CustomerStats = {
 
 type AddressCustomerRowProps = {
     customer: Customer;
-    customerReservations: Reservation[];
     customerTags: CustomerMemoTag[];
     /** 트림된 실제 필터 검색어 — 요약 행의 이름 하이라이트에 쓴다 */
     searchTerm: string;
@@ -49,7 +49,6 @@ type AddressCustomerRowProps = {
 
 export function AddressCustomerRow({
     customer,
-    customerReservations,
     customerTags,
     searchTerm,
     matchedTags,
@@ -74,6 +73,8 @@ export function AddressCustomerRow({
     onCheck,
 }: AddressCustomerRowProps) {
     const [open, setOpen] = useState(false);
+    // 펼쳤을 때만 이 고객 예약을 받는다(고객별 조회).
+    const customerReservations = useCustomerReservations(open ? [customer.id] : [])[customer.id] ?? [];
 
     return (
         <StyledItem $open={open}>

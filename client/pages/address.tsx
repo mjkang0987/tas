@@ -11,6 +11,7 @@ import type {Reservation} from '../utils/reservations';
 import {groupByDate} from '../utils/reservations';
 import {buildAssigneeColorMap, buildAssigneeNameMap} from '../utils/assignees';
 import {buildServiceColorMap} from '../utils/services';
+import {summarizeCustomers} from '../features/customers/aggregate';
 
 import {ReservationDetail} from '../components/calendar/overlays/ReservationDetail';
 import {CustomerDetail} from '../components/calendar/overlays/CustomerDetail';
@@ -18,6 +19,7 @@ import {AddressContent} from '../components/address/AddressContent';
 import {PageHero} from '../components/ui/PageHero';
 
 import {useCalendarStore} from '../store/calendarStore';
+import {useServerCustomerSummaries} from '../hooks/useCustomerReservations';
 
 import {loadLocalDbSnapshot, subscribeLocalDb, type LocalDbSnapshot} from '../lib/local-db';
 import {getPageSession} from '../lib/page-data';
@@ -121,58 +123,18 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
     const assigneeColorMap = useMemo(() => buildAssigneeColorMap(assignees), [assignees]);
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees), [assignees]);
 
-    const reservationsByCustomer = useMemo(() => {
-        const map: Record<number, Reservation[]> = {};
-
-        for (const r of effectiveReservations) {
-            if (!map[r.customerId]) map[r.customerId] = [];
-            map[r.customerId].push(r);
-        }
-
-        return map;
-    }, [effectiveReservations]);
-
     const today = useMemo(() => {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }, []);
 
-    const customerStats = useMemo(() => {
-        const stats: Record<number, {
-            recentService: string;
-            booked: number;
-            cancelled: number;
-            completed: number;
-            noshow: number;
-        }> = {};
-
-        for (const [customerId, rList] of Object.entries(reservationsByCustomer)) {
-            const id = Number(customerId);
-            let booked = 0, cancelled = 0, completed = 0, noshow = 0;
-
-            for (const r of rList) {
-                if (r.status === 'cancelled') cancelled++;
-                else if (r.status === 'noshow') noshow++;
-                else if (r.status === 'completed') completed++;
-                else if (r.date < today) completed++;
-                else booked++;
-            }
-
-            const valid = rList
-                .filter((r) => r.status !== 'cancelled' && r.status !== 'noshow')
-                .sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime));
-
-            stats[id] = {
-                recentService: valid.length > 0 ? valid[0].service : '-',
-                booked,
-                cancelled,
-                completed,
-                noshow,
-            };
-        }
-
-        return stats;
-    }, [reservationsByCustomer, today]);
+    // 건수·최근 시술: 서버 모드는 서버 집계(`/api/customers/summary`). 게스트, 또는 받기 전·실패 시엔 같은 규칙의 순수 함수로 불러온 예약을 센다.
+    const serverStats = useServerCustomerSummaries();
+    const localStats = useMemo(
+        () => (serverStats ? null : Object.fromEntries(summarizeCustomers(effectiveReservations, today))),
+        [serverStats, effectiveReservations, today],
+    );
+    const customerStats = serverStats ?? localStats ?? {};
 
     const sortedCustomerList = useMemo(() => {
         const isKorean = (s: string) => /^[가-힣]/.test(s);
@@ -294,8 +256,6 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
             <PageHero eyebrow="CUSTOMER" subtitle="고객 정보, 예약 이력, 메모 태그를 관리합니다." />
             <AddressContent
                 filteredCustomers={filteredCustomers}
-                reservationsByCustomer={reservationsByCustomer}
-                reservationMap={reservationMap}
                 editingId={editingId}
                 tagColors={TAG_COLORS}
                 tagInput={tagInput}

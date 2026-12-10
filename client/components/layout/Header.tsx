@@ -146,7 +146,6 @@ export const Header = () => {
         merge: mergeSuggestion,
         skip: skipSuggestion,
         dismiss: dismissSuggestions,
-        reservationMap: suggestionReservationMap,
     } = useCustomerMergeSuggestion();
 
     const customerMap = useCalendarStore((s) => s.customerMap);
@@ -364,7 +363,6 @@ export const Header = () => {
             {!(canUseSync && currentConflict) && currentSuggestion && (
                 <CustomerMergeSuggestionModal key={currentSuggestion.key}
                                               selection={currentSuggestion}
-                                              reservationMap={suggestionReservationMap}
                                               merging={mergeSuggestionMerging}
                                               onMerge={mergeSuggestion}
                                               onSkip={skipSuggestion}
