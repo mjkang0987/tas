@@ -1,11 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 
-import {findReservationInMap, mergeReservationHistory, withReservation} from '../features/reservations/lookup';
+import {findReservationInMap, mergeReservationHistory} from '../features/reservations/lookup';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {useCalendarStore} from '../store/calendarStore';
+import {reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
-import {useReservationsSettledTick} from './useCustomerReservations';
 
 type ReservationById = {reservation: Reservation; history: ReservationHistoryEntry[]};
 
@@ -17,7 +16,7 @@ export async function fetchReservationById(id: number): Promise<ReservationById 
     return await response.json() as ReservationById;
 }
 
-// 방금 단건 조회로 받은 이력 — 곧바로 열리는 상세가 같은 요청을 한 번 더 보내지 않게 잠깐 쓴다.
+// 방금 단건 조회로 받은 이력 — 곧바로 열리는 상세가 같은 요청을 한 번 더 보내지 않게 한 번 쓰고 지운다.
 const PRIMED_TTL_MS = 10_000;
 const primedHistory = new Map<number, {since: number; rows: ReservationHistoryEntry[]}>();
 
@@ -38,10 +37,8 @@ export async function lookupReservation(id: number): Promise<Reservation | null>
     if (!found) return null;
     primedHistory.set(id, {since, rows: found.history});
     // 받는 사이 맵에 들어왔으면 맵 값이 이긴다
-    const {reservationMap, setReservationMap} = useCalendarStore.getState();
-    const next = withReservation(reservationMap, found.reservation);
-    if (next !== reservationMap) setReservationMap(next);
-    return findReservationInMap(next, id);
+    useCalendarStore.getState().rememberReservation(found.reservation);
+    return findReservationInMap(useCalendarStore.getState().reservationMap, id);
 }
 
 /** 번호로 찾은 예약을 연다(알림·적립금 이력 클릭). 못 찾거나 받지 못하면 알림 문구만. */
@@ -57,30 +54,37 @@ export async function openReservationById(id: number, onFound: (reservation: Res
 }
 
 /**
- * 예약 상세의 이력. 서버 모드는 열 때 그 예약 것만 `?id=` 로 받고, 저장이 끝날 때마다 다시 받는다.
+ * 예약 상세의 이력. 서버 모드는 열 때 그 예약 것만 `?id=` 로 받고, 이 예약 이력이 늘면(수정·취소 등) 저장이 끝난 뒤 다시 받는다.
  * 받기 전·실패·게스트는 넘겨받은 스토어 이력(`local`). 받은 뒤 이 화면에서 생긴 이력은 스토어 값을 덧붙인다.
  */
 export function useReservationHistory(reservationId: number, local: ReservationHistoryEntry[]): ReservationHistoryEntry[] {
     const remote = !shouldUseLocalDb();
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
-    const tick = useReservationsSettledTick(reservationMap, remote);
+    const localCount = useMemo(() => local.filter((h) => h.reservationId === reservationId).length, [local, reservationId]);
     const [server, setServer] = useState<{id: number; since: number; rows: ReservationHistoryEntry[]} | null>(() => {
         const primed = remote ? peekPrimedHistory(reservationId) : null;
         return primed && {id: reservationId, ...primed};
     });
-    const primedIdRef = useRef(server?.id ?? null);
+    // 미리 받은 이력으로 시작했으면 첫 조회를 건너뛴다(이 예약·이 이력 수일 때만)
+    const skipRef = useRef(server ? `${reservationId}:${localCount}` : null);
 
     useEffect(() => {
         if (!remote) return;
-        if (tick === 0 && primedIdRef.current === reservationId) return;
+        if (skipRef.current === `${reservationId}:${localCount}`) {
+            primedHistory.delete(reservationId);
+            return;
+        }
+        skipRef.current = null;
         let cancelled = false;
-        const since = Date.now();
-        fetchReservationById(reservationId)
-            // 404(아직 만드는 중인 새 예약 등)면 스토어 이력 그대로
-            .then((found) => { if (!cancelled && found) setServer({id: reservationId, since, rows: found.history}); })
-            .catch((error) => console.warn('[reservation-history] 예약 이력 조회 실패:', error));
+        // 저장이 끝나기 전에 받으면 방금 생긴 이력이 서버에 아직 없다
+        void reservationSavesSettled().then(() => {
+            if (cancelled) return;
+            const since = Date.now();
+            return fetchReservationById(reservationId)
+                // 404(아직 만드는 중인 새 예약 등)면 스토어 이력 그대로
+                .then((found) => { if (!cancelled && found) setServer({id: reservationId, since, rows: found.history}); });
+        }).catch((error) => console.warn('[reservation-history] 예약 이력 조회 실패:', error));
         return () => { cancelled = true; };
-    }, [remote, reservationId, tick]);
+    }, [remote, reservationId, localCount]);
 
     return useMemo(() => {
         const fresh = server?.id === reservationId ? server : null;

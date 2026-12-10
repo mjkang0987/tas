@@ -15,7 +15,7 @@ const REFETCH_DELAY_MS = 300;
  * 화면 예약 맵이 바뀐 뒤 대기 중인 저장이 끝나면 1씩 오른다 — 서버 목록을 다시 받을 신호.
  * 저장이 끝나기 전에 받으면 지운 예약·다른 고객으로 옮긴 예약이 서버 목록에 남는다.
  */
-export function useReservationsSettledTick(reservationMap: ReservationMap, enabled: boolean): number {
+function useReservationsSettledTick(reservationMap: ReservationMap, enabled: boolean): number {
     const prevMapRef = useRef(reservationMap);
     const [tick, setTick] = useState(0);
 
