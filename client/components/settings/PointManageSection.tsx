@@ -4,9 +4,9 @@ import styled from 'styled-components';
 
 import {useCalendarStore} from '../../store/calendarStore';
 import {useToastStore} from '../../store/toastStore';
+import {openReservationById} from '../../hooks/useReservationLookup';
 import type {PointHistoryEntry} from '../../utils/customers';
 import {getSelectableCustomers, sortCustomersByName} from '../../utils/customers';
-import type {Reservation} from '../../utils/reservations';
 import {formatPrice} from '../../utils/services';
 import {PageHero} from '../ui/PageHero';
 import {actionButtonStyle} from './settings-styles';
@@ -24,7 +24,6 @@ export const PointManageSection = () => {
     const updateStorePointSettings = useCalendarStore((s) => s.updateStorePointSettings);
     const openCustomerDetail = useCalendarStore((s) => s.openCustomerDetail);
     const openReservationDetailFromCustomer = useCalendarStore((s) => s.openReservationDetailFromCustomer);
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
 
     const [search, setSearch] = useState('');
     const [amountByCustomer, setAmountByCustomer] = useState<Record<number, string>>({});
@@ -63,17 +62,8 @@ export const PointManageSection = () => {
 
     const isPolicyDirty = JSON.stringify(pointSettingsDraft) !== JSON.stringify(storeSettings.pointSettings);
 
-    const allReservations = useMemo<Reservation[]>(
-        () => Object.values(reservationMap).flat(),
-        [reservationMap]
-    );
-
     const handlePointHistoryClick = (entry: PointHistoryEntry) => {
-        console.log('[point-click] entry:', entry.type, 'relatedReservationId:', entry.relatedReservationId);
-        if (!entry.relatedReservationId) return;
-        const reservation = allReservations.find((r) => r.id === entry.relatedReservationId);
-        console.log('[point-click] found reservation:', reservation?.id, reservation?.date);
-        if (reservation) openReservationDetailFromCustomer(reservation);
+        if (entry.relatedReservationId) void openReservationById(entry.relatedReservationId, openReservationDetailFromCustomer);
     };
 
     const applyPoints = (customerId: number, direction: 'add' | 'subtract') => {

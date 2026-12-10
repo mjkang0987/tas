@@ -160,7 +160,6 @@ const Home = () => {
             {selectedCustomer && (
                 <LayerErrorBoundary title="고객 상세" onClose={() => setSelectedCustomerId(null)}>
                     <CustomerDetail customer={selectedCustomer}
-                                    reservationMap={reservationMap}
                                     onReservationClick={openReservationDetailFromCustomer}
                                     onClose={() => setSelectedCustomerId(null)}/>
                 </LayerErrorBoundary>

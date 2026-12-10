@@ -4,7 +4,7 @@ import {useCalendarStore} from '../../store/calendarStore';
 import {useStoreLabels} from '../../hooks/useStoreLabels';
 import type {SyncNotification} from '../../hooks/useNaverBookingSync';
 import type {Reservation} from '../../utils/reservations';
-import type {ReservationMap} from '../../features/reservations/model';
+import {openReservationById} from '../../hooks/useReservationLookup';
 import type {Assignee} from '../../utils/assignees';
 import {AssigneeLabel} from '../ui/AssigneeLabel';
 import {ConflictResolutionDetailModal} from '../modals/ConflictResolutionDetailModal';
@@ -12,7 +12,6 @@ import {ConflictResolutionDetailModal} from '../modals/ConflictResolutionDetailM
 interface Props {
     notifications: SyncNotification[];
     markRead: (id: string) => void;
-    reservationMap: ReservationMap;
     onSelectReservation: (reservation: Reservation) => void;
     onSelectConflict: (conflictKey: string) => void;
     /** 항목을 눌러 다른 화면(상세·충돌 모달)으로 갈 때 — 알림 목록을 닫는다 */
@@ -59,7 +58,6 @@ export function naverPanelItems(notifications: SyncNotification[], now: number):
 export const NaverSyncSection = ({
     notifications,
     markRead,
-    reservationMap,
     onSelectReservation,
     onSelectConflict,
     onNavigate,
@@ -76,12 +74,10 @@ export const NaverSyncSection = ({
             onNavigate();
             return;
         }
-        const dateReservations = Object.values(reservationMap).flat();
-        const reservation = dateReservations.find((r) => r.id === n.reservationId);
-        if (reservation) {
+        void openReservationById(n.reservationId, (reservation) => {
             onSelectReservation(reservation);
             onNavigate();
-        }
+        });
     };
 
     return (
@@ -167,7 +163,6 @@ import {
 interface ModalProps {
     notifications: SyncNotification[];
     assignees: Assignee[];
-    reservationMap: ReservationMap;
     markRead: (id: string) => void;
     markAllRead: () => void;
     onSelectReservation: (reservation: Reservation) => void;
@@ -175,7 +170,7 @@ interface ModalProps {
     onClose: () => void;
 }
 
-export const NaverNotificationModal = ({notifications, assignees, reservationMap, markRead, markAllRead, onSelectReservation, onSelectConflict, onClose}: ModalProps) => {
+export const NaverNotificationModal = ({notifications, assignees, markRead, markAllRead, onSelectReservation, onSelectConflict, onClose}: ModalProps) => {
     const labels = useStoreLabels();
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
     const [resolvedDetail, setResolvedDetail] = useState<SyncNotification | null>(null);
@@ -210,11 +205,7 @@ export const NaverNotificationModal = ({notifications, assignees, reservationMap
             onClose();
             return;
         }
-        const dateReservations = Object.values(reservationMap).flat();
-        const reservation = dateReservations.find((r) => r.id === n.reservationId);
-        if (reservation) {
-            onSelectReservation(reservation);
-        }
+        void openReservationById(n.reservationId, onSelectReservation);
     };
 
     const renderConflictItem = (n: SyncNotification) => (

@@ -11,6 +11,7 @@ import type {PaymentMethod, Reservation} from '../../utils/reservations';
 import {RECEIVED_PAYMENT_METHODS} from '../../utils/reservations';
 import {formatPrice} from '../../utils/services';
 import {formatTimestamp} from '../../features/reservations/model';
+import {openReservationById} from '../../hooks/useReservationLookup';
 import {formControlStyle} from '../ui/FormControls';
 import {CloseIconButton} from '../ui/CloseIconButton';
 import {
@@ -26,11 +27,10 @@ const CUSTOM_OPTION = '__custom__';
 
 type AddressCustomerRechargeProps = {
     customer: Customer;
-    customerReservations: Reservation[];
     onReservationClick: (reservation: Reservation) => void;
 };
 
-export function AddressCustomerRecharge({customer, customerReservations, onReservationClick}: AddressCustomerRechargeProps) {
+export function AddressCustomerRecharge({customer, onReservationClick}: AddressCustomerRechargeProps) {
     const storeSettings = useCalendarStore((s) => s.storeSettings);
     const updateCustomer = useCalendarStore((s) => s.updateCustomer);
     const [selectedValue, setSelectedValue] = useState('0');
@@ -82,9 +82,7 @@ export function AddressCustomerRecharge({customer, customerReservations, onReser
     };
 
     const handlePointHistoryClick = (entry: PointHistoryEntry) => {
-        if (!entry.relatedReservationId) return;
-        const reservation = customerReservations.find((r) => r.id === entry.relatedReservationId);
-        if (reservation) onReservationClick(reservation);
+        if (entry.relatedReservationId) void openReservationById(entry.relatedReservationId, onReservationClick);
     };
 
     const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;

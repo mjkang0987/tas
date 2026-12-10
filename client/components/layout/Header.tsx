@@ -119,7 +119,6 @@ export const Header = () => {
         resigned: resignedAssignees
     } = splitAssigneesByStatus(assignees);
     const reservationMap = useCalendarStore((s) => s.reservationMap);
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const {
         visibleNotifications,
         unreadCount,
@@ -156,21 +155,13 @@ export const Header = () => {
     const restoreReservation = useCalendarStore((s) => s.restoreReservation);
     const deleteReservation = useCalendarStore((s) => s.deleteReservation);
     const [headerReservations, setHeaderReservations] = useState<Reservation[]>([]);
+    const rememberReservation = useCalendarStore((s) => s.rememberReservation);
 
+    // 맵 밖 예약(고객별 서버 목록·충돌의 새 예약)은 맵에 넣고 연다 — 수정·취소가 맵에서 그 예약을 찾는다.
     const handleHeaderReservationClick = useCallback((reservation: Reservation) => {
+        rememberReservation(reservation);
         setHeaderReservations((prev) => [...prev, reservation]);
-    }, []);
-
-    const handleConflictReservationClick = useCallback((reservation: Reservation) => {
-        const dateReservations = reservationMap[reservation.date] ?? [];
-        if (!dateReservations.some((r) => r.id === reservation.id)) {
-            setReservationMap({
-                ...reservationMap,
-                [reservation.date]: [...dateReservations, reservation],
-            });
-        }
-        setHeaderReservations((prev) => [...prev, reservation]);
-    }, [reservationMap, setReservationMap]);
+    }, [rememberReservation]);
 
     const unresolvedConflicts = visibleNotifications.filter(
         (n) => n.type === 'conflict' && n.conflictStatus !== 'confirmed',
@@ -358,7 +349,7 @@ export const Header = () => {
                                         onAdvance={advanceConflict}
                                         onDefer={deferConflict}
                                         onDismiss={dismissConflicts}
-                                        onSelectReservation={handleConflictReservationClick} />
+                                        onSelectReservation={handleHeaderReservationClick} />
             )}
             {!(canUseSync && currentConflict) && currentSuggestion && (
                 <CustomerMergeSuggestionModal key={currentSuggestion.key}

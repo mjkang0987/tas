@@ -64,6 +64,7 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
+import {withReservation} from '../features/reservations/lookup';
 import {messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
@@ -195,6 +196,8 @@ export interface CalendarState {
     setSelectedReservations: (v: number[]) => void;
     openReservationDetail: (reservation: Reservation) => void;
     openReservationDetailFromCustomer: (reservation: Reservation) => void;
+    /** 맵 밖 예약(단건 조회·고객별 서버 목록)을 맵에 넣는다. 이미 있으면 맵 값 우선, 게스트는 그대로. */
+    rememberReservation: (reservation: Reservation) => void;
     closeReservationDetail: (layerIndex: number) => void;
     setReservationHistory: (history: ReservationHistoryEntry[]) => void;
     setReservationListFilter: (v: CalendarState['reservationListFilter']) => void;
@@ -270,6 +273,25 @@ function withSyncedCategoryColors(state: ServiceSettingsState, nextCategoryBaseC
 function resolveLatestReservation(reservationMap: ReservationMap, reservation: Reservation): Reservation {
     const dateReservations = reservationMap[reservation.date] ?? [];
     return dateReservations.find((item) => item.id === reservation.id) ?? reservation;
+}
+
+/**
+ * 맵 밖 예약을 맵에 넣은 맵 — 상세·수정·취소가 번호로 맵에서 찾기 때문이다.
+ * 서버 모드만: 게스트는 맵이 전부이고, 맵이 스냅샷으로 저장되므로 밖의 것을 섞지 않는다.
+ */
+function rememberedReservationMap(reservationMap: ReservationMap, reservation: Reservation): ReservationMap {
+    return shouldUseLocalDb() ? reservationMap : withReservation(reservationMap, reservation);
+}
+
+function openReservationDetailState(
+    state: Pick<CalendarState, 'reservationMap' | 'selectedReservations'>,
+    reservation: Reservation,
+) {
+    const reservationMap = rememberedReservationMap(state.reservationMap, reservation);
+    return {
+        ...buildOpenedReservationState(state, resolveLatestReservation(reservationMap, reservation).id),
+        ...(reservationMap !== state.reservationMap && {reservationMap}),
+    };
 }
 
 // 예약 변경(추가·수정·취소·복원·삭제) 시 firstVisitDate가 실제로 바뀐 고객만 서버에
@@ -715,16 +737,16 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     }),
 
     openReservationDetail: (selectedReservation) =>
-        set((state) => buildOpenedReservationState(
-            state,
-            resolveLatestReservation(state.reservationMap, selectedReservation).id
-        )),
+        set((state) => openReservationDetailState(state, selectedReservation)),
 
     openReservationDetailFromCustomer: (selectedReservation) =>
-        set((state) => buildOpenedReservationState(
-            state,
-            resolveLatestReservation(state.reservationMap, selectedReservation).id
-        )),
+        set((state) => openReservationDetailState(state, selectedReservation)),
+
+    rememberReservation: (reservation) =>
+        set((state) => {
+            const reservationMap = rememberedReservationMap(state.reservationMap, reservation);
+            return reservationMap === state.reservationMap ? state : {reservationMap};
+        }),
 
     closeReservationDetail: (layerIndex) =>
         set((state) => buildClosedReservationState(state, layerIndex)),

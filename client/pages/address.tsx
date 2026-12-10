@@ -319,7 +319,6 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
             ))}
             {selectedCustomerId !== null && storeCustomerMap[selectedCustomerId] && (
                 <CustomerDetail customer={storeCustomerMap[selectedCustomerId]}
-                                reservationMap={reservationMap}
                                 onReservationClick={(reservation) => {
                                     setSelectedReservations((prev) => [...prev, reservation]);
                                 }}
