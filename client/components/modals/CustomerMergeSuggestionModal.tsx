@@ -8,6 +8,7 @@ import {buildServiceColorMap} from '../../features/services/model';
 import {mergeSources, summarizeCustomerReservations} from '../../features/customers/merge-suggestion';
 import type {MergeSelection} from '../../features/customers/merge-suggestion';
 import {useCalendarStore} from '../../store/calendarStore';
+import {useCustomerReservations} from '../../hooks/useCustomerReservations';
 import type {Customer} from '../../utils/customers';
 import {formatTel} from '../../utils/customers';
 import type {Reservation} from '../../utils/reservations';
@@ -31,7 +32,6 @@ import {tintChip} from '../../styles/theme';
 
 interface Props {
     selection: MergeSelection;
-    reservationMap: Record<string, Reservation[]>;
     merging: boolean;
     /** 없으면 병합 버튼을 숨긴다 — 병합 API 가 서버 전용이라 게스트 모드에서는 고를 수 없다 */
     onMerge?: (targetId: number) => void;
@@ -73,7 +73,6 @@ function formatDate(dateStr: string | null | undefined): string {
 
 export const CustomerMergeSuggestionModal = ({
     selection,
-    reservationMap,
     merging,
     onMerge,
     onSkip,
@@ -108,13 +107,15 @@ export const CustomerMergeSuggestionModal = ({
     );
 
     const assigneeColorMap = useMemo(() => buildAssigneeColorMap(assignees), [assignees]);
-    // 카드마다 전체 예약을 두 번(건수·최근 예약) 훑던 것을 한 번으로 줄인다.
+    // 카드의 예약 건수·최근 예약은 카드에 오른 고객만 고객별 조회로 받는다.
+    const customerIds = useMemo(
+        () => [...(selection.maskedSource ? [selection.maskedSource.id] : []), ...targetChoices.map((c) => c.id)],
+        [selection.maskedSource, targetChoices],
+    );
+    const reservationsByCustomer = useCustomerReservations(customerIds);
     const reservationSummary = useMemo(
-        () => summarizeCustomerReservations(
-            [...(selection.maskedSource ? [selection.maskedSource.id] : []), ...targetChoices.map((c) => c.id)],
-            reservationMap,
-        ),
-        [selection.maskedSource, targetChoices, reservationMap],
+        () => summarizeCustomerReservations(customerIds, Object.values(reservationsByCustomer).flat()),
+        [customerIds, reservationsByCustomer],
     );
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees, true), [assignees]);
 

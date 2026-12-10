@@ -45,6 +45,46 @@
 - 넣지 않은 것: 전체 조회용 `ReservationHistory(storeId, createdAt)` — 이력 1만 정렬 10~20ms 로 전체 600ms 중 작은 몫이고, 전체 응답은 앱 전환 뒤 없앨 예정(11번). 자식 테이블 FK 인덱스는 지난번 결과대로 안 건드림.
 - 운영: PM이 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 2줄(PR 본문)을 Supabase 에 선적용. 인덱스가 없어도 코드는 동작(느릴 뿐).
 
+## PR 대기 — 고객 화면 전환 (`claude/issue-resv-customer-screens`, #345, v0.70.3, #343 위에 쌓음)
+> 아래 기획의 구현 순서 5번. 고객 상세·주소록·병합 제안이 달력 스토어의 전체 예약 맵에 기대지 않게 한다. 전체 맵은 아직 그대로(9번에서 끊음), 게스트는 서버가 없어 지금 계산 그대로.
+
+- 손댈 곳(grep `reservationMap`·`summarizeCustomerReservations`·`customerStats`)
+  - `components/calendar/overlays/CustomerDetail.tsx`: 예약 내역·노쇼 수(맵 전체 훑기), 비슷한 고객 카드의 건수·최근 예약(`summarizeCustomerReservations`), 병합 레이어로 맵 넘김. 적립금 이력의 관련 예약 찾기는 6번(예약 하나 찾기)이라 그대로.
+  - `components/modals/CustomerMergeSuggestionModal.tsx`: 카드별 건수·최근 예약(`reservationMap` prop).
+  - `hooks/useCustomerMergeSuggestion.ts`: 자동 제안의 기준 고객 기본값(`selectMergeTarget` 에 맵 요약, 후보 1명이라 실제론 불필요), 안 쓰는 `countReservations`. 병합 뒤 전체 재조회는 9번.
+  - `components/layout/Header.tsx`: 위 훅이 내주던 `reservationMap` 을 모달에 넘김.
+  - `components/address/AddressContent.tsx`: 수동 병합 기준 고객 기본값(맵 요약), 모달에 맵 넘김. 행마다 `reservationsByCustomer`.
+  - `components/address/AddressCustomerRow.tsx`(→ `AddressCustomerReservations`·`AddressCustomerRecharge`): 펼친 행의 예약 목록.
+  - `pages/address.tsx`: `customerStats`(건수·최근 시술, 맵 전체), `reservationsByCustomer`. 예약 상세에 넘기는 맵·이력은 6번.
+  - `features/customers/merge-suggestion.ts`: `summarizeCustomerReservations` 가 맵을 받음 → 예약 목록을 받게.
+- 방식
+  - 고객별 예약: 서버 모드는 `GET /api/reservations?customerId=` 로 받고, **화면에 불러온 예약(맵)이 있으면 그 예약은 맵 값이 이긴다**(저장 전 낙관적 변경이 바로 보이게). 서버 목록 중 맵에 없는 예약만 덧붙인다 — 지금은 맵이 전부라 결과가 바뀌기 전과 같고, 9번에서 맵이 일부가 되면 안 불러온 달을 서버 목록이 채운다. 맵이 바뀌면 저장 대기가 끝난 뒤 다시 받는다(삭제·고객 변경이 서버 목록에 남지 않게). 순수 함수 `features/customers/customerReservations.ts` + 테스트.
+  - 주소록 건수·최근 시술: 서버 모드는 `GET /api/customers/summary`(같은 규칙, #342 테스트로 고정), 맵이 바뀌면 저장 대기 뒤 다시 받음. 게스트는 같은 순수 함수 `summarizeCustomers` 로 로컬 예약을 센다(옛 루프 대신).
+  - 병합 기준 고객 기본값: `selectMergeTarget` 은 "상태 무관 마지막 예약 날짜"를 쓰는데 summary 의 `lastVisitDate` 는 취소·노쇼를 뺀다 → 결과가 달라질 수 있어 summary 를 쓰지 않고 고객별 예약 조회로 센다. 수동 병합은 버튼을 누를 때 고른 고객들만 받는다. 자동 제안은 그룹 후보가 늘 1명(`candidateIds: [number]`)이라 예약을 볼 필요가 없었다 — 맵 요약을 지우고 그 1명을 기준으로 둔다(결과 동일).
+  - 첫 방문일("신규")은 #342 에서 이미 서버 값.
+- 검증(로컬 `takeaseat_perf`, `default-store` 예약 30,074·고객 3,020, `next dev`)
+  - 옛 계산(전체 맵) vs 새 경로: 주소록 통계(`summary`) **다른 고객 0명/3,019명**, 고객별 예약 목록(`?customerId=`, 예약 많은 40명 + 고른 표본 59명) **다른 고객 0명/99명**. 화면 주소록 3,018행 숫자도 옛 계산과 같음.
+  - 화면: 고객 상세(예약 내역 4·노쇼 1회 = 주소록 행 합과 같음), 자동 병합 제안(카드 건수·취소 포함 최근 예약), 수동 병합 기본 기준 고객 — 시험 고객으로 "상태 무관 마지막 예약이 더 이른 쪽" 이 골라짐(서버 `lastVisitDate` 를 썼다면 다른 고객이 골라졌을 경우). 노쇼 처리 → 상세·통계가 즉시 바뀌고, 저장(PATCH) 뒤 `?customerId=`·`summary` 를 다시 받음. 시험 고객·예약은 지움.
+  - 게스트 모드는 브라우저로 못 봄(서버 조회를 안 하고 맵만 쓰는 분기, 주소록은 같은 순수 함수 `summarizeCustomers`).
+- 남은 것: 고객 상세의 적립금 이력 → 관련 예약 찾기, 주소록·상세에서 여는 예약 상세의 맵·이력은 6번. 병합 뒤 전체 재조회는 9번.
+- 알려진 낭비(작음): 주소록 첫 진입 때 `summary` 가 두 번(마운트 + 부팅 데이터 도착), 상세에서 연 병합 레이어가 같은 고객을 한 번 더 받음.
+
+## PR 대기 — 고객 집계 + 첫 방문일 서버 계산 (`claude/issue-resv-customer-agg`, #342, v0.70.2, #341 위에 쌓음)
+> 아래 기획의 구현 순서 4번. 화면 전환(5번~)은 하지 않았다. 스키마 변경 없음.
+
+- 전: 첫 방문일은 클라 `syncCustomerFirstVisitDates` 가 예약 맵 전체로 계산해 **예약이 바뀔 때마다 고객 전부를 새로 만들고**, 바뀐 고객을 `PUT /api/customers` 로 DB 칼럼에 저장했다. 앱은 그 칼럼을 읽었다.
+- 규칙: 결정 4가 가리킨 `getFirstVisitDateByCustomer`(cancelled·noshow·requested 제외)는 **아무도 안 부르던 코드**였고, "신규" 판정에 실제로 쓰이던 값은 `syncCustomerFirstVisitDates`(cancelled·noshow만 제외 — 확정대기도 방문)였다. "판정 불변" 조건대로 후자를 옮겼다(PM 확정 2026-12-10). 죽은 함수는 사용처 0을 grep 으로 확인하고 지웠다 — 규칙이 둘 남아 있으면 다시 헷갈린다.
+- 한 것
+  - 순수 함수 `features/customers/aggregate.ts` + 테스트(옛 클라 규칙·주소록 통계와 난수 20벌 대조).
+  - `GET /api/customers`: `firstVisitDate` 를 매장 예약으로 계산(앱도 같은 값). 칼럼은 그대로(아무도 안 읽음).
+  - `GET /api/customers/summary[?customerId=]`: 고객별 집계. 오늘은 KST.
+  - 클라: `syncCustomerFirstVisitDates`·첫 방문일 PUT 제거, 죽은 `getFirstVisitDateByCustomer`·`isFirstVisitReservation` 삭제. 서버 모드는 예약 쓰기 때 **그 고객만** 화면에서 즉시 다시 세고, 저장이 끝나면 `summary` 값으로 맞춘다(여럿이면 한 번에, 늦게 온 옛 응답은 버림). 예약만 다시 받는 경로(알림 등)는 지금 값보다 이른 방문이 들어온 고객만 서버 값으로 맞춘다. 게스트는 같은 순수 함수로 맵 전체를 센다.
+- 검증(로컬 `takeaseat_perf`, `default-store` 예약 30,074·고객 3,020)
+  - 서버 첫 방문일 vs 옛 클라 계산: **다른 고객 0명**(첫 방문일 있는 고객 2,867). summary 와 `/api/customers` 도 0명, summary 건수·최근 시술 vs 옛 주소록 통계 0명. 저장 칼럼과는 3,003명이 달랐다(시드가 칼럼을 안 맞춤 — 칼럼을 안 읽게 한 이유).
+  - 화면: 새 고객 예약 추가→"신규" 표시·새로고침 뒤 유지, 취소→사라짐, 예약전환→다시 표시, 날짜 변경→옮긴 날에 표시, 삭제. 쓰기마다 `summary?customerId=` 한 번, 고객 PUT 없음. 게스트 모드는 브라우저로 못 봄(같은 순수 함수·옛 동작과 같은 전체 재계산).
+  - 응답(앱 Bearer, `next start`, 10회 중앙값, 전/후 번갈아 4번, **머신 load 300~770 으로 흔들림**): 전 `/api/customers` 117~357ms + 클라 계산에 필요한 `/api/reservations` 805~1758ms(9.2MB) → 후 `/api/customers` 190~564ms, `/api/customers/summary` 99~335ms(475KB), `summary?customerId=` 5~12ms. `/api/customers` 는 예약 3만 행을 더 읽어 수십~백 ms 늘었다(DB 쿼리만은 ~30ms, 나머지는 Prisma 행 변환). 그룹 집계 SQL 로 바꾸면 줄일 수 있으나 서버·게스트 규칙이 둘로 갈려 미룸.
+- 남은 것(5번 이후): 주소록·고객 상세·병합 제안을 `summary`·`?customerId=` 로 옮기기. 9번에서 부분 맵이 되면 쓰기 직후 화면 즉시 값이 잠깐 틀릴 수 있다(저장 뒤 서버 값으로 맞춰짐).
+
 ## 기획: 예약을 보고 있는 달만 불러오기 (`claude/plan-reservations-range`, 기획만·코드 변경 없음)
 > 2026-12-09 성능 점검 후속. `GET /api/reservations` 가 기간 구분 없이 매장 예약 전부 + 변경 이력 전부를 내려준다. 예약 3만 건 매장에서 로컬 620~830ms(관계 6개마다 id 3만 개 IN 목록, `perf/web-bottlenecks` 측정). 데이터가 쌓일수록 느려진다.
 > 기준안(지시자): **기본은 보고 있는 달만 불러온다.** 달 단위로 안 되는 곳은 아래 API 안과 구현 순서로 메운다.
@@ -62,7 +102,7 @@
 | 그 날만 | 시간 겹침 검사 `findOverlap`(생성·수정·드래그·네이버 충돌 확인), 오늘 곧 시작하는 예약(`features/notifications/upcoming.ts`) | 됨. 대상 날짜의 달을 보장하면 됨. 오늘이 속한 달은 항상 불러둔다 |
 | 1년 | 연 보기(`Year`, 달별 건수·매출) | 안 됨 → 서버 요약 |
 | 고른 기간(최대 365일) | 매출 화면·엑셀(`RevenueSection`, `utils/revenue*.ts`, `REVENUE_MAX_RANGE_DAYS=365`) | 안 됨 → 기간 조회 |
-| 고객 전 기간 | 고객 상세 방문 이력·노쇼 수(`CustomerDetail`), 주소록 고객별 건수·최근 시술(`pages/address.tsx`), 병합 제안 요약(`merge-suggestion.ts`, `useCustomerMergeSuggestion`, `CustomerMergeSuggestionModal`, `AddressContent`), **첫 방문일 `syncCustomerFirstVisitDates`**(맵이 바뀔 때마다 모든 고객 값을 덮어씀, "신규" 표시·매출 신규/재방문 판정에 쓰임) | 안 됨 → 고객별 조회·서버 집계 |
+| 고객 전 기간 | 고객 상세 방문 이력·노쇼 수(`CustomerDetail`), 주소록 고객별 건수·최근 시술(`pages/address.tsx`), 병합 제안 요약(`merge-suggestion.ts`, `useCustomerMergeSuggestion`, `CustomerMergeSuggestionModal`, `AddressContent`), **첫 방문일 `syncCustomerFirstVisitDates`**(맵이 바뀔 때마다 모든 고객 값을 덮어씀, "신규" 표시에 쓰임 — 매출 신규/재방문은 `utils/revenue.ts` 별도 규칙. #342 에서 서버 계산으로 옮김) | 안 됨 → 고객별 조회·서버 집계 |
 | 오늘 이후 전부 | 서비스 카탈로그 수정 시 예약 일괄 반영(`calendarStoreServiceHelpers.ts`, 오늘 이후 active·미결제만), 네이버 담당자 겹침 감지(`detectConflictsFromStore`, 지금은 전 날짜) | 안 됨 → `from=오늘` 조회 또는 서버로 |
 | 예약 하나 찾기 | 알림 클릭(`NotificationCenter`, `NaverSyncNotification`), 안내 메시지(`ReservationMessageLayer`), 적립금 이력의 관련 예약(`CustomerDetail`, `PointManageSection`), 선택된 예약 id(`pages/index·settings·mypage`) | 맵에 없으면 단건 조회 |
 | 매장 전 기간 건수 | 담당자 영구 삭제 확인창의 예약 수(`AssigneeManageSection`) | 서버 건수 |
@@ -81,7 +121,7 @@
 - `GET /api/reservations?id=<번호>`: 예약 하나 + 그 예약의 이력. 없으면 404. 알림·메시지·적립금 이력에서 맵에 없는 예약을 열 때, 예약 상세 이력 레이어를 열 때.
 - `GET /api/reservations?customerId=<번호>`: 그 고객 전 기간 예약(고객 상세·병합 화면).
 - 연 보기 요약(결정 3): `GET /api/reservations/summary?year=YYYY` → 달별 건수·매출(지금 `Year` 가 쓰는 계산을 서버로). 매출 계산 규칙이 클라 `utils/revenue.ts` 에 있으므로 순수 함수로 `features/` 에 두고 양쪽이 같이 쓴다.
-- 고객 집계: `GET /api/customers` 응답에 고객별 `firstVisitDate`(서버 계산), 건수(예약·취소·완료·노쇼), 마지막 방문, 최근 시술. 클라의 `syncCustomerFirstVisitDates` 덮어쓰기를 없애고 서버 값을 믿는다.
+- 고객 집계(#342 에서 구현): `GET /api/customers` 의 `firstVisitDate` 는 서버 계산. 건수(예약·취소·완료·노쇼)·마지막 방문·최근 시술은 `/api/customers` 에 싣지 않고 `GET /api/customers/summary[?customerId=]` 로 뺐다(고객 조회가 오늘(KST) 기준 계산까지 지지 않게, 앱 응답 모양도 그대로). 클라의 `syncCustomerFirstVisitDates` 덮어쓰기는 없앴다.
 - 담당자 예약 수: `GET /api/assignees` 에 건수 추가 또는 삭제 확인창이 따로 묻기.
 - 셀렉트는 계속 `reservationSelect`(횡단 규칙 2).
 
@@ -107,7 +147,7 @@
 1. **SSR 중복 전체 조회 제거**(먼저 단독 배포, 결정 8): `index`·`settings`·`address` 의 `loadPageData` 가 예약·이력을 싣지 않게(`_app` 조회와 겹침). 단독으로도 첫 화면이 빨라진다. 주소록은 6번 전까지 `_app` 맵을 기다리게.
 2. **서버: 기간·단건·고객별 조회 파라미터**(`from`/`to`/`id`/`customerId`) + 입력 검증. 검증 함수는 `features/` 순수 모듈로 두고 테스트.
 3. **인덱스 측정·마이그레이션**(`ReservationHistory.reservationId`, `Reservation(storeId, customerId)` → 실제로는 `Reservation(customerId)`, #340). 로컬 `takeaseat_perf` 로 전후 수치. 빨라질 때만 넣는다. 운영은 PM이 수치를 보여주고 사용자 허락 뒤 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`(결정 9).
-4. **서버: 고객 집계 + 첫 방문일 서버 계산**, 클라 `syncCustomerFirstVisitDates` 제거. 첫 방문일 규칙은 지금 클라 `getFirstVisitDateByCustomer` 를 순수 함수로 옮겨 양쪽 같은 결과(테스트).
+4. **서버: 고객 집계 + 첫 방문일 서버 계산**(#342), 클라 `syncCustomerFirstVisitDates` 제거. 첫 방문일 규칙은 지금 클라 규칙을 순수 함수로 옮겨 양쪽 같은 결과(테스트). 실제로 화면이 쓰던 건 `getFirstVisitDateByCustomer` 가 아니라 `syncCustomerFirstVisitDates` 규칙이었다(위 #342 절).
 5. **고객 화면 전환**: 고객 상세·주소록·병합 제안을 고객별 조회·서버 집계로.
 6. **예약 하나 찾기 전환**: 알림·메시지·적립금 이력·선택된 예약을 "맵에 없으면 단건 조회"로. 이력은 상세를 열 때 받는다.
 7. **매출·연 보기 전환**: 매출 화면·엑셀은 기간 조회, 연 보기는 서버 요약.
@@ -129,7 +169,7 @@
 1. **기간 단위**: 보고 있는 달. 주·3일이 달 경계를 걸치면 두 달.
 2. **이웃 달 미리 받기**: 보이는 달 앞뒤 한 달씩(±1) 미리 받는다.
 3. **연 보기**: 서버 요약 API(`/api/reservations/summary?year=`).
-4. **첫 방문일·신규 판정**: 서버 계산값이 정답. 지금 클라 규칙(`getFirstVisitDateByCustomer`)을 그대로 옮긴다.
+4. **첫 방문일·신규 판정**: 서버 계산값이 정답. 규칙은 화면 "신규" 표시가 쓰던 그대로 — **취소·노쇼만 방문이 아니고 확정대기(requested)는 방문**(`features/customers/aggregate.ts`). 처음엔 `getFirstVisitDateByCustomer`(requested 도 제외)를 옮긴다고 적었으나 그 함수는 아무도 안 부르던 코드였다(#342 에서 삭제, PM 확정 2026-12-10). 매출 신규/재방문은 `utils/revenue.ts` 의 별도 규칙.
 5. **탭 복귀 재조회**: 추가. 탭으로 돌아오면 보이는 달을 다시 받는다.
 6. **매출 최대 기간**: 365일 유지.
 7. **옛 앱용 전체 응답**: 실사용 앱 다운로드 사용자가 없다. 파라미터 없는 전체 응답은 iOS·안드로이드 달 단위 판을 올릴 때까지만 두고 그 뒤 제거(구현 순서 11번).

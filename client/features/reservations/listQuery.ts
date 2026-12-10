@@ -37,7 +37,7 @@ function utcDayToKey(day: number): string {
     return new Date(day * 86400000).toISOString().slice(0, 10);
 }
 
-function parsePositiveInt(value: string): number | null {
+export function parsePositiveInt(value: string): number | null {
     if (!/^\d+$/.test(value)) return null;
     const n = Number(value);
     return n >= 1 && n <= MAX_INT4 ? n : null;
