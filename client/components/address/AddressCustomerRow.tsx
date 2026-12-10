@@ -108,7 +108,6 @@ export function AddressCustomerRow({
                     />
                     <AddressCustomerRecharge
                         customer={customer}
-                        customerReservations={customerReservations}
                         onReservationClick={onReservationClick}
                     />
                     <AddressCustomerReservations
