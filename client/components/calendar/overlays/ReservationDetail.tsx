@@ -12,6 +12,7 @@ import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {useToastStore} from '../../../store/toastStore';
 import {rememberMessageOffer} from '../../../utils/messageOffer';
 import {useSingleFlight} from '../../../hooks/useSingleFlight';
+import {useReservationHistory} from '../../../hooks/useReservationLookup';
 import {computeCouponDiscount} from '../../../features/coupons/model';
 import type {BenefitCoupon, BenefitMembership} from '../../../features/customers/benefits';
 import {formatTimestamp} from '../../../features/reservations/model';
@@ -96,7 +97,7 @@ export const ReservationDetail = ({
                                       reservation,
                                       customerMap,
                                       reservationMap: reservationMapProp,
-                                      history,
+                                      history: storeHistory,
                                       onClose,
                                       onCustomerClick,
                                       onUpdate,
@@ -124,6 +125,8 @@ export const ReservationDetail = ({
 
         return reservation;
     }, [effectiveReservationMap, reservation]);
+    // 이 예약 이력만(서버 모드는 열 때 단건 조회). 전엔 매장 전체 이력을 받아 걸렀다.
+    const history = useReservationHistory(sourceReservation.id, storeHistory);
     const customer = customerMap[sourceReservation.customerId];
     const assignees = useCalendarStore((s) => s.assignees);
     const updateCustomer = useCalendarStore((s) => s.updateCustomer);
@@ -199,7 +202,6 @@ export const ReservationDetail = ({
     }, [sourceReservation, storeSettings.pointSettings.enableServiceRate, storeSettings.pointSettings.serviceRate]);
 
     const changedFields = getChangedFields(sourceReservation, form, assigneeNameMap);
-    const thisHistory = history.filter((h) => h.reservationId === sourceReservation.id);
     const totalDuration = sumDurationMinutes(selectedServices, catalogMap);
     const totalPrice = sumPrice(selectedServices, catalogMap);
     const displayAssigneeName = draftReservation.assigneeId
@@ -702,7 +704,7 @@ export const ReservationDetail = ({
                     isNewCustomer={isNewCustomerVisit(customer?.firstVisitDate, sourceReservation.date)}
                     paymentCompleted={paymentCompleted}
                     paymentEntries={normalizedPaymentEntries}
-                    historyCount={thisHistory.length}
+                    historyCount={history.length}
                     serviceColorMap={serviceColorMap}
                     onCustomerClick={onCustomerClick}
                     onOpenHistory={() => setIsHistoryOpen(true)}
@@ -953,7 +955,7 @@ export const ReservationDetail = ({
             />
         </StyledDetail>
         <ReservationHistoryLayer
-            history={thisHistory}
+            history={history}
             assigneeNameMap={assigneeNameMap}
             getHistoryDiffs={getHistoryDiffs}
             formatTimestamp={formatTimestamp}
