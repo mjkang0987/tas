@@ -15,6 +15,7 @@ import {reservationSelect} from '../db/prisma-includes';
 import {notifySlackForStore, customerNoteLine} from '../notify/slack';
 import type {Reservation, ReservationStatus} from '../../client/features/reservations/model';
 import {hasCompletedPayment} from '../../client/features/reservations/model';
+import {parseReservationListQuery} from '../../client/features/reservations/listQuery';
 
 async function resolveCustomerCuid(storeId: string, legacyId: number): Promise<string | null> {
     const customer = await prisma.customer.findUnique({
@@ -38,7 +39,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'GET') {
         if (!requireRole(session, 'staff', res)) return;
+        const storeId = session.storeId;
 
+        const query = parseReservationListQuery(req.query);
+        if (query.kind === 'invalid') return res.status(400).json({error: query.error});
+
+        if (query.kind === 'range' || query.kind === 'customer') {
+            const where =
+                query.kind === 'range'
+                    ? {
+                          storeId,
+                          // 저장 규칙(횡단 규칙 1)과 같은 서버 로컬 자정 기준. 끝은 "다음 날 자정 미만" 이라야
+                          // 자정이 아닌 시각으로 들어간 행(시드·옛 데이터)도 그 날에 포함된다(lte 자정이면 빠진다).
+                          date: {
+                              gte: new Date(`${query.from}T00:00:00`),
+                              ...(query.toExclusive ? {lt: new Date(`${query.toExclusive}T00:00:00`)} : {}),
+                          },
+                      }
+                    : {storeId, customer: {legacyId: query.customerId}};
+            const rows = await prisma.reservation.findMany({where, select: reservationSelect});
+            return res.status(200).json({reservations: rows.map(dbReservationToFrontend)});
+        }
+
+        if (query.kind === 'id') {
+            const [row, histories] = await Promise.all([
+                prisma.reservation.findUnique({
+                    where: {storeId_legacyId: {storeId, legacyId: query.id}},
+                    select: reservationSelect,
+                }),
+                prisma.reservationHistory.findMany({
+                    where: {storeId, reservation: {storeId, legacyId: query.id}},
+                    select: {
+                        reservationId: true,
+                        beforeJson: true,
+                        afterJson: true,
+                        createdAt: true,
+                        reservation: {select: {legacyId: true}},
+                    },
+                    orderBy: {createdAt: 'asc'},
+                }),
+            ]);
+            if (!row) return res.status(404).json({error: 'Reservation not found'});
+            return res.status(200).json({
+                reservation: dbReservationToFrontend(row),
+                history: histories.map(dbHistoryToFrontend),
+            });
+        }
+
+        // 파라미터 없음: 앱(iOS·안드로이드)이 쓰는 전체 응답. 두 앱이 달 단위로 옮길 때까지 모양을 바꾸지 않는다.
         const [dbReservations, dbHistories] = await Promise.all([
             prisma.reservation.findMany({
                 where: {storeId: session.storeId},

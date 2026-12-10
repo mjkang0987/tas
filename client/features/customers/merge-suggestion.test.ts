@@ -20,7 +20,7 @@ import {
 } from './merge-suggestion';
 import type {MergeSelection} from './merge-suggestion';
 import type {Customer} from './model';
-import type {Reservation, ReservationMap} from '../reservations/model';
+import type {Reservation} from '../reservations/model';
 
 function customer(id: number, name: string, tel = ''): Customer {
     return {id, name, tel};
@@ -173,15 +173,13 @@ function reservation(id: number, customerId: number, date: string, startTime = '
     };
 }
 
-function map(...list: Reservation[]): ReservationMap {
-    const out: ReservationMap = {};
-    for (const r of list) (out[r.date] ??= []).push(r);
-    return out;
+function list(...items: Reservation[]): Reservation[] {
+    return items;
 }
 
 describe('summarizeCustomerReservations', () => {
     it('요청한 고객만 집계한다', () => {
-        const summary = summarizeCustomerReservations([1], map(
+        const summary = summarizeCustomerReservations([1], list(
             reservation(1, 1, '2026-01-10'),
             reservation(2, 2, '2026-01-11'),
         ));
@@ -191,13 +189,13 @@ describe('summarizeCustomerReservations', () => {
     });
 
     it('예약이 없는 고객도 0건으로 자리를 만든다 — 카드가 빈 값을 읽지 않도록', () => {
-        const summary = summarizeCustomerReservations([1, 2], map(reservation(1, 1, '2026-01-10')));
+        const summary = summarizeCustomerReservations([1, 2], list(reservation(1, 1, '2026-01-10')));
 
         expect(summary[2]).toEqual({count: 0, last: null});
     });
 
     it('최근 예약은 날짜, 같은 날이면 시작시각으로 고른다', () => {
-        const summary = summarizeCustomerReservations([1], map(
+        const summary = summarizeCustomerReservations([1], list(
             reservation(1, 1, '2026-01-10', '09:00'),
             reservation(2, 1, '2026-01-10', '15:00'),
             reservation(3, 1, '2026-01-09', '20:00'),

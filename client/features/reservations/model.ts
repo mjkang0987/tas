@@ -121,29 +121,6 @@ export function findOverlap(
     return others.find((r) => startTime < r.endTime && endTime > r.startTime);
 }
 
-export function getFirstVisitDateByCustomer(reservationMap: ReservationMap): Map<number, string> {
-    const firstVisitByCustomer = new Map<number, string>();
-
-    for (const [dateKey, reservations] of Object.entries(reservationMap)) {
-        for (const reservation of reservations) {
-            if (reservation.status === 'cancelled' || reservation.status === 'noshow' || reservation.status === 'requested') continue;
-            const existingDate = firstVisitByCustomer.get(reservation.customerId);
-            if (!existingDate || dateKey < existingDate) {
-                firstVisitByCustomer.set(reservation.customerId, dateKey);
-            }
-        }
-    }
-
-    return firstVisitByCustomer;
-}
-
-export function isFirstVisitReservation(
-    firstVisitByCustomer: Map<number, string>,
-    reservation: Reservation
-): boolean {
-    return firstVisitByCustomer.get(reservation.customerId) === reservation.date;
-}
-
 // 글자색은 배경 위 대비 4.5:1 이상(WCAG AA, 11px 작은 글자) — 2026-10-19 웹·iOS·안드로이드 함께 진하게 바꿈.
 // 예전 값(대비): booked #4285F4(3.1) · cancelled #999(2.5) · completed #34A853(2.7) · noshow #EA4335(3.3) · requested #a88417(3.3).
 // badgeContrast.test.ts 가 다시 옅어지지 않게 지킨다.

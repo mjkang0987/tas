@@ -1,10 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-import {
-    detectMergeGroups,
-    selectMergeTarget,
-    summarizeCustomerReservations,
-} from '../features/customers/merge-suggestion';
+import {detectMergeGroups} from '../features/customers/merge-suggestion';
 import type {MergeSelection} from '../features/customers/merge-suggestion';
 import {useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
@@ -43,21 +39,12 @@ async function fetchSkippedPairs(): Promise<Set<string>> {
     return new Set((data.skips ?? []).map((s) => `${s.maskedId}-${s.candidateId}`));
 }
 
-/** 고객의 예약 건수 */
-function countReservations(customerId: number, reservationMap: Record<string, Reservation[]>): number {
-    let count = 0;
-    for (const reservations of Object.values(reservationMap)) {
-        for (const r of reservations) {
-            if (r.customerId === customerId) count++;
-        }
-    }
-    return count;
-}
-
-/** 마스킹 이름 패턴으로 중복 고객 그룹 감지 (규칙은 features/customers/merge-suggestion) */
+/**
+ * 마스킹 이름 패턴으로 중복 고객 그룹 감지 (규칙은 features/customers/merge-suggestion).
+ * 그룹의 후보는 늘 실명 1명(`candidateIds: [number]`)이라 기준 고객은 그 1명이다 — 예약을 볼 필요가 없다.
+ */
 function detectDuplicates(
     customerMap: Record<number, Customer>,
-    reservationMap: Record<string, Reservation[]>,
     skipped: Set<string>,
 ): MergeSelection[] {
     // 삭제(익명 처리)된 고객은 제안에 넣지 않는다 — 서버도 병합을 거부한다.
@@ -73,13 +60,12 @@ function detectDuplicates(
         const candidates = group.candidateIds.map((id) => customerMap[id]).filter(Boolean);
         if (!masked || candidates.length === 0) continue;
 
-        const summary = summarizeCustomerReservations(candidates.map((c) => c.id), reservationMap);
         suggestions.push({
             key: group.key,
             mode: 'suggestion',
             maskedSource: masked,
             targetChoices: candidates,
-            targetId: selectMergeTarget(candidates, summary),
+            targetId: candidates[0].id,
         });
     }
 
@@ -88,7 +74,6 @@ function detectDuplicates(
 
 export function useCustomerMergeSuggestion() {
     const customerMap = useCalendarStore((s) => s.customerMap);
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
     const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
     const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const toast = useToastStore((s) => s.show);
@@ -135,7 +120,7 @@ export function useCustomerMergeSuggestion() {
             dropLegacyReviewedKeys();
 
             prevSignatureRef.current = signature;
-            setSuggestions(detectDuplicates(customerMap, reservationMap, skipped));
+            setSuggestions(detectDuplicates(customerMap, skipped));
             setCurrentIndex(0);
         };
 
@@ -146,12 +131,12 @@ export function useCustomerMergeSuggestion() {
         return () => {
             cancelled = true;
         };
-    }, [customerMap, reservationMap]);
+    }, [customerMap]);
 
     // 큐에 담긴 제안은 감지 시점의 고객 스냅샷이다. 후보를 공유하는 제안이 연달아 뜨는 것이
     // 새 규칙에서는 정상 흐름이라(`김민수 + 김민* + 김*수` → 2건), 앞 병합으로 바뀐 적립금·
     // 첫방문이 다음 카드에 반영되지 않으면 오너가 낡은 값을 보고 기준을 고르게 된다.
-    // 예약 건수는 살아있는 reservationMap 으로 계산되므로 그대로 두면 한 카드 안에서 값이 엇갈린다.
+    // 예약 건수는 카드가 고객별로 새로 받으므로 그대로 두면 한 카드 안에서 값이 엇갈린다.
     const currentSuggestion: MergeSelection | null = useMemo(() => {
         const snapshot = suggestions[currentIndex];
         if (!snapshot) return null;
@@ -261,9 +246,9 @@ export function useCustomerMergeSuggestion() {
 
     /** 수동 재감지 (동기화 후 호출) */
     const triggerDetection = useCallback(() => {
-        setSuggestions(detectDuplicates(customerMap, reservationMap, skippedRef.current ?? new Set()));
+        setSuggestions(detectDuplicates(customerMap, skippedRef.current ?? new Set()));
         setCurrentIndex(0);
-    }, [customerMap, reservationMap]);
+    }, [customerMap]);
 
     return {
         currentSuggestion,
@@ -272,9 +257,6 @@ export function useCustomerMergeSuggestion() {
         skip,
         dismiss,
         triggerDetection,
-        reservationMap,
         customerMap,
     };
 }
-
-export {countReservations};

@@ -1,4 +1,4 @@
-import type {Reservation, ReservationMap} from '../reservations/model';
+import type {Reservation} from '../reservations/model';
 import type {Customer} from './model';
 
 /** 이름에 마스킹(`*`)이 포함됐는지 */
@@ -108,27 +108,23 @@ export interface CustomerReservationSummary {
 const NO_RESERVATION_DATE = '9999';
 
 /**
- * 예약 맵을 **한 번만** 훑어 고객별 예약 건수·최근 예약을 낸다.
- *
- * 고객마다 따로 훑으면 카드 하나당 전체 예약을 두 번(건수·최근 예약) 재순회하게 되고,
- * 라디오를 누를 때마다 그 비용을 다시 치른다.
+ * 예약 목록을 **한 번만** 훑어 고객별 예약 건수·최근 예약(상태 무관)을 낸다.
+ * 목록은 고객별 조회(`useCustomerReservations`)로 받은 것 — 매장 전체 맵을 넘기지 않는다.
  */
 export function summarizeCustomerReservations(
     customerIds: number[],
-    reservationMap: ReservationMap,
+    reservations: Iterable<Reservation>,
 ): Record<number, CustomerReservationSummary> {
     const summary: Record<number, CustomerReservationSummary> = {};
     for (const id of customerIds) summary[id] = {count: 0, last: null};
 
-    for (const reservations of Object.values(reservationMap)) {
-        for (const r of reservations) {
-            const entry = summary[r.customerId];
-            if (!entry) continue;
-            entry.count++;
-            const last = entry.last;
-            if (!last || r.date > last.date || (r.date === last.date && r.startTime > last.startTime)) {
-                entry.last = r;
-            }
+    for (const r of reservations) {
+        const entry = summary[r.customerId];
+        if (!entry) continue;
+        entry.count++;
+        const last = entry.last;
+        if (!last || r.date > last.date || (r.date === last.date && r.startTime > last.startTime)) {
+            entry.last = r;
         }
     }
 
