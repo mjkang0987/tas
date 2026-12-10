@@ -10,6 +10,8 @@ import {useToastStore} from '../../../store/toastStore';
 import type {Reservation} from '../../../utils/reservations';
 import {formatTel} from '../../../utils/customers';
 import {takeMessageOffer} from '../../../utils/messageOffer';
+import {findReservationInMap} from '../../../features/reservations/lookup';
+import {lookupReservation} from '../../../hooks/useReservationLookup';
 import {
     MESSAGE_KINDS,
     bookingLookupUrl,
@@ -39,14 +41,6 @@ import {
     useLayerInstanceId,
 } from './ModalStyles';
 
-function findReservation(map: Record<string, Reservation[]>, id: number): Reservation | null {
-    for (const list of Object.values(map)) {
-        const found = list.find((r) => r.id === id);
-        if (found) return found;
-    }
-    return null;
-}
-
 /**
  * 예약 안내 보내기 — 앱 전체에 하나(`_app`). 예약 상세가 여러 화면에 따로 붙어 있어 상태(`messageSheet`)로 띄운다.
  * 서버는 보내지 않는다: 사장님이 복사하거나 자기 휴대폰의 문자·카카오톡으로 보낸다.
@@ -55,7 +49,7 @@ export function ReservationMessageLayer() {
     const sheet = useCalendarStore((s) => s.messageSheet);
     const reservationMap = useCalendarStore((s) => s.reservationMap);
     const closeMessageSheet = useCalendarStore((s) => s.closeMessageSheet);
-    const reservation = sheet ? findReservation(reservationMap, sheet.reservationId) : null;
+    const reservation = sheet ? findReservationInMap(reservationMap, sheet.reservationId) : null;
 
     // 확정·거절은 새로고침된다 — 남겨 둔 제안을 예약이 화면에 들어온 뒤 한 번 띄운다.
     // undefined = 아직 안 읽음
@@ -64,11 +58,11 @@ export function ReservationMessageLayer() {
         if (pendingOfferRef.current === undefined) pendingOfferRef.current = takeMessageOffer();
         const offer = pendingOfferRef.current;
         if (!offer || Object.keys(reservationMap).length === 0) return;
-        // 처음 불러온 범위에 없으면 버린다 — 한참 뒤 그 날짜로 갔을 때 뜬금없이 뜨지 않게
+        // 맵에 없으면 그 예약 하나만 받아 띄운다(못 찾으면 버린다). 첫 로드 직후 한 번만 — 한참 뒤 뜬금없이 뜨지 않게
         pendingOfferRef.current = null;
-        if (findReservation(reservationMap, offer.reservationId)) {
-            useCalendarStore.getState().offerReservationMessage(offer.reservationId, offer.kind);
-        }
+        lookupReservation(offer.reservationId)
+            .then((found) => { if (found) useCalendarStore.getState().offerReservationMessage(found.id, offer.kind); })
+            .catch((error) => console.warn('[message-offer] 예약 조회 실패:', error));
     }, [reservationMap]);
 
     // 보내려던 예약이 사라지면(삭제 등) 닫는다
