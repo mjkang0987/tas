@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 
 import {findReservationInMap, mergeReservationHistory, withReservation} from '../features/reservations/lookup';
 import {shouldUseLocalDb} from '../lib/local-db';
@@ -17,6 +17,15 @@ export async function fetchReservationById(id: number): Promise<ReservationById 
     return await response.json() as ReservationById;
 }
 
+// 방금 단건 조회로 받은 이력 — 곧바로 열리는 상세가 같은 요청을 한 번 더 보내지 않게 잠깐 쓴다.
+const PRIMED_TTL_MS = 10_000;
+const primedHistory = new Map<number, {since: number; rows: ReservationHistoryEntry[]}>();
+
+function peekPrimedHistory(id: number) {
+    const primed = primedHistory.get(id);
+    return primed && Date.now() - primed.since < PRIMED_TTL_MS ? primed : null;
+}
+
 /**
  * 번호로 예약 하나 찾기(알림·적립금 이력 등). 화면 맵에 있으면 맵 값, 없으면 서버 모드에서만 단건 조회해 맵에 넣는다.
  * 못 찾으면 null, 조회 실패는 throw. 게스트는 맵이 전부라 서버에 묻지 않는다.
@@ -24,8 +33,10 @@ export async function fetchReservationById(id: number): Promise<ReservationById 
 export async function lookupReservation(id: number): Promise<Reservation | null> {
     const inMap = findReservationInMap(useCalendarStore.getState().reservationMap, id);
     if (inMap || shouldUseLocalDb()) return inMap;
+    const since = Date.now();
     const found = await fetchReservationById(id);
     if (!found) return null;
+    primedHistory.set(id, {since, rows: found.history});
     // 받는 사이 맵에 들어왔으면 맵 값이 이긴다
     const {reservationMap, setReservationMap} = useCalendarStore.getState();
     const next = withReservation(reservationMap, found.reservation);
@@ -53,10 +64,15 @@ export function useReservationHistory(reservationId: number, local: ReservationH
     const remote = !shouldUseLocalDb();
     const reservationMap = useCalendarStore((s) => s.reservationMap);
     const tick = useReservationsSettledTick(reservationMap, remote);
-    const [server, setServer] = useState<{id: number; since: number; rows: ReservationHistoryEntry[]} | null>(null);
+    const [server, setServer] = useState<{id: number; since: number; rows: ReservationHistoryEntry[]} | null>(() => {
+        const primed = remote ? peekPrimedHistory(reservationId) : null;
+        return primed && {id: reservationId, ...primed};
+    });
+    const primedIdRef = useRef(server?.id ?? null);
 
     useEffect(() => {
         if (!remote) return;
+        if (tick === 0 && primedIdRef.current === reservationId) return;
         let cancelled = false;
         const since = Date.now();
         fetchReservationById(reservationId)
