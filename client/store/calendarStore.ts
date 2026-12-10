@@ -343,6 +343,11 @@ function trackSaving(id: number, promise: Promise<number | null>): void {
     });
 }
 
+/** 지금 대기 중인 예약 저장이 모두 끝날 때(성공·실패 무관). 고객 화면이 서버 목록을 다시 받기 전에 기다린다. */
+export function reservationSavesSettled(): Promise<void> {
+    return Promise.allSettled([...reservationQueues.values()]).then(() => undefined);
+}
+
 interface ServerPointRefund {
     customerId: number;
     balance: number;
