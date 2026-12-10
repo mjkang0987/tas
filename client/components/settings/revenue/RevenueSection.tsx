@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from 'react';
 
 import {PageHero} from '../../ui/PageHero';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
+import {useRevenueReservations} from '../../../hooks/useRevenueReservations';
 import {
     getDailyRevenue,
     getOperationInsights,
@@ -15,7 +16,7 @@ import {
 import {formatPrice, getServiceColor, parseServiceString} from '../../../utils/services';
 import type {Assignee} from '../../../utils/assignees';
 import {getAssigneeColor, getAssigneeStatus} from '../../../utils/assignees';
-import type {PaymentMethod, Reservation, ReservationMap} from '../../../utils/reservations';
+import type {PaymentMethod, Reservation} from '../../../utils/reservations';
 import {toDateKey} from '../../../utils/reservations';
 import type {CustomerMap} from '../../../utils/customers';
 
@@ -49,7 +50,6 @@ export type RevenueAssigneeKey = 'all' | `${number}`;
 export type RevenueQuickRange = 'month' | 'week' | 'today';
 
 interface RevenueSectionProps {
-    reservationMap: ReservationMap;
     assignees: Assignee[];
     customerMap: CustomerMap;
     serviceColorMap: Record<string, string>;
@@ -69,7 +69,6 @@ interface RevenueSectionProps {
 }
 
 export const RevenueSection = ({
-    reservationMap,
     assignees,
     customerMap,
     serviceColorMap,
@@ -103,6 +102,8 @@ export const RevenueSection = ({
     const [fromDateKey, toDateKeyValue] = startDateKey <= endDateKey
         ? [startDateKey, endDateKey]
         : [endDateKey, startDateKey];
+    // 기간 예약만(서버 모드) — 기간 밖은 이전 방문일로만 본다.
+    const {reservationMap, priorVisitDates} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
 
     // 예약 밖에서 받은 돈(회원권 판매·적립금 충전)도 받은 날 매출에 더한다. 담당자가 없는 매출이라 담당자 필터 중엔 뺀다.
     // 회원권은 서버 전용 — 게스트는 충전분만.
@@ -118,7 +119,7 @@ export const RevenueSection = ({
     }, []);
     const storeSales = useMemo(() => buildStoreSales(Object.values(customerMap), memberships), [customerMap, memberships]);
     const baseRangeRevenue = getRangeRevenue(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
-    const baseRevenueInsights = getRevenueInsights(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    const baseRevenueInsights = getRevenueInsights(reservationMap, fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode, priorVisitDates);
     const salesForRange = selectedAssigneeId == null ? storeSales : [];
     const makeEmptyDay = (dateKey: string) => ({dateKey, total: 0, count: 0});
     const rangeWithSales = addSalesToRevenue(baseRangeRevenue.days, [], salesForRange, fromDateKey, toDateKeyValue, makeEmptyDay);
@@ -251,38 +252,25 @@ export const RevenueSection = ({
         return items.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
     }, [fromDateKey, toDateKeyValue, reservationMap, selectedAssigneeId, revenueFilterMode]);
 
-    const firstVisitByCustomer = useMemo(() => {
-        const firstVisit = new Map<number, string>();
-        for (const [dateKey, reservations] of Object.entries(reservationMap)) {
-            for (const reservation of reservations) {
-                if (!isRevenueReservationTarget(reservation, selectedAssigneeId, revenueFilterMode)) continue;
-                const current = firstVisit.get(reservation.customerId);
-                if (!current || dateKey < current) {
-                    firstVisit.set(reservation.customerId, dateKey);
-                }
-            }
-        }
-        return firstVisit;
-    }, [reservationMap, selectedAssigneeId, revenueFilterMode]);
-
-    const newCustomerEntries = useMemo(() => {
+    // metricReservations 는 날짜순이라 고객마다 첫 항목이 기간 안 첫 방문이다. 기간 전 대상 예약이 없으면 신규.
+    const firstEntryPerCustomer = useMemo(() => {
         const seen = new Set<number>();
         return metricReservations.filter((reservation) => {
             if (seen.has(reservation.customerId)) return false;
             seen.add(reservation.customerId);
-            return firstVisitByCustomer.get(reservation.customerId) === reservation.date;
+            return true;
         });
-    }, [metricReservations, firstVisitByCustomer]);
+    }, [metricReservations]);
 
-    const returningCustomerEntries = useMemo(() => {
-        const seen = new Set<number>();
-        return metricReservations.filter((reservation) => {
-            if (seen.has(reservation.customerId)) return false;
-            seen.add(reservation.customerId);
-            const firstVisit = firstVisitByCustomer.get(reservation.customerId);
-            return !!firstVisit && firstVisit < reservation.date;
-        });
-    }, [metricReservations, firstVisitByCustomer]);
+    const newCustomerEntries = useMemo(
+        () => firstEntryPerCustomer.filter((reservation) => !priorVisitDates.has(reservation.customerId)),
+        [firstEntryPerCustomer, priorVisitDates]
+    );
+
+    const returningCustomerEntries = useMemo(
+        () => firstEntryPerCustomer.filter((reservation) => priorVisitDates.has(reservation.customerId)),
+        [firstEntryPerCustomer, priorVisitDates]
+    );
 
     const newCustomerList = useMemo(
         () => newCustomerEntries.map((reservation) => ({
@@ -292,33 +280,13 @@ export const RevenueSection = ({
         [customerMap, newCustomerEntries]
     );
 
-    const prevVisitByCustomer = useMemo(() => {
-        const visitDates = new Map<number, string[]>();
-        for (const [dateKey, reservations] of Object.entries(reservationMap)) {
-            for (const reservation of reservations) {
-                if (!isRevenueReservationTarget(reservation, selectedAssigneeId, revenueFilterMode)) continue;
-                const dates = visitDates.get(reservation.customerId) ?? [];
-                if (!dates.includes(dateKey)) dates.push(dateKey);
-                visitDates.set(reservation.customerId, dates);
-            }
-        }
-        const result = new Map<number, string>();
-        for (const reservation of returningCustomerEntries) {
-            const dates = (visitDates.get(reservation.customerId) ?? [])
-                .filter((d) => d < reservation.date)
-                .sort((a, b) => b.localeCompare(a));
-            if (dates.length > 0) result.set(reservation.customerId, dates[0]);
-        }
-        return result;
-    }, [reservationMap, selectedAssigneeId, revenueFilterMode, returningCustomerEntries]);
-
     const returningCustomerList = useMemo(
         () => returningCustomerEntries.map((reservation) => ({
             customer: customerMap[reservation.customerId],
             visitDate: reservation.date,
-            prevVisitDate: prevVisitByCustomer.get(reservation.customerId),
+            prevVisitDate: priorVisitDates.get(reservation.customerId),
         })).filter((item): item is {customer: NonNullable<typeof item.customer>; visitDate: string; prevVisitDate: string | undefined} => !!item.customer),
-        [customerMap, returningCustomerEntries, prevVisitByCustomer]
+        [customerMap, returningCustomerEntries, priorVisitDates]
     );
 
     const paidReservations = useMemo(

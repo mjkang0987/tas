@@ -222,7 +222,7 @@ const Settings: NextPage<SettingsProps> = ({storageMode}) => {
         <StyledSection>
             <SeoHead title="설정" />
             <StyledContent>
-                {tab === 'revenue' && <RevenueSection reservationMap={storeReservationMap}
+                {tab === 'revenue' && <RevenueSection
                                                       assignees={assignees}
                                                       customerMap={storeCustomerMap}
                                                       serviceColorMap={serviceColorMap}
