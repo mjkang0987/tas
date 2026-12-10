@@ -1,14 +1,9 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-import {
-    detectMergeGroups,
-    selectMergeTarget,
-    summarizeCustomerReservations,
-} from '../features/customers/merge-suggestion';
+import {detectMergeGroups} from '../features/customers/merge-suggestion';
 import type {MergeSelection} from '../features/customers/merge-suggestion';
 import {useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
-import {loadCustomerReservations} from './useCustomerReservations';
 import {shouldUseLocalDb} from '../lib/local-db';
 import {getSelectableCustomers, toCustomerMap} from '../utils/customers';
 import type {Customer} from '../utils/customers';
@@ -46,8 +41,7 @@ async function fetchSkippedPairs(): Promise<Set<string>> {
 
 /**
  * 마스킹 이름 패턴으로 중복 고객 그룹 감지 (규칙은 features/customers/merge-suggestion).
- * 후보가 여럿이면 기준 고객 기본값은 예약을 봐야 정해지므로, 카드가 뜰 차례에 그 후보들 예약만 받아 정한다
- * (`resolvedTargets`). 여기 `targetId` 는 예약 없이 고른 임시값이다.
+ * 그룹의 후보는 늘 실명 1명(`candidateIds: [number]`)이라 기준 고객은 그 1명이다 — 예약을 볼 필요가 없다.
  */
 function detectDuplicates(
     customerMap: Record<number, Customer>,
@@ -71,7 +65,7 @@ function detectDuplicates(
             mode: 'suggestion',
             maskedSource: masked,
             targetChoices: candidates,
-            targetId: selectMergeTarget(candidates, {}),
+            targetId: candidates[0].id,
         });
     }
 
@@ -87,8 +81,6 @@ export function useCustomerMergeSuggestion() {
     const [suggestions, setSuggestions] = useState<MergeSelection[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [merging, setMerging] = useState(false);
-    // 제안 key → 예약으로 정한 기준 고객. 후보가 여럿인 카드는 이 값이 생길 때까지 띄우지 않는다.
-    const [resolvedTargets, setResolvedTargets] = useState<Record<string, number>>({});
 
     const prevSignatureRef = useRef<string | null>(null);
     // 서버에 저장된 '건너뛴 쌍'. 감지보다 먼저 확보돼야 이미 판단한 제안이 다시 뜨지 않는다.
@@ -129,7 +121,6 @@ export function useCustomerMergeSuggestion() {
 
             prevSignatureRef.current = signature;
             setSuggestions(detectDuplicates(customerMap, skipped));
-            setResolvedTargets({});
             setCurrentIndex(0);
         };
 
@@ -142,22 +133,6 @@ export function useCustomerMergeSuggestion() {
         };
     }, [customerMap]);
 
-    // 뜰 차례인 카드의 후보들 예약만 받아 기준 고객 기본값을 정한다(매장 전체 맵을 훑지 않는다).
-    useEffect(() => {
-        const snapshot = suggestions[currentIndex];
-        if (!snapshot || snapshot.targetChoices.length < 2 || resolvedTargets[snapshot.key] != null) return;
-        let cancelled = false;
-        const ids = snapshot.targetChoices.map((c) => c.id);
-        void loadCustomerReservations(ids).then((rows) => {
-            if (cancelled) return;
-            const targetId = selectMergeTarget(snapshot.targetChoices, summarizeCustomerReservations(ids, rows));
-            setResolvedTargets((prev) => ({...prev, [snapshot.key]: targetId}));
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [suggestions, currentIndex, resolvedTargets]);
-
     // 큐에 담긴 제안은 감지 시점의 고객 스냅샷이다. 후보를 공유하는 제안이 연달아 뜨는 것이
     // 새 규칙에서는 정상 흐름이라(`김민수 + 김민* + 김*수` → 2건), 앞 병합으로 바뀐 적립금·
     // 첫방문이 다음 카드에 반영되지 않으면 오너가 낡은 값을 보고 기준을 고르게 된다.
@@ -165,20 +140,17 @@ export function useCustomerMergeSuggestion() {
     const currentSuggestion: MergeSelection | null = useMemo(() => {
         const snapshot = suggestions[currentIndex];
         if (!snapshot) return null;
-        const resolvedTarget = resolvedTargets[snapshot.key];
-        if (snapshot.targetChoices.length > 1 && resolvedTarget == null) return null;
 
         const masked = snapshot.maskedSource ? customerMap[snapshot.maskedSource.id] : null;
         const targetChoices = snapshot.targetChoices.map((c) => customerMap[c.id]).filter(Boolean);
         // 병합·삭제로 사라졌으면 제안 자체가 무효다.
         if (!masked || targetChoices.length === 0) return null;
 
-        const preferred = resolvedTarget ?? snapshot.targetId;
-        const targetId = targetChoices.some((c) => c.id === preferred)
-            ? preferred
+        const targetId = targetChoices.some((c) => c.id === snapshot.targetId)
+            ? snapshot.targetId
             : targetChoices[0].id;
         return {...snapshot, maskedSource: masked, targetChoices, targetId};
-    }, [suggestions, currentIndex, customerMap, resolvedTargets]);
+    }, [suggestions, currentIndex, customerMap]);
 
     const advance = useCallback(() => {
         setCurrentIndex((prev) => {
@@ -275,7 +247,6 @@ export function useCustomerMergeSuggestion() {
     /** 수동 재감지 (동기화 후 호출) */
     const triggerDetection = useCallback(() => {
         setSuggestions(detectDuplicates(customerMap, skippedRef.current ?? new Set()));
-        setResolvedTargets({});
         setCurrentIndex(0);
     }, [customerMap]);
 

@@ -51,7 +51,7 @@
 - 손댈 곳(grep `reservationMap`·`summarizeCustomerReservations`·`customerStats`)
   - `components/calendar/overlays/CustomerDetail.tsx`: 예약 내역·노쇼 수(맵 전체 훑기), 비슷한 고객 카드의 건수·최근 예약(`summarizeCustomerReservations`), 병합 레이어로 맵 넘김. 적립금 이력의 관련 예약 찾기는 6번(예약 하나 찾기)이라 그대로.
   - `components/modals/CustomerMergeSuggestionModal.tsx`: 카드별 건수·최근 예약(`reservationMap` prop).
-  - `hooks/useCustomerMergeSuggestion.ts`: 자동 제안의 기준 고객 기본값(`selectMergeTarget` 에 맵 요약), 안 쓰는 `countReservations`. 병합 뒤 전체 재조회는 9번.
+  - `hooks/useCustomerMergeSuggestion.ts`: 자동 제안의 기준 고객 기본값(`selectMergeTarget` 에 맵 요약, 후보 1명이라 실제론 불필요), 안 쓰는 `countReservations`. 병합 뒤 전체 재조회는 9번.
   - `components/layout/Header.tsx`: 위 훅이 내주던 `reservationMap` 을 모달에 넘김.
   - `components/address/AddressContent.tsx`: 수동 병합 기준 고객 기본값(맵 요약), 모달에 맵 넘김. 행마다 `reservationsByCustomer`.
   - `components/address/AddressCustomerRow.tsx`(→ `AddressCustomerReservations`·`AddressCustomerRecharge`): 펼친 행의 예약 목록.
@@ -60,7 +60,7 @@
 - 방식
   - 고객별 예약: 서버 모드는 `GET /api/reservations?customerId=` 로 받고, **화면에 불러온 예약(맵)이 있으면 그 예약은 맵 값이 이긴다**(저장 전 낙관적 변경이 바로 보이게). 서버 목록 중 맵에 없는 예약만 덧붙인다 — 지금은 맵이 전부라 결과가 바뀌기 전과 같고, 9번에서 맵이 일부가 되면 안 불러온 달을 서버 목록이 채운다. 맵이 바뀌면 저장 대기가 끝난 뒤 다시 받는다(삭제·고객 변경이 서버 목록에 남지 않게). 순수 함수 `features/customers/customerReservations.ts` + 테스트.
   - 주소록 건수·최근 시술: 서버 모드는 `GET /api/customers/summary`(같은 규칙, #342 테스트로 고정), 맵이 바뀌면 저장 대기 뒤 다시 받음. 게스트는 같은 순수 함수 `summarizeCustomers` 로 로컬 예약을 센다(옛 루프 대신).
-  - 병합 기준 고객 기본값: `selectMergeTarget` 은 "상태 무관 마지막 예약 날짜"를 쓰는데 summary 의 `lastVisitDate` 는 취소·노쇼를 뺀다 → 결과가 달라질 수 있어 summary 를 쓰지 않고 고객별 예약 조회로 센다. 자동 제안은 카드가 뜰 차례에 그 후보들만 받는다(연락처로 이미 갈리면 안 받음). 수동 병합은 버튼을 누를 때 받는다.
+  - 병합 기준 고객 기본값: `selectMergeTarget` 은 "상태 무관 마지막 예약 날짜"를 쓰는데 summary 의 `lastVisitDate` 는 취소·노쇼를 뺀다 → 결과가 달라질 수 있어 summary 를 쓰지 않고 고객별 예약 조회로 센다. 수동 병합은 버튼을 누를 때 고른 고객들만 받는다. 자동 제안은 그룹 후보가 늘 1명(`candidateIds: [number]`)이라 예약을 볼 필요가 없었다 — 맵 요약을 지우고 그 1명을 기준으로 둔다(결과 동일).
   - 첫 방문일("신규")은 #342 에서 이미 서버 값.
 - 확인할 것: 고객 상세 숫자(예약 내역 수·노쇼 수)·주소록 통계·병합 제안 기준 고객이 바꾸기 전과 같은지 `takeaseat_perf` 에서 비교.
 
