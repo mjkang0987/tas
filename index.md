@@ -570,6 +570,8 @@ StorePointSettings (적립률, 충전규칙)
 - 문구 틀: `Store.messageTemplatesJson`(0027, 고친 종류만 `{confirm?,change?,cancel?}`), 게스트는 스냅샷 `messageTemplates`. 규칙은 `features/messages/template.ts`(안드로이드 `domain/MessageTemplate.kt` 가 같은 기본 문구·규칙을 옮겨 씀). 값이 다 빈 변수만 있는 줄은 통째로 빠진다(담당자 없음·예약 페이지 꺼짐).
 - PATCH 는 통째로 덮어쓴다 → 값이 문자열이 아니면 400(조용히 버리면 저장된 문구가 지워진다), 클라이언트는 저장을 차례로 보낸다(`syncMessageTemplates`). 길이는 코드포인트로 자른다(이모지 반쪽은 JSONB 가 거부).
 - 제안 시점: 로그인은 **서버 저장 성공 뒤에만**(실패한 변경을 손님에게 안내하지 않게), 게스트는 바로. 확정·거절은 새로고침되므로 sessionStorage(`utils/messageOffer.ts`)로 넘겨 처음 불러온 범위에 있으면 한 번 띄운다. 지운 고객·확정대기인 채로 옮긴 것·노쇼·완료는 권하지 않는다.
+- 새 예약 저장 직후(`addReservation`)에도 "예약을 저장했어요 [안내 보내기]"(확정 문구)를 권한다. 규칙은 `shouldOfferConfirmOnCreate`: 전화번호 없음·지난 날짜(기록용 입력)·네이버 예약·확정 전 상태는 권하지 않는다. 서버 응답을 기다리는 사이 취소된 예약엔 확정·변경 안내를 띄우지 않는다(`offerReservationMessage`).
+- PC 보내기 창은 QR 없이 복사만, 안내 글 "휴대폰에서 열면 바로 보낼 수 있어요". iPhone 사파리에서 `sms:번호?body=` 로 본문이 채워지는지는 **실기기 미확인**(`&body=` 를 쓰던 iOS 버전 보고가 있다).
 - 동작 토스트(`ToastContainer`): 열린 `aria-modal` 창이나 입력 칸, 다른 토스트에 포커스가 있으면 **포커스를 뺏지 않는다**(낭독 + 창 안의 '손님에게 안내 보내기'로 간다). 우리가 옮긴 포커스로는 시간이 멈추지 않는다(멈추면 영영 안 닫혔다). 같은 예약·종류는 `action.key` 로 한 장만.
 - 마이그레이션 0027 이 운영에 먼저 있어야 한다: Prisma `create/update` 는 `select` 없이 모든 칼럼을 돌려줘 가입·온보딩이 500 난다(GET `/api/store` 만 따로 감쌌다).
 

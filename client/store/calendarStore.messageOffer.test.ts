@@ -24,6 +24,15 @@ function offers(): string[] {
     return useToastStore.getState().toasts.filter((t) => t.action).map((t) => t.message);
 }
 
+// 날짜는 오늘 기준으로 계산한다(지난 날짜는 권하지 않으므로 고정 날짜를 쓰면 시간이 지나 깨진다)
+function dayKey(offsetDays: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const created: Reservation = {...base, id: 20, date: dayKey(1)};
+
 async function settle(): Promise<void> {
     for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
 }
@@ -81,9 +90,59 @@ describe('안내 제안 시점', () => {
             await settle();
             expect(offers()).toEqual([]);
         });
+        it('새 예약은 서버 저장이 성공한 뒤 서버 번호로 제안한다', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({reservation: {...created, id: 99}}), {status: 200})));
+            seed();
+            useCalendarStore.getState().addReservation(created);
+            expect(offers()).toEqual([]);
+            await settle();
+            expect(offers()).toEqual(['예약을 저장했어요']);
+            useToastStore.getState().toasts.find((t) => t.action)?.action?.onClick();
+            expect(useCalendarStore.getState().messageSheet).toEqual({reservationId: 99, kind: 'confirm'});
+        });
+
+        it('지난 날짜 새 예약은 저장이 성공해도 제안하지 않는다', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({reservation: {...created, id: 22, date: dayKey(-1)}}), {status: 200})));
+            seed();
+            useCalendarStore.getState().addReservation({...created, id: 22, date: dayKey(-1)});
+            await settle();
+            expect(offers()).toEqual([]);
+        });
+
+        it('저장 응답 전에 취소한 새 예약은 취소 안내만 제안한다', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({reservation: {...created, id: 23}}), {status: 200})));
+            seed();
+            useCalendarStore.getState().addReservation({...created, id: 23});
+            useCalendarStore.getState().cancelReservation({...created, id: 23});
+            await settle();
+            expect(offers()).toEqual(['예약을 취소했어요']);
+        });
+
+        it('새 예약 저장이 실패하면 제안하지 않는다', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', {status: 500})));
+            seed();
+            useCalendarStore.getState().addReservation({...created, id: 21});
+            await settle();
+            expect(offers()).toEqual([]);
+        });
     });
 
     describe('게스트', () => {
+        it('새 예약은 바로 제안하고, 번호 없음·지난 날짜·지운 고객·네이버 예약은 제안하지 않는다', () => {
+            seed();
+            useCalendarStore.getState().addReservation({...created, id: 30, date: dayKey(0)});
+            expect(offers()).toEqual(['예약을 저장했어요']);
+
+            useToastStore.setState({toasts: []});
+            useCalendarStore.getState().addReservation({...created, id: 31, date: dayKey(-1)});
+            useCalendarStore.getState().addReservation({...created, id: 32, naverBookingId: 'N1'});
+            useCalendarStore.setState({customerMap: {1: {id: 1, name: '김민지', tel: ''}}});
+            useCalendarStore.getState().addReservation({...created, id: 33});
+            seed(true);
+            useCalendarStore.getState().addReservation({...created, id: 34});
+            expect(offers()).toEqual([]);
+        });
+
         it('바로 제안하고, 지운 고객에게는 제안하지 않는다', () => {
             seed();
             useCalendarStore.getState().cancelReservation(base);

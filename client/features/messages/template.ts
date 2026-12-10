@@ -88,6 +88,21 @@ export function isMobileUserAgent(userAgent: string, maxTouchPoints = 0): boolea
     return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
+/**
+ * 새 예약을 저장한 직후 확정 안내를 권할지. 지운 고객은 `offerReservationMessage` 가 따로 거른다.
+ * 전화번호 없음(보낼 곳 없음), 지난 날짜(기록용 입력), 네이버 예약(네이버가 알린다), 확정 전 상태는 권하지 않는다.
+ */
+export function shouldOfferConfirmOnCreate(
+    reservation: {status?: string; date: string; naverBookingId?: string},
+    customer: {tel?: string} | undefined,
+    today: string,
+): boolean {
+    return (reservation.status ?? 'active') === 'active'
+        && !reservation.naverBookingId
+        && reservation.date >= today
+        && !!customer?.tel?.replace(/[^\d]/g, '');
+}
+
 /** 상태 변경 → 손님에게 보낼 안내 종류. 해당 없으면 null */
 export function messageKindForStatusChange(
     before: {status?: string; date: string; startTime: string; endTime?: string; assigneeId?: number; service: string},

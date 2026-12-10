@@ -5,6 +5,25 @@
 
 ---
 
+## PR 대기 — 새 예약 저장 직후 안내 보내기 제안 (`claude/issue-notify-offer-on-create-405433`, v0.70.0)
+> 기획 "예약 안내를 무료로 두고 덜 깜빡하게"(`claude/plan-free-notify-b2e87d`) 단계별 구현 2번. 안 1·위험 4·결정 1·5.
+
+- 요구: 새 예약을 저장하면 변경·취소와 같은 토스트("예약을 저장했어요 [안내 보내기]")를 띄우고, 버튼은 확정 문구가 채워진 보내기 창(`ReservationMessageLayer`)을 연다. 새 창·새 설정 없음.
+  - 로그인: `addReservation` 의 POST 성공 뒤(서버 번호로)만. 실패하면 권하지 않는다. 게스트: 바로.
+- 권하지 않는 경우: 고객 전화번호 없음, 지난 날짜(오늘 이전), 지운 고객, 네이버 예약, 확정대기(`requested`) 등 확정이 아닌 상태.
+- 구현:
+  - `features/messages/template.ts` 에 순수 함수 `shouldOfferConfirmOnCreate(reservation, customer, today)` (지운 고객은 기존 `offerReservationMessage` 가 거른다).
+  - `offerReservationMessage(id, kind, message?)` 에 토스트 문구를 넘길 수 있게(새 예약은 "예약을 저장했어요").
+  - `addReservation`: 게스트는 저장 직후, 로그인은 POST 성공 뒤 `savedId` 로 제안.
+  - PC 보내기 창 안내 글: "PC에서는 문자·카카오톡 버튼이 글을 복사해요. 휴대폰에서 열면 바로 보낼 수 있어요." (QR 없음, 결정 5)
+- 영향 파일: `client/features/messages/template.ts`(+test), `client/store/calendarStore.ts`, `client/store/calendarStore.messageOffer.test.ts`, `client/components/calendar/overlays/ReservationMessageLayer.tsx`, `client/package.json`.
+- 위험 4(iPhone 사파리 `sms:` 본문 `?body=` vs `&body=`): 코드는 `sms:번호?body=` 로 고정(테스트 있음). 최신 iOS 에서 본문이 채워지는지는 실기기 확인 필요, 이번 PR 에선 코드만 본다.
+- 예상 결과: 새 예약 저장 → 토스트 → [안내 보내기] → 확정 탭·확정 문구가 채워진 보내기 창.
+- 리뷰 반영: 저장 응답 전에 취소한 새 예약에 늦은 확정 토스트가 뜨던 것을 `offerReservationMessage` 에서 막음(테스트 추가).
+- 검증: 단위 테스트(변형 주입으로 실패 확인), 빌드·lint(0 error), 게스트 모드 브라우저(오늘 예약 → 토스트 → 확정 문구 창·PC 안내 글 / 지난 날짜 예약 → 토스트 없음). 로그인 모드 서버 경로는 단위 테스트로만 확인. 새 고객은 입력 폼이 연락처를 요구해 '번호 없음' 은 단위 테스트로만.
+
+---
+
 ## PR 대기 — 첫 화면 SSR 중복 전체 조회 제거 (`feature/ssr-dedupe-reservations`, #334, v0.69.4)
 > 기획 PR #333 "예약을 보고 있는 달만 불러오기" 구현 순서 1번. 지시자 결정 8: 먼저 단독 배포.
 
