@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 중 — 새 예약 저장 직후 안내 보내기 제안 (`claude/issue-notify-offer-on-create-405433`, v0.70.0)
+## PR 대기 — 새 예약 저장 직후 안내 보내기 제안 (`claude/issue-notify-offer-on-create-405433`, v0.70.0)
 > 기획 "예약 안내를 무료로 두고 덜 깜빡하게"(`claude/plan-free-notify-b2e87d`) 단계별 구현 2번. 안 1·위험 4·결정 1·5.
 
 - 요구: 새 예약을 저장하면 변경·취소와 같은 토스트("예약을 저장했어요 [안내 보내기]")를 띄우고, 버튼은 확정 문구가 채워진 보내기 창(`ReservationMessageLayer`)을 연다. 새 창·새 설정 없음.
@@ -19,6 +19,8 @@
 - 영향 파일: `client/features/messages/template.ts`(+test), `client/store/calendarStore.ts`, `client/store/calendarStore.messageOffer.test.ts`, `client/components/calendar/overlays/ReservationMessageLayer.tsx`, `client/package.json`.
 - 위험 4(iPhone 사파리 `sms:` 본문 `?body=` vs `&body=`): 코드는 `sms:번호?body=` 로 고정(테스트 있음). 최신 iOS 에서 본문이 채워지는지는 실기기 확인 필요, 이번 PR 에선 코드만 본다.
 - 예상 결과: 새 예약 저장 → 토스트 → [안내 보내기] → 확정 탭·확정 문구가 채워진 보내기 창.
+- 리뷰 반영: 저장 응답 전에 취소한 새 예약에 늦은 확정 토스트가 뜨던 것을 `offerReservationMessage` 에서 막음(테스트 추가).
+- 검증: 단위 테스트(변형 주입으로 실패 확인), 빌드·lint(0 error), 게스트 모드 브라우저(오늘 예약 → 토스트 → 확정 문구 창·PC 안내 글 / 지난 날짜 예약 → 토스트 없음). 로그인 모드 서버 경로는 단위 테스트로만 확인. 새 고객은 입력 폼이 연락처를 요구해 '번호 없음' 은 단위 테스트로만.
 
 ---
 
