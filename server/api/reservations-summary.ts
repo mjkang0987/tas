@@ -2,8 +2,9 @@ import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {prisma} from '../db/prisma';
 import {getApiSession, requireRole} from '../auth/api-session';
-import {dbReservationToFrontend} from '../db/mappers';
+import {dbReservationToFrontend, toDateKey} from '../db/mappers';
 import {reservationSelect} from '../db/prisma-includes';
+import type {ReservationStatus} from '../../client/features/reservations/model';
 import {getPriorVisitDates} from '../../client/features/reservations/revenueStats';
 import {parseReservationSummaryQuery, summarizeYear} from '../../client/features/reservations/revenueSummary';
 
@@ -40,8 +41,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             date: {lt: midnight(query.from)},
             customer: {reservations: {some: {storeId, date: {gte: midnight(query.from), lt: midnight(query.toExclusive)}}}},
         },
-        select: reservationSelect,
+        // 판정에 쓰는 칸만(1년 넘는 이전 예약을 읽을 수 있어 결제·쿠폰 관계는 빼고). 값 변환은 dbReservationToFrontend 와 같게.
+        select: {date: true, status: true, customer: {select: {legacyId: true}}, assignee: {select: {legacyId: true}}},
     });
-    const prior = getPriorVisitDates(rows.map(dbReservationToFrontend), query.from, query.assigneeId, query.mode);
+    const prior = getPriorVisitDates(rows.map((row) => ({
+        date: toDateKey(row.date),
+        customerId: row.customer.legacyId!,
+        ...(row.assignee?.legacyId != null && {assigneeId: row.assignee.legacyId}),
+        status: row.status as ReservationStatus,
+    })), query.from, query.assigneeId, query.mode);
     return res.status(200).json({priorVisits: Object.fromEntries(prior)});
 }

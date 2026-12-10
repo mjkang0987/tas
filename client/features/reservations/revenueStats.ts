@@ -109,12 +109,14 @@ export function matchAssignee(assigneeId: number | null | undefined, targetAssig
     return assigneeId === targetAssigneeId;
 }
 
-export function isCompletedReservationTarget(reservation: Reservation, assigneeId: number | null): boolean {
+type RevenueTargetFields = Pick<Reservation, 'status' | 'assigneeId'>;
+
+export function isCompletedReservationTarget(reservation: RevenueTargetFields, assigneeId: number | null): boolean {
     if (!matchAssignee(reservation.assigneeId, assigneeId)) return false;
     return reservation.status === 'completed';
 }
 
-export function isBookedReservationTarget(reservation: Reservation, assigneeId: number | null): boolean {
+export function isBookedReservationTarget(reservation: RevenueTargetFields, assigneeId: number | null): boolean {
     return (
         reservation.status !== 'cancelled' &&
         reservation.status !== 'noshow' &&
@@ -124,7 +126,7 @@ export function isBookedReservationTarget(reservation: Reservation, assigneeId: 
 }
 
 export function isRevenueReservationTarget(
-    reservation: Reservation,
+    reservation: RevenueTargetFields,
     assigneeId: number | null,
     filterMode: RevenueFilterMode
 ): boolean {
@@ -220,7 +222,7 @@ export function getMonthlyRevenue(
  * 서버(`/api/reservations/summary?priorVisitsBefore=`)와 게스트(로컬 맵)가 같이 쓴다.
  */
 export function getPriorVisitDates(
-    reservations: Iterable<Reservation>,
+    reservations: Iterable<Pick<Reservation, 'customerId' | 'date' | 'status' | 'assigneeId'>>,
     beforeDateKey: string,
     assigneeId: number | null,
     filterMode: RevenueFilterMode
