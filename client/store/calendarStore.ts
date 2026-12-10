@@ -704,6 +704,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         const {reservationMap, customerMap} = useCalendarStore.getState();
         const target = Object.values(reservationMap).flat().find((r) => r.id === reservationId);
         if (!target || customerMap[target.customerId]?.deleted) return;
+        // 서버 응답을 기다리는 사이 취소됐으면 확정·변경 안내는 늦은 제안이다
+        if (kind !== 'cancel' && target.status === 'cancelled') return;
         const done = kind === 'confirm' ? '예약을 확정했어요' : kind === 'cancel' ? '예약을 취소했어요' : '예약을 바꿨어요';
         useToastStore.getState().show(message ?? done, 'success', {
             label: '안내 보내기',

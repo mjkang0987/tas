@@ -109,6 +109,15 @@ describe('안내 제안 시점', () => {
             expect(offers()).toEqual([]);
         });
 
+        it('저장 응답 전에 취소한 새 예약은 취소 안내만 제안한다', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({reservation: {...created, id: 23}}), {status: 200})));
+            seed();
+            useCalendarStore.getState().addReservation({...created, id: 23});
+            useCalendarStore.getState().cancelReservation({...created, id: 23});
+            await settle();
+            expect(offers()).toEqual(['예약을 취소했어요']);
+        });
+
         it('새 예약 저장이 실패하면 제안하지 않는다', async () => {
             vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', {status: 500})));
             seed();
