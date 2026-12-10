@@ -64,6 +64,7 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
+import {withReservation} from '../features/reservations/lookup';
 import {messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
@@ -270,6 +271,21 @@ function withSyncedCategoryColors(state: ServiceSettingsState, nextCategoryBaseC
 function resolveLatestReservation(reservationMap: ReservationMap, reservation: Reservation): Reservation {
     const dateReservations = reservationMap[reservation.date] ?? [];
     return dateReservations.find((item) => item.id === reservation.id) ?? reservation;
+}
+
+/**
+ * 상세는 선택 번호를 맵에서 찾아 그린다 — 맵 밖 예약(고객별 서버 목록·단건 조회)을 열면 맵에 넣어야 열린다.
+ * 서버 모드만: 게스트는 맵이 전부이고, 맵이 스냅샷으로 저장되므로 밖의 것을 섞지 않는다.
+ */
+function openReservationDetailState(
+    state: Pick<CalendarState, 'reservationMap' | 'selectedReservations'>,
+    reservation: Reservation,
+) {
+    const reservationMap = shouldUseLocalDb() ? state.reservationMap : withReservation(state.reservationMap, reservation);
+    return {
+        ...buildOpenedReservationState(state, resolveLatestReservation(reservationMap, reservation).id),
+        ...(reservationMap !== state.reservationMap && {reservationMap}),
+    };
 }
 
 // 예약 변경(추가·수정·취소·복원·삭제) 시 firstVisitDate가 실제로 바뀐 고객만 서버에
@@ -715,16 +731,10 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     }),
 
     openReservationDetail: (selectedReservation) =>
-        set((state) => buildOpenedReservationState(
-            state,
-            resolveLatestReservation(state.reservationMap, selectedReservation).id
-        )),
+        set((state) => openReservationDetailState(state, selectedReservation)),
 
     openReservationDetailFromCustomer: (selectedReservation) =>
-        set((state) => buildOpenedReservationState(
-            state,
-            resolveLatestReservation(state.reservationMap, selectedReservation).id
-        )),
+        set((state) => openReservationDetailState(state, selectedReservation)),
 
     closeReservationDetail: (layerIndex) =>
         set((state) => buildClosedReservationState(state, layerIndex)),
