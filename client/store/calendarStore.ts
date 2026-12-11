@@ -406,7 +406,8 @@ function writesSettled(): Promise<unknown> {
     return Promise.all([reservationSavesSettled(), serviceApplyChain.catch(() => 0)]);
 }
 
-async function loadMonthRun(run: {from: string; to: string; months: string[]}): Promise<void> {
+/** `countAsEdit`: 재조회(동기화·병합·탭 복귀)로 받은 맵은 쓰기로 센다 — 매출·고객 서버 조회도 새로 받게. */
+async function loadMonthRun(run: {from: string; to: string; months: string[]}, countAsEdit: boolean): Promise<void> {
     const generation = monthLoadGeneration;
     for (let attempt = 0; attempt < MONTH_LOAD_ATTEMPTS; attempt++) {
         await writesSettled();
@@ -417,7 +418,7 @@ async function loadMonthRun(run: {from: string; to: string; months: string[]}): 
         markReservationMapPartial();
         useCalendarStore.setState((state) => {
             const reservationMap = replaceMonths(state.reservationMap, run.months, rows);
-            monthLoadedMaps.add(reservationMap);
+            if (!countAsEdit) monthLoadedMaps.add(reservationMap);
             return {reservationMap, loadedMonths: [...new Set([...state.loadedMonths, ...run.months])].sort()};
         });
         return;
@@ -433,11 +434,11 @@ export function ensureMonths(from: string, to: string): Promise<void> {
     return ensureMonthList(monthsBetween(from, to));
 }
 
-function ensureMonthList(months: readonly string[]): Promise<void> {
+function ensureMonthList(months: readonly string[], countAsEdit = false): Promise<void> {
     if (shouldUseLocalDb()) return Promise.resolve();
     const loaded = new Set(useCalendarStore.getState().loadedMonths);
     for (const run of monthRuns(months.filter((m) => !loaded.has(m) && !monthsInFlight.has(m)))) {
-        const loading = loadMonthRun(run);
+        const loading = loadMonthRun(run, countAsEdit);
         for (const month of run.months) monthsInFlight.set(month, loading);
         void loading.catch(() => {}).finally(() => {
             for (const month of run.months) if (monthsInFlight.get(month) === loading) monthsInFlight.delete(month);
@@ -446,10 +447,18 @@ function ensureMonthList(months: readonly string[]): Promise<void> {
     return Promise.all(months.map((m) => monthsInFlight.get(m))).then(() => undefined);
 }
 
-/** 그 날짜들의 달을 받은 뒤 맵(겹침 검사 직전). 받지 못하면 던진다. */
+/**
+ * 그 날짜들의 달을 받은 뒤 맵(겹침 검사 직전). 받는 사이 재조회로 응답이 버려졌거나 쓰기가 이어져 못 받았으면 다시,
+ * 그래도 못 받으면 던진다 — 안 받은 달을 비어 있다고 보고 겹침 검사를 통과시키지 않게.
+ */
 export async function ensureDateMonths(dateKeys: readonly string[]): Promise<ReservationMap> {
-    await ensureMonthList(dateKeys.filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)).map(monthOf));
-    return useCalendarStore.getState().reservationMap;
+    const months = dateKeys.filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)).map(monthOf);
+    for (let attempt = 0; attempt < MONTH_LOAD_ATTEMPTS; attempt++) {
+        await ensureMonthList(months);
+        const {loadedMonths, reservationMap} = useCalendarStore.getState();
+        if (shouldUseLocalDb() || months.every((m) => loadedMonths.includes(m))) return reservationMap;
+    }
+    throw new Error('예약 달을 받지 못했습니다');
 }
 
 /** 지금 화면이 보는 달: 일·월·연은 그 달, 주·3일은 걸친 달, 오른쪽 목록이 고른 달. */
@@ -464,12 +473,12 @@ function visibleMonths(state: CalendarState): string[] {
 }
 
 /** 보이는 달 앞뒤 한 달씩 + 오늘이 속한 달(곧 시작하는 예약·겹침 검사). 이어진 달은 한 번에 받는다. 실패하면 던진다. */
-export function ensureVisibleMonths(): Promise<void> {
+export function ensureVisibleMonths(countAsEdit = false): Promise<void> {
     const state = useCalendarStore.getState();
     const months = visibleMonths(state);
     // 보이는 달마다 앞뒤 한 달(연 보기에서 목록이 먼 달을 골라도 그 사이 달까지 받지 않게)
     const around = months.flatMap((m) => [addMonths(m, -1), m, addMonths(m, 1)]);
-    return ensureMonthList([...around, monthOf(localTodayKey())]);
+    return ensureMonthList([...around, monthOf(localTodayKey())], countAsEdit);
 }
 
 /** 받은 달을 비우고 보이는 달만 다시 받는다(네이버 동기화·고객 병합 뒤, 탭 복귀). 맵은 받는 동안 옛 값 그대로. */
@@ -478,7 +487,7 @@ export function reloadVisibleMonths(): Promise<void> {
     monthLoadGeneration++;
     monthsInFlight.clear();
     useCalendarStore.setState({loadedMonths: []});
-    return ensureVisibleMonths();
+    return ensureVisibleMonths(true);
 }
 
 /** 예약 맵이 쓰기로 바뀐 횟수(달 불러오기는 세지 않는다). 맵이 바뀌면 다시 받는 서버 조회가 본다. */

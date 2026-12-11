@@ -178,6 +178,31 @@ describe('겹침 검사 전 보장·게스트', () => {
         expect(useCalendarStore.getState().loadedMonths).toContain('2031-04');
     });
 
+    it('받는 사이 재조회로 응답이 버려져도 그 달을 다시 받아서 준다', async () => {
+        let firstGet: (value: Response) => void = () => {};
+        let gets = 0;
+        vi.stubGlobal('fetch', vi.fn((url: string) => {
+            if (!url.includes('2031-06')) return Promise.resolve(json({reservations: []}));
+            gets += 1;
+            if (gets === 1) return new Promise<Response>((resolve) => { firstGet = resolve; });
+            return Promise.resolve(json({reservations: [reservation(11, '2031-06-10')]}));
+        }));
+        setTarget(new Date(2031, 0, 1), ViewType.Month);
+
+        const checking = ensureDateMonths(['2031-06-10']);
+        await settle();
+        await reloadVisibleMonths();
+        firstGet(json({reservations: []}));
+        const map = await checking;
+        expect(gets).toBe(2);
+        expect(map['2031-06-10'].map((r) => r.id)).toEqual([11]);
+    });
+
+    it('끝내 못 받으면 던진다(안 받은 달로 겹침 검사를 통과시키지 않는다)', async () => {
+        vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', {status: 500}))));
+        await expect(ensureDateMonths(['2031-07-01'])).rejects.toThrow();
+    });
+
     it('게스트는 서버에 묻지 않고 맵을 그대로 쓴다', async () => {
         sessionStorage.removeItem('takeaseat.authenticated');
         const fetchMock = vi.fn();
@@ -201,5 +226,13 @@ describe('reservationEditSeq', () => {
 
         useCalendarStore.setState({reservationMap: {}});
         expect(reservationEditSeq()).toBe(before + 1);
+    });
+
+    it('재조회(동기화·병합·탭 복귀)로 받은 맵은 쓰기로 센다 — 매출·고객 서버 조회도 다시 받게', async () => {
+        vi.stubGlobal('fetch', respond({reservations: []}));
+        setTarget(new Date(2032, 4, 1), ViewType.Day);
+        const before = reservationEditSeq();
+        await reloadVisibleMonths();
+        expect(reservationEditSeq()).toBeGreaterThan(before);
     });
 });
