@@ -3,7 +3,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {findReservationInMap, mergeReservationHistory, withReservation} from './lookup';
+import {findReservationInMap, mergeReservationHistory, withReplacedReservations, withReservation} from './lookup';
 import type {Reservation, ReservationHistoryEntry, ReservationMap} from './model';
 
 function reservation(id: number, date: string, status: Reservation['status'] = 'active'): Reservation {
@@ -55,5 +55,22 @@ describe('mergeReservationHistory', () => {
 
     it('서버가 빈 이력이면 요청 전 스토어 이력은 버린다(서버가 정답)', () => {
         expect(mergeReservationHistory(1, [], Date.parse('2026-12-02T00:00:00.000Z'), local)).toEqual([]);
+    });
+});
+
+describe('withReplacedReservations', () => {
+    it('맵에 있는 번호만 갈아끼우고, 없는 건 넣지 않는다', () => {
+        const map: ReservationMap = {'2026-12-01': [reservation(1, '2026-12-01'), reservation(2, '2026-12-01')], '2026-12-02': [reservation(3, '2026-12-02')]};
+        const changed = {...reservation(2, '2026-12-01'), service: '컷'};
+        const next = withReplacedReservations(map, [changed, reservation(9, '2026-12-05')]);
+        expect(next['2026-12-01']).toEqual([map['2026-12-01'][0], changed]);
+        expect(next['2026-12-02']).toBe(map['2026-12-02']);
+        expect(next['2026-12-05']).toBeUndefined();
+    });
+
+    it('바뀐 게 없으면 같은 맵', () => {
+        const map: ReservationMap = {'2026-12-01': [reservation(1, '2026-12-01')]};
+        expect(withReplacedReservations(map, [reservation(9, '2026-12-01')])).toBe(map);
+        expect(withReplacedReservations(map, [])).toBe(map);
     });
 });

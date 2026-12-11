@@ -1,7 +1,7 @@
 import {create} from 'zustand';
 
 import type {Reservation, ReservationMap, ReservationHistoryEntry, ReservationStatus} from '../utils/reservations';
-import {toDateKey} from '../utils/reservations';
+import {groupByDate, toDateKey} from '../utils/reservations';
 import {ViewType} from '../utils/constants';
 import {hasCompletedPayment, pointRefundOnCancel} from '../utils/reservations';
 import type {Customer, CustomerMap} from '../utils/customers';
@@ -53,6 +53,7 @@ import {
     buildRenamedCategoryState,
     buildServiceCatalogReservationUpdates,
     buildUpdatedServiceState,
+    type ReservationServiceUpdate,
 } from './calendarStoreServiceHelpers';
 import {
     buildAddedStoreClosedDateState,
@@ -64,7 +65,7 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {withReservation} from '../features/reservations/lookup';
+import {withReplacedReservations, withReservation} from '../features/reservations/lookup';
 import {messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
@@ -237,7 +238,8 @@ export interface CalendarState {
     deleteAssignee: (assigneeId: number) => void;
     updateCategoryBaseColor: (category: string, color: string) => void;
     addService: (item: ServiceItem) => void;
-    updateService: (name: string, updated: ServiceItem) => number;
+    /** 반영한 예약 건수. 서버 모드는 오늘 이후 예약을 받아 계산하므로 비동기. */
+    updateService: (name: string, updated: ServiceItem) => Promise<number>;
     deleteService: (name: string) => void;
     renameCategory: (prevCategory: string, nextCategory: string) => void;
     moveCategory: (dragCategory: string, targetCategory: string) => void;
@@ -903,44 +905,53 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             return withSyncedCatalog(state, nextCatalog);
         }),
 
-    updateService: (name, updated) => {
-        const {serviceCatalog: prevCatalog, reservationMap, reservationHistory} = useCalendarStore.getState();
+    updateService: async (name, updated) => {
+        const prevCatalog = useCalendarStore.getState().serviceCatalog;
         const nextCatalog = buildUpdatedServiceState(prevCatalog, name, updated);
-        const {nextReservationMap, updates} = buildServiceCatalogReservationUpdates(
-            reservationMap, name, updated.name, prevCatalog, nextCatalog,
-        );
+        set((state) => withSyncedCatalog(state, nextCatalog));
 
-        set((state) => {
-            const synced = withSyncedCatalog(state, nextCatalog);
-            return updates.length > 0
-                ? {...synced, reservationMap: nextReservationMap}
-                : synced;
-        });
-
-        // 변경된 예약 영속화: 로컬 모드는 스냅샷, 원격은 일괄 PUT 1회(서버가 한 트랜잭션으로 처리).
-        // 과거: 변경 건마다 개별 PUT 동시 발사 + 무음 실패 → 풀 고갈·Slack 도배·부분 유실.
-        if (updates.length > 0) {
-            syncReservationState(nextReservationMap, reservationHistory);
-            if (!shouldUseLocalDb()) {
-                fetch('/api/reservations', {
-                    method: 'PUT',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({updates}),
-                })
-                    .then((res) => {
-                        if (res.ok) return;
-                        console.error('[updateService] 예약 일괄 갱신 실패:', res.status);
-                        useToastStore.getState().show(
-                            '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
-                    })
-                    .catch((err) => {
-                        console.error('[updateService] 예약 일괄 갱신 요청 실패:', err);
-                        useToastStore.getState().show(
-                            '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
-                    });
+        // 게스트: 로컬 맵이 전부라 그대로 계산해 스냅샷에 쓴다.
+        if (shouldUseLocalDb()) {
+            const {reservationMap, reservationHistory} = useCalendarStore.getState();
+            const {nextReservationMap, updates} = buildServiceCatalogReservationUpdates(
+                reservationMap, name, updated.name, prevCatalog, nextCatalog,
+            );
+            if (updates.length > 0) {
+                set({reservationMap: nextReservationMap});
+                syncReservationState(nextReservationMap, reservationHistory);
             }
+            return updates.length;
         }
 
+        // 서버 모드: 대상(오늘 이후 active·미결제)을 화면 맵이 아니라 서버에서 받아 같은 함수로 계산한다
+        // — 맵이 보고 있는 달만 들고 있어도 빠지는 예약이 없게. 저장 대기 중인 예약이 먼저 서버에 들어간 뒤 받는다.
+        // 반영은 일괄 PUT 1회(서버가 한 트랜잭션으로 처리). 과거: 변경 건마다 개별 PUT 동시 발사 + 무음 실패 → 풀 고갈·Slack 도배·부분 유실.
+        const failed = (error: unknown) => {
+            console.error('[updateService] 예약 일괄 갱신 실패:', error);
+            useToastStore.getState().show(
+                '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
+        };
+        let updates: ReservationServiceUpdate[];
+        try {
+            await reservationSavesSettled();
+            const today = new Date();
+            const response = await fetch(`/api/reservations?from=${toDateKey(today.getFullYear(), today.getMonth(), today.getDate())}`);
+            if (!response.ok) throw new Error(String(response.status));
+            const {reservations} = await response.json() as {reservations: Reservation[]};
+            ({updates} = buildServiceCatalogReservationUpdates(
+                groupByDate(reservations), name, updated.name, prevCatalog, nextCatalog,
+            ));
+        } catch (error) {
+            failed(error);
+            return 0;
+        }
+        if (updates.length === 0) return 0;
+
+        // 화면 맵은 불러온 예약만 갈아끼운다.
+        set((state) => ({reservationMap: withReplacedReservations(state.reservationMap, updates.map((u) => u.updated))}));
+        fetch('/api/reservations', jsonRequest('PUT', {updates}))
+            .then((res) => { if (!res.ok) failed(res.status); })
+            .catch(failed);
         return updates.length;
     },
 
