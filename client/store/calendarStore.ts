@@ -1,7 +1,7 @@
 import {create} from 'zustand';
 
 import type {Reservation, ReservationMap, ReservationHistoryEntry, ReservationStatus} from '../utils/reservations';
-import {groupByDate, toDateKey} from '../utils/reservations';
+import {groupByDate, localTodayKey, toDateKey} from '../utils/reservations';
 import {ViewType} from '../utils/constants';
 import {hasCompletedPayment, pointRefundOnCancel} from '../utils/reservations';
 import type {Customer, CustomerMap} from '../utils/customers';
@@ -53,7 +53,6 @@ import {
     buildRenamedCategoryState,
     buildServiceCatalogReservationUpdates,
     buildUpdatedServiceState,
-    type ReservationServiceUpdate,
 } from './calendarStoreServiceHelpers';
 import {
     buildAddedStoreClosedDateState,
@@ -311,6 +310,9 @@ const failedReservationIds = new Set<number>();
 function isListedReservationId(id: number): boolean {
     return Object.values(useCalendarStore.getState().reservationMap).some((list) => list.some((item) => item.id === id));
 }
+
+// 서비스 수정의 예약 일괄 반영(서버 모드)을 차례대로 — 끝나면(실패 포함) 다음이 받는다.
+let serviceApplyChain: Promise<number> = Promise.resolve(0);
 
 /** 모든 날짜에서 그 번호의 예약을 새 번호로(null 이면 뺀다). */
 function mapReservationIds(map: ReservationMap, fromId: number, toId: number | null): ReservationMap {
@@ -931,28 +933,30 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             useToastStore.getState().show(
                 '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
         };
-        let updates: ReservationServiceUpdate[];
-        try {
-            await reservationSavesSettled();
-            const today = new Date();
-            const response = await fetch(`/api/reservations?from=${toDateKey(today.getFullYear(), today.getMonth(), today.getDate())}`);
-            if (!response.ok) throw new Error(String(response.status));
-            const {reservations} = await response.json() as {reservations: Reservation[]};
-            ({updates} = buildServiceCatalogReservationUpdates(
-                groupByDate(reservations), name, updated.name, prevCatalog, nextCatalog,
-            ));
-        } catch (error) {
-            failed(error);
-            return 0;
-        }
-        if (updates.length === 0) return 0;
+        // 앞선 서비스 수정의 일괄 PUT 이 끝난 뒤에 받는다 — 먼저 받으면 옛 가격으로 계산해 앞 수정을 덮는다.
+        const run = serviceApplyChain.then(async () => {
+            try {
+                await reservationSavesSettled();
+                const response = await fetch(`/api/reservations?from=${localTodayKey()}`);
+                if (!response.ok) throw new Error(String(response.status));
+                const {reservations} = await response.json() as {reservations: Reservation[]};
+                const {updates} = buildServiceCatalogReservationUpdates(
+                    groupByDate(reservations), name, updated.name, prevCatalog, nextCatalog,
+                );
+                if (updates.length === 0) return 0;
 
-        // 화면 맵은 불러온 예약만 갈아끼운다.
-        set((state) => ({reservationMap: withReplacedReservations(state.reservationMap, updates.map((u) => u.updated))}));
-        fetch('/api/reservations', jsonRequest('PUT', {updates}))
-            .then((res) => { if (!res.ok) failed(res.status); })
-            .catch(failed);
-        return updates.length;
+                // 화면 맵은 불러온 예약만 갈아끼운다.
+                set((state) => ({reservationMap: withReplacedReservations(state.reservationMap, updates.map((u) => u.updated))}));
+                const saved = await fetch('/api/reservations', jsonRequest('PUT', {updates}));
+                if (!saved.ok) throw new Error(String(saved.status));
+                return updates.length;
+            } catch (error) {
+                failed(error);
+                return 0;
+            }
+        });
+        serviceApplyChain = run;
+        return run;
     },
 
     deleteService: (name) =>
