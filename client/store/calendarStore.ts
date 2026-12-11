@@ -448,7 +448,7 @@ function ensureMonthList(months: readonly string[]): Promise<void> {
 
 /** 그 날짜들의 달을 받은 뒤 맵(겹침 검사 직전). 받지 못하면 던진다. */
 export async function ensureDateMonths(dateKeys: readonly string[]): Promise<ReservationMap> {
-    await ensureMonthList(dateKeys.map(monthOf));
+    await ensureMonthList(dateKeys.filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)).map(monthOf));
     return useCalendarStore.getState().reservationMap;
 }
 

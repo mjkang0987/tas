@@ -1,7 +1,7 @@
-import {useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 
 import type {CreateReservationInitial} from '../../../store/calendarStore';
-import {useCalendarStore} from '../../../store/calendarStore';
+import {ensureDateMonths, useCalendarStore} from '../../../store/calendarStore';
 import type {Reservation, ReservationChannel} from '../../../utils/reservations';
 import {findOverlap} from '../../../utils/reservations';
 import type {Customer, CustomerMap} from '../../../utils/customers';
@@ -78,6 +78,11 @@ export function useReservationCreateForm({
     });
     const [isEndTimeManual, setIsEndTimeManual] = useState(false);
     const [error, setError] = useState<ReservationFieldError | null>(null);
+
+    // 날짜를 고르면 그 달을 미리 받는다 — 저장할 때 겹침 검사가 기다리지 않게(실패는 저장 때 다시 시도).
+    useEffect(() => {
+        void ensureDateMonths([form.date]).catch(() => {});
+    }, [form.date]);
 
     // customers가 이미 정렬돼 있어 걸러낸 결과도 순서를 유지한다.
     // 삭제(익명 처리)된 고객은 추천에서 뺀다. nextCustomerId 는 위에서 전체(삭제 포함) 기준이라 번호가 재사용되지 않는다.
@@ -172,7 +177,7 @@ export function useReservationCreateForm({
         });
     };
 
-    const validate = (): ReservationFieldError | null => {
+    const validate = (overlapMap: Record<string, Reservation[]>): ReservationFieldError | null => {
         const normalizedTel = customerTel.replace(/\D/g, '');
         const isNewCustomer = customerId === 0;
 
@@ -200,7 +205,7 @@ export function useReservationCreateForm({
         if (availability.kind === 'off-day') return {field: 'date', message: availability.message};
         if (availability.kind === 'outside-hours') return {field: 'time', message: availability.message};
 
-        const overlap = findOverlap(reservationMap, form.date, form.startTime, form.endTime);
+        const overlap = findOverlap(overlapMap, form.date, form.startTime, form.endTime);
         if (overlap) {
             const name = customerMap[overlap.customerId]?.name ?? '-';
             return {field: 'time', message: `${name} 예약(${overlap.startTime}~${overlap.endTime})과 시간이 겹칩니다.`};
@@ -212,14 +217,25 @@ export function useReservationCreateForm({
     const handleSave = async () => {
         // 이미 저장 중이면 무시 — 연속 클릭이 신규 고객을 중복 생성하는 것을 막는다.
         if (savingRef.current) return;
+        savingRef.current = true;
 
-        const validationError = validate();
+        // 겹침 검사 전에 그 날짜의 달을 받는다(맵은 받은 달만 들고 있다)
+        let overlapMap = reservationMap;
+        try {
+            overlapMap = await ensureDateMonths([form.date]);
+        } catch {
+            savingRef.current = false;
+            setError({field: 'date', message: '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.'});
+            return;
+        }
+
+        const validationError = validate(overlapMap);
         if (validationError) {
+            savingRef.current = false;
             setError(validationError);
             return;
         }
 
-        savingRef.current = true;
         setIsSaving(true);
 
         try {
