@@ -419,7 +419,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
     useEffect(() => {
         if (!hasApiAccess || !reservationsReady) return;
         ensureVisibleMonths().catch(() => {
-            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths().catch(() => {}), key: 'month-load-failed'});
+            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error)), key: 'month-load-failed'});
         });
     }, [hasApiAccess, reservationsReady, visibleKey]);
 
@@ -427,7 +427,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
     useEffect(() => {
         if (!hasApiAccess || !reservationsReady) return;
         const onVisible = () => {
-            if (document.visibilityState === 'visible') void reloadVisibleMonths().catch(() => {});
+            if (document.visibilityState === 'visible') void reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error));
         };
         document.addEventListener('visibilitychange', onVisible);
         return () => document.removeEventListener('visibilitychange', onVisible);

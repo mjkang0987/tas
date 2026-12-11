@@ -383,7 +383,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
             // 예약은 받은 달을 비우고 보이는 달만 다시
             const [custRes] = await Promise.all([
                 fetch('/api/customers'),
-                reloadVisibleMonths().catch(() => {}),
+                reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error)),
             ]);
             if (custRes.ok) {
                 const custData = await custRes.json() as {customers: Customer[]};
