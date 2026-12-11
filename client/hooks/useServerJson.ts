@@ -1,6 +1,5 @@
 import {useEffect, useState} from 'react';
 
-import {useCalendarStore} from '../store/calendarStore';
 import {useReservationsSettledTick} from './useCustomerReservations';
 
 /**
@@ -8,8 +7,7 @@ import {useReservationsSettledTick} from './useCustomerReservations';
  * 지금 `url` 로 받은 값만 돌려준다 — 받기 전·실패·다른 url 의 응답이면 null.
  */
 export function useServerJson<T>(url: string | null): T | null {
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
-    const tick = useReservationsSettledTick(reservationMap, url !== null);
+    const tick = useReservationsSettledTick(url !== null);
     const [loaded, setLoaded] = useState<{url: string; data: T} | null>(null);
 
     useEffect(() => {
