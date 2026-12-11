@@ -9,7 +9,7 @@ import {
     sumDurationMinutes,
     sumPrice,
 } from '../utils/services';
-import {hasCompletedPayment} from '../features/reservations/model';
+import {hasCompletedPayment, localTodayKey} from '../features/reservations/model';
 import type {Reservation, ReservationMap} from '../utils/reservations';
 import {groupCatalogByCategory, reorder} from './calendarStoreHelpers';
 
@@ -97,13 +97,6 @@ export function buildMovedServiceInCategoryState(
 export interface ReservationServiceUpdate {
     prev: Reservation;
     updated: Reservation;
-}
-
-function localTodayKey(): string {
-    const now = new Date();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${now.getFullYear()}-${m}-${d}`;
 }
 
 // '앞으로의 미결제 예약'만 대상: 오늘 이후 + active + 결제·완료 전

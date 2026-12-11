@@ -94,6 +94,11 @@ export function toDateKey(fullYear: number, month: number, date: number): string
     return `${normalized.getFullYear()}-${m}-${d}`;
 }
 
+/** 오늘(로컬) 날짜 키 */
+export function localTodayKey(now: Date = new Date()): string {
+    return toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
 /** ISO 순간(만료일 등)을 로컬(한국 시간) 날짜 키로. `iso.slice(0, 10)`은 UTC 날짜라 오전 0~9시 값이 하루 이르게 보인다 */
 export function toLocalDateKey(iso: string): string {
     const d = new Date(iso);

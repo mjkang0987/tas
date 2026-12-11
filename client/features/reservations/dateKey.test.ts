@@ -13,7 +13,7 @@ process.env.TZ = 'Asia/Seoul';
 import {describe, expect, it} from 'vitest';
 
 import {toDateKey as toDateKeyFromDate} from '../../../server/db/mappers';
-import {formatTimestamp, toDateKey as toDateKeyFromParts, toLocalDateKey} from './model';
+import {formatTimestamp, localTodayKey, toDateKey as toDateKeyFromParts, toLocalDateKey} from './model';
 
 // 오너가 입력한 달력일을 DB에 저장할 때 쓰는 형태
 function store(dateStr: string): Date {
@@ -83,6 +83,12 @@ describe('toLocalDateKey(iso) — 만료일 등 순간값 표시', () => {
 
     it('한국 시간 오후는 같은 날', () => {
         expect(toLocalDateKey('2026-11-15T05:00:00.000Z')).toBe('2026-11-15');
+    });
+});
+
+describe('localTodayKey — 오늘 이후 조회(from=)·일괄 반영 기준일', () => {
+    it('한국 시간 자정 직후도 한국 날짜(UTC 전날이 아님)', () => {
+        expect(localTodayKey(new Date('2026-12-10T15:05:00.000Z'))).toBe('2026-12-11');
     });
 });
 
