@@ -1,8 +1,10 @@
 import {create} from 'zustand';
 
 import type {Reservation, ReservationMap, ReservationHistoryEntry, ReservationStatus} from '../utils/reservations';
-import {groupByDate, localTodayKey, toDateKey} from '../utils/reservations';
+import {findOverlap, groupByDate, localTodayKey, toDateKey} from '../utils/reservations';
 import {ViewType} from '../utils/constants';
+import {getRangeDates} from '../utils/weekDates';
+import {addMonths, monthOf, monthRuns, monthsBetween, replaceMonths} from '../features/reservations/monthLoad';
 import {hasCompletedPayment, pointRefundOnCancel} from '../utils/reservations';
 import type {Customer, CustomerMap} from '../utils/customers';
 import type {PointHistoryEntry} from '../utils/customers';
@@ -34,6 +36,7 @@ import {
     syncStoreSettings,
     requestServerSync,
     jsonRequest,
+    markReservationMapPartial,
 } from './calendarStoreHelpers';
 import {useToastStore} from './toastStore';
 import {
@@ -150,6 +153,8 @@ export interface CalendarState {
     selectedReservation: number | null;
     selectedReservations: number[];
     reservationHistory: ReservationHistoryEntry[];
+    /** 서버 모드에서 받은 달(`YYYY-MM`, 오름차순). 게스트는 비어 있다(맵이 전부). */
+    loadedMonths: string[];
     reservationListFilter: { type: 'month'; year: number; month: number } | { type: 'date'; dateKey: string } | null;
     createReservationInitial: CreateReservationInitial | null;
     selectedCustomerId: number | null;
@@ -363,6 +368,7 @@ function afterReservationSaved(id: number, send: (savedId: number) => Promise<un
 
 // 끝나면 지운다 — 남겨 두면 나중에 같은 번호를 쓰는 다른 예약의 요청까지 붙잡는다.
 function trackSaving(id: number, promise: Promise<number | null>): void {
+    reservationWriteEpoch++;
     reservationQueues.set(id, promise);
     void promise.finally(() => {
         if (reservationQueues.get(id) === promise) reservationQueues.delete(id);
@@ -379,6 +385,124 @@ export async function fetchReservationList(query: string): Promise<Reservation[]
 /** 지금 대기 중인 예약 저장이 모두 끝날 때(성공·실패 무관). 고객 화면이 서버 목록을 다시 받기 전에 기다린다. */
 export function reservationSavesSettled(): Promise<void> {
     return Promise.allSettled([...reservationQueues.values()]).then(() => undefined);
+}
+
+/* ── 달 단위 불러오기(서버 모드) ──
+ * 맵은 받은 달(`loadedMonths`)만 들고 있다. 받은 달은 그 달 날짜키를 서버 값으로 통째로 갈아끼운다.
+ * 저장 대기 중 예약을 덮지 않게: 저장이 끝난 뒤 받고, 받는 사이 새 저장이 시작됐으면 그 응답은 버리고 다시 받는다.
+ * 게스트는 로컬 스냅샷 전체가 맵이라 받지 않는다. */
+
+// 예약 쓰기(저장 대기 줄·서비스 일괄 반영)가 시작될 때마다 늘어난다 — 받는 사이 쓰기가 있었는지 본다.
+let reservationWriteEpoch = 0;
+// 무효화(재조회)마다 늘어난다 — 그 전에 보낸 요청의 응답은 버린다.
+let monthLoadGeneration = 0;
+const monthsInFlight = new Map<string, Promise<void>>();
+const MONTH_LOAD_ATTEMPTS = 3;
+// 달 불러오기가 만든 맵 — 맵이 바뀌면 다시 받는 서버 조회가 이건 쓰기로 치지 않는다.
+const monthLoadedMaps = new WeakSet<ReservationMap>();
+let reservationEditCount = 0;
+
+function writesSettled(): Promise<unknown> {
+    return Promise.all([reservationSavesSettled(), serviceApplyChain.catch(() => 0)]);
+}
+
+/** `countAsEdit`: 재조회(동기화·병합·탭 복귀)로 받은 맵은 쓰기로 센다 — 매출·고객 서버 조회도 새로 받게. */
+async function loadMonthRun(run: {from: string; to: string; months: string[]}, countAsEdit: boolean): Promise<void> {
+    const generation = monthLoadGeneration;
+    for (let attempt = 0; attempt < MONTH_LOAD_ATTEMPTS; attempt++) {
+        await writesSettled();
+        const epoch = reservationWriteEpoch;
+        const rows = await fetchReservationList(`from=${run.from}&to=${run.to}`);
+        if (generation !== monthLoadGeneration) return;
+        if (epoch !== reservationWriteEpoch) continue;
+        markReservationMapPartial();
+        useCalendarStore.setState((state) => {
+            const reservationMap = replaceMonths(state.reservationMap, run.months, rows);
+            if (!countAsEdit) monthLoadedMaps.add(reservationMap);
+            return {reservationMap, loadedMonths: [...new Set([...state.loadedMonths, ...run.months])].sort()};
+        });
+        return;
+    }
+    // shortcut: 쓰기가 계속 이어지면 이번엔 그 달을 안 받은 채로 둔다 — 다음 ensure 가 다시 받는다.
+}
+
+/**
+ * from~to(`YYYY-MM`, 양끝 포함) 달을 받는다. 이미 받았거나 받는 중인 달은 다시 안 받고, 안 받은 달은 이어진 묶음마다 한 번에.
+ * 실패하면 던진다(그 달은 안 받은 채로 남는다). 게스트는 바로 끝난다.
+ */
+export function ensureMonths(from: string, to: string): Promise<void> {
+    return ensureMonthList(monthsBetween(from, to));
+}
+
+function ensureMonthList(months: readonly string[], countAsEdit = false): Promise<void> {
+    if (shouldUseLocalDb()) return Promise.resolve();
+    const loaded = new Set(useCalendarStore.getState().loadedMonths);
+    for (const run of monthRuns(months.filter((m) => !loaded.has(m) && !monthsInFlight.has(m)))) {
+        const loading = loadMonthRun(run, countAsEdit);
+        for (const month of run.months) monthsInFlight.set(month, loading);
+        void loading.catch(() => {}).finally(() => {
+            for (const month of run.months) if (monthsInFlight.get(month) === loading) monthsInFlight.delete(month);
+        });
+    }
+    return Promise.all(months.map((m) => monthsInFlight.get(m))).then(() => undefined);
+}
+
+/**
+ * 그 날짜들의 달을 받은 뒤 맵(겹침 검사 직전). 받는 사이 재조회로 응답이 버려졌거나 쓰기가 이어져 못 받았으면 다시,
+ * 그래도 못 받으면 던진다 — 안 받은 달을 비어 있다고 보고 겹침 검사를 통과시키지 않게.
+ */
+export async function ensureDateMonths(dateKeys: readonly string[]): Promise<ReservationMap> {
+    const months = dateKeys.filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)).map(monthOf);
+    for (let attempt = 0; attempt < MONTH_LOAD_ATTEMPTS; attempt++) {
+        await ensureMonthList(months);
+        const {loadedMonths, reservationMap} = useCalendarStore.getState();
+        if (shouldUseLocalDb() || months.every((m) => loadedMonths.includes(m))) return reservationMap;
+    }
+    throw new Error('예약 달을 받지 못했습니다');
+}
+
+/** 겹침 검사 — 그 날짜의 달을 받은 뒤 본다(맵은 받은 달만 들고 있다). 받지 못하면 던진다(`MONTH_LOAD_FAILED`). */
+export async function findOverlapLoaded(dateKey: string, startTime: string, endTime: string, excludeId?: number): Promise<Reservation | undefined> {
+    return findOverlap(await ensureDateMonths([dateKey]), dateKey, startTime, endTime, excludeId);
+}
+
+export const MONTH_LOAD_FAILED = '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.';
+
+/** 지금 화면이 보는 달: 일·월·연은 그 달, 주·3일은 걸친 달, 오른쪽 목록이 고른 달. */
+export function visibleMonths(state: Pick<CalendarState, 'target' | 'view' | 'reservationListFilter'>): string[] {
+    const {target, view, reservationListFilter: filter} = state;
+    if (!target.full) return [];
+    const dates = view.type === ViewType.Week || view.type === ViewType.Three ? getRangeDates(target.full, view.type) : [target.full];
+    const months = dates.map((d) => monthOf(localTodayKey(d)));
+    if (filter?.type === 'month') months.push(monthOf(toDateKey(filter.year, filter.month, 1)));
+    if (filter?.type === 'date') months.push(monthOf(filter.dateKey));
+    return months;
+}
+
+/** 보이는 달 앞뒤 한 달씩 + 오늘이 속한 달(곧 시작하는 예약·겹침 검사). 이어진 달은 한 번에 받는다. 실패하면 던진다. */
+export function ensureVisibleMonths(countAsEdit = false): Promise<void> {
+    const state = useCalendarStore.getState();
+    const months = visibleMonths(state);
+    // 보이는 달마다 앞뒤 한 달(연 보기에서 목록이 먼 달을 골라도 그 사이 달까지 받지 않게)
+    const around = months.flatMap((m) => [addMonths(m, -1), m, addMonths(m, 1)]);
+    return ensureMonthList([...around, monthOf(localTodayKey())], countAsEdit);
+}
+
+/**
+ * 받은 달을 비우고 보이는 달만 다시 받는다(네이버 동기화·고객 병합 뒤, 탭 복귀). 맵은 받는 동안 옛 값 그대로.
+ * 실패는 경고로만 남긴다(옛 값이 남고, 그 달은 다음에 보일 때 다시 받는다).
+ */
+export async function reloadVisibleMonths(): Promise<void> {
+    if (shouldUseLocalDb()) return;
+    monthLoadGeneration++;
+    monthsInFlight.clear();
+    useCalendarStore.setState({loadedMonths: []});
+    await ensureVisibleMonths(true).catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error));
+}
+
+/** 예약 맵이 쓰기로 바뀐 횟수(달 불러오기는 세지 않는다). 맵이 바뀌면 다시 받는 서버 조회가 본다. */
+export function reservationEditSeq(): number {
+    return reservationEditCount;
 }
 
 interface ServerPointRefund {
@@ -549,6 +673,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     selectedReservation: null,
     selectedReservations: [],
     reservationHistory: [],
+    loadedMonths: [],
     reservationListFilter: null,
     createReservationInitial: null,
     selectedCustomerId: null,
@@ -630,6 +755,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     // 첫 방문일: 서버 모드는 고객 조회에 서버가 계산한 값이 온다. 게스트만 불러온 예약으로 센다.
     setReservationMap: (reservationMap) => {
         if (shouldUseLocalDb()) {
+            // 로컬 스냅샷 전체가 맵이 된다(로그아웃 뒤 게스트 등) — 스냅샷 쓰기 차단을 푼다.
+            markReservationMapPartial(false);
             set((state) => ({reservationMap, customerMap: withFirstVisitDates(state.customerMap, reservationMap)}));
             return;
         }
@@ -957,6 +1084,7 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                 return 0;
             }
         });
+        reservationWriteEpoch++;
         serviceApplyChain = run;
         return run;
     },
@@ -1380,3 +1508,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
             return {syncNotifications: next};
         }),
 }));
+
+// 맵이 쓰기로 바뀔 때만 센다 — 화면 구독보다 먼저 등록돼 같은 변경을 보는 화면은 늘어난 값을 읽는다.
+useCalendarStore.subscribe((state, prev) => {
+    if (state.reservationMap !== prev.reservationMap && !monthLoadedMaps.has(state.reservationMap)) reservationEditCount++;
+});

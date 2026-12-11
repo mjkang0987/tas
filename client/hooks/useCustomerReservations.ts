@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
 import type {CustomerAggregate} from '../features/customers/aggregate';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {fetchReservationList, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
+import {fetchReservationList, reservationEditSeq, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
 import type {Reservation, ReservationMap} from '../utils/reservations';
 
 const EMPTY_MAP: ReservationMap = {};
@@ -12,16 +12,19 @@ const EMPTY_MAP: ReservationMap = {};
 const REFETCH_DELAY_MS = 300;
 
 /**
- * 화면 예약 맵이 바뀐 뒤 대기 중인 저장이 끝나면 1씩 오른다 — 서버 목록을 다시 받을 신호.
+ * 화면 예약 맵이 쓰기로 바뀐 뒤 대기 중인 저장이 끝나면 1씩 오른다 — 서버 목록을 다시 받을 신호.
  * 저장이 끝나기 전에 받으면 지운 예약·다른 고객으로 옮긴 예약이 서버 목록에 남는다.
+ * 달 불러오기로 바뀐 맵은 세지 않는다(달을 넘길 때마다 다시 받지 않게).
  */
-export function useReservationsSettledTick(reservationMap: ReservationMap, enabled: boolean): number {
-    const prevMapRef = useRef(reservationMap);
+export function useReservationsSettledTick(enabled: boolean): number {
+    // 꺼져 있으면 구독 값이 안 바뀌게 — 접힌 주소록 행 수천 개가 쓰기마다 다시 그려지지 않게.
+    const editSeq = useCalendarStore(() => (enabled ? reservationEditSeq() : 0));
+    const prevSeqRef = useRef(editSeq);
     const [tick, setTick] = useState(0);
 
     useEffect(() => {
-        if (!enabled || prevMapRef.current === reservationMap) return;
-        prevMapRef.current = reservationMap;
+        if (!enabled || prevSeqRef.current === editSeq) return;
+        prevSeqRef.current = editSeq;
         let cancelled = false;
         const timer = setTimeout(() => {
             void reservationSavesSettled().then(() => { if (!cancelled) setTick((n) => n + 1); });
@@ -30,7 +33,7 @@ export function useReservationsSettledTick(reservationMap: ReservationMap, enabl
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [reservationMap, enabled]);
+    }, [editSeq, enabled]);
 
     return tick;
 }
@@ -64,7 +67,7 @@ export function useCustomerReservations(customerIds: readonly number[]): Record<
     // 고객이 없으면(접힌 주소록 행 등) 맵을 구독하지 않는다 — 행 수천 개가 맵이 바뀔 때마다 다시 그려지지 않게.
     const reservationMap = useCalendarStore((s) => (key ? s.reservationMap : EMPTY_MAP));
     const remote = !shouldUseLocalDb();
-    const tick = useReservationsSettledTick(reservationMap, remote && key !== '');
+    const tick = useReservationsSettledTick(remote && key !== '');
 
     // 고객별로 받은 tick 과 목록. 입력 중 바뀌는 후보(비슷한 고객)를 다시 받지 않게 고객 단위로 둔다.
     const [cache, setCache] = useState<ReadonlyMap<number, {tick: number; rows: Reservation[]}>>(() => new Map());
@@ -105,8 +108,7 @@ export function useCustomerReservations(customerIds: readonly number[]): Record<
  */
 export function useServerCustomerSummaries(): Record<number, CustomerAggregate> | null {
     const remote = !shouldUseLocalDb();
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
-    const tick = useReservationsSettledTick(reservationMap, remote);
+    const tick = useReservationsSettledTick(remote);
     const [summary, setSummary] = useState<Record<number, CustomerAggregate> | null>(null);
 
     useEffect(() => {

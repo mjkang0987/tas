@@ -1,7 +1,8 @@
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 
 import type {TimelineScale} from '../../../hooks/useTimelineScale';
-import {findOverlap, type Reservation, type ReservationMap} from '../../../utils/reservations';
+import {findOverlapLoaded, MONTH_LOAD_FAILED} from '../../../store/calendarStore';
+import type {Reservation} from '../../../utils/reservations';
 import type {CustomerMap} from '../../../utils/customers';
 import type {Assignee} from '../../../utils/assignees';
 import {getAssigneeAvailabilityState} from '../../../utils/assignees';
@@ -17,7 +18,6 @@ type UseTimelineDragParams = {
     start: number;
     end: number;
     blockOffset: number;
-    reservationMap: ReservationMap;
     customerMap: CustomerMap;
     assignees: Assignee[];
     /** 시간축 배율 — 눈금·블록과 같은 값을 써야 드래그 결과가 화면과 맞는다. */
@@ -56,7 +56,6 @@ export function useTimelineDrag({
     start,
     end,
     blockOffset,
-    reservationMap,
     customerMap,
     assignees,
     scale,
@@ -65,7 +64,6 @@ export function useTimelineDrag({
     const dragStateRef = useRef<DragState | null>(null);
     const dragPreviewRef = useRef<DragPreview | null>(null);
     const suppressCreateClickRef = useRef(false);
-    const reservationMapRef = useRef(reservationMap);
     const onOpenReservationDetailRef = useRef(onOpenReservationDetail);
     const startRef = useRef(start);
     const endRef = useRef(end);
@@ -78,10 +76,6 @@ export function useTimelineDrag({
     const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
     const [draggingReservation, setDraggingReservation] = useState<Reservation | null>(null);
     const [suppressCreateClick, setSuppressCreateClick] = useState(false);
-
-    useEffect(() => {
-        reservationMapRef.current = reservationMap;
-    }, [reservationMap]);
 
     useEffect(() => {
         onOpenReservationDetailRef.current = onOpenReservationDetail;
@@ -191,27 +185,18 @@ export function useTimelineDrag({
                 return;
             }
 
-            const overlap = findOverlap(
-                reservationMapRef.current,
-                preview.date,
-                preview.startTime,
-                preview.endTime,
-                dragState.reservation.id
-            );
-
-            if (!overlap) {
+            const {reservation} = dragState;
+            const customerName = customerMap[reservation.customerId]?.name;
+            // 놓은 날의 달을 받은 뒤 겹침을 본다(보이는 달이라 대개 이미 받았다). 게스트는 맵이 전부.
+            void findOverlapLoaded(preview.date, preview.startTime, preview.endTime, reservation.id).then((overlap) => {
+                if (overlap) return;
                 setPendingMove({
-                    prev: dragState.reservation,
-                    next: {
-                        ...dragState.reservation,
-                        date: preview.date,
-                        startTime: preview.startTime,
-                        endTime: preview.endTime,
-                    },
-                    customerName: customerMap[dragState.reservation.customerId]?.name,
+                    prev: reservation,
+                    next: {...reservation, date: preview.date, startTime: preview.startTime, endTime: preview.endTime},
+                    customerName,
                     warningMessage: availability.kind === 'off-day' ? availability.message : undefined,
                 });
-            }
+            }, () => window.alert(MONTH_LOAD_FAILED));
         }
 
         setDragPreview(null);

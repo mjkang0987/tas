@@ -2,13 +2,11 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
 import {detectMergeGroups} from '../features/customers/merge-suggestion';
 import type {MergeSelection} from '../features/customers/merge-suggestion';
-import {useCalendarStore} from '../store/calendarStore';
+import {reloadVisibleMonths, useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import {shouldUseLocalDb} from '../lib/local-db';
 import {getSelectableCustomers, toCustomerMap} from '../utils/customers';
 import type {Customer} from '../utils/customers';
-import type {Reservation} from '../utils/reservations';
-import {groupByDate} from '../utils/reservations';
 
 export type {MergeSelection} from '../features/customers/merge-suggestion';
 
@@ -75,7 +73,6 @@ function detectDuplicates(
 export function useCustomerMergeSuggestion() {
     const customerMap = useCalendarStore((s) => s.customerMap);
     const setCustomerMap = useCalendarStore((s) => s.setCustomerMap);
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const toast = useToastStore((s) => s.show);
 
     const [suggestions, setSuggestions] = useState<MergeSelection[]>([]);
@@ -189,17 +186,14 @@ export function useCustomerMergeSuggestion() {
             // 같은 쌍이 다시 감지되지 않는다.
 
             // 고객 + 예약 데이터 리로드
-            const [custRes, resRes] = await Promise.all([
+            // 예약은 받은 달을 비우고 보이는 달만 다시
+            const [custRes] = await Promise.all([
                 fetch('/api/customers'),
-                fetch('/api/reservations'),
+                reloadVisibleMonths(),
             ]);
             if (custRes.ok) {
                 const custData = await custRes.json() as {customers: Customer[]};
                 setCustomerMap(toCustomerMap(custData.customers));
-            }
-            if (resRes.ok) {
-                const resData = await resRes.json() as {reservations: Reservation[]};
-                setReservationMap(groupByDate(resData.reservations));
             }
 
             toast('병합 완료', 'success');
@@ -210,7 +204,7 @@ export function useCustomerMergeSuggestion() {
         } finally {
             setMerging(false);
         }
-    }, [currentSuggestion, merging, advance, setCustomerMap, setReservationMap, toast]);
+    }, [currentSuggestion, merging, advance, setCustomerMap, toast]);
 
     // 건너뛰기 = "이 둘은 다른 사람이다". 매장의 판단이므로 서버에 남긴다.
     // 낙관적으로 먼저 큐를 넘기고, 실패하면 알린다(다음 감지 때 다시 뜬다).

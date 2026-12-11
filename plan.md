@@ -5,6 +5,27 @@
 
 ---
 
+## PR 대기 — 예약을 보고 있는 달만 불러오기 전환 (`claude/issue-resv-step9`, v0.74.0)
+> 기획(PR #338 plan.md "예약을 보고 있는 달만 불러오기")의 구현 순서 9번. 1~8번은 배포됨. 서버의 파라미터 없는 전체 응답은 그대로 둔다(앱이 씀, 11번). 스키마 변경 없음.
+
+- **요구**: 첫 로드를 전체 조회 대신 `ensureMonths(보이는 달 ±1 + 오늘 달)`, 달 이동 시 ±1 미리 받기, 받은 달은 날짜키 통째 교체(저장 대기 중 예약은 덮지 않음), 다른 달로 옮기는 수정·새 예약은 그 달 먼저 보장 후 겹침 검사, 재조회 경로는 달 무효화, 탭 복귀 재조회, 게스트는 전체 유지 + 서버 모드 부분 맵이 스냅샷으로 못 가게.
+- **구현**
+  - 순수 모듈 `features/reservations/monthLoad.ts`: 달 더하기·사이 달·안 받은 달을 이어진 묶음(`from`~`to`)으로·받은 달 날짜키 통째 교체. 테스트.
+  - 스토어: 상태 `loadedMonths`(받은 `YYYY-MM`), 함수 `ensureMonths(from, to)`(이미 받은 달·받는 중인 달은 다시 안 받음, 묶음당 `GET ?from=&to=` 1회), `ensureVisibleMonths()`(보이는 달 = 일·월·연은 그 달, 주·3일은 걸친 달, 오른쪽 목록이 고른 달 → 앞뒤 ±1 + 오늘 달), `reloadVisibleMonths()`(받은 달 비우고 보이는 달만 다시), `ensureDateMonths(날짜들)`(겹침 검사 전 그 달 보장 후 최신 맵).
+  - 저장 대기와 섞임: 받기 전에 저장 대기(`reservationSavesSettled` + 서비스 일괄 반영)가 끝나길 기다리고, **받는 사이 새 저장이 시작됐으면 그 응답을 버리고 다시 받는다**(최대 3번, 그래도 못 받으면 그 달을 안 받은 채로 둬 다음에 다시). 받는 사이 무효화(재조회)가 일어났으면 옛 응답은 버린다.
+  - `_app` 서버 모드 첫 로드: `/api/reservations`(전체+이력) → `ensureVisibleMonths()`. 이력은 받지 않는다(상세가 그 예약 것만 받는다, 6번). 게스트는 그대로.
+  - 보이는 달이 바뀌면(달 이동·보기 바꾸기·목록 필터) `ensureVisibleMonths`, `visibilitychange` 로 보이게 되면 `reloadVisibleMonths`.
+  - 재조회 경로(네이버 동기화 뒤 `reloadStoreData`, 고객 병합 2곳)의 `GET /api/reservations` 전체 → `reloadVisibleMonths()`. 네이버 동기화 직후 겹침 감지는 들어온 예약 날짜의 달을 먼저 보장.
+  - 겹침 검사 진입점: 새 예약 저장(`useReservationCreateForm`), 예약 수정(`ReservationDetail`), 드래그 이동(`useTimelineDrag`), 네이버 동기화 감지 → 대상 날짜 달 보장 후 검사. 새 예약·수정은 날짜를 고르면 그 달을 미리 받는다.
+  - 게스트 보호: 서버 모드에서 달 단위로 받은 뒤엔 `syncReservationState` 가 로컬 스냅샷을 쓰지 않는다(지금의 `shouldUseLocalDb` 검사 + 부분 맵 표식 이중 차단). 테스트로 고정.
+  - 남은 전체 맵 의존 정리: 매출·연 보기·담당자 예약 수·주소록 건수의 "받기 전엔 스토어 맵" fallback(`shortcut:`)을 서버 모드에선 로딩/빈 값으로. 네이버 충돌 알림 열기의 맵 찾기는 단건 조회(`lookupReservation`)로.
+  - 맵이 바뀌면 다시 받는 서버 조회(`useReservationsSettledTick`)가 **달 불러오기로 바뀐 맵엔 반응하지 않게**(안 그러면 달 넘길 때마다 매출·고객 조회가 다시 돈다).
+- **영향 파일**: `client/features/reservations/monthLoad.ts`(+test), `client/store/calendarStore.ts`, `client/store/calendarStoreHelpers.ts`(+test), `client/pages/_app.tsx`, `client/hooks/{useNaverBookingSync,useCustomerMergeSuggestion,useCustomerReservations,useRevenueReservations}.ts`, `client/components/calendar/overlays/{CustomerDetail,ReservationDetail}.tsx`, `client/components/calendar/overlays/useReservationCreateForm.ts`, `client/components/calendar/views/useTimelineDrag.ts`, `client/components/settings/AssigneeManageSection.tsx`, `client/components/settings/revenue/RevenueSection.tsx`, `client/pages/address.tsx`, `client/package.json`.
+- **예상 결과**: 첫 화면 예약 요청 1개(`?from=전달1일&to=다음달말일`, 이력 없음). 한 달씩 넘기면 새 달 1개만 받음. 게스트 동작·로컬 스냅샷 변화 없음.
+- **검증 결과**(성능 DB `takeaseat_perf`, 예약 3만 건 매장): 첫 로드 예약 요청 1개 9.38MB·약 1초(예약 30,074 + 이력 10,045) → 1개 0.40MB·약 0.1초(예약 1,555, 이력 없음). 달 넘기기는 새 달 1개만, 주 보기 달 경계는 걸친 두 달 ±1 한 요청, 다른 달로 옮긴 예약의 겹침 막힘, 탭 복귀 재조회, 게스트(요청 없음·스냅샷 유지) 구동 확인. 단위 테스트 521개 통과, 타입체크 통과.
+
+---
+
 ## PR 대기 — 오늘 이후 전체가 필요한 곳 전환 (`claude/issue-352-resv-from-today`, #352, v0.73.0)
 > 아래 기획의 구현 순서 8번. 전체 맵·초기 로드는 그대로(9번). 게스트는 지금처럼 로컬 전체 맵. 스키마 변경 없음.
 
