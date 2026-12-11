@@ -460,14 +460,15 @@ function visibleMonths(state: CalendarState): string[] {
     const months = dates.map((d) => monthOf(toDateKey(d.getFullYear(), d.getMonth(), 1)));
     if (filter?.type === 'month') months.push(monthOf(toDateKey(filter.year, filter.month, 1)));
     if (filter?.type === 'date') months.push(monthOf(filter.dateKey));
-    return months.sort();
+    return months;
 }
 
 /** 보이는 달 앞뒤 한 달씩 + 오늘이 속한 달(곧 시작하는 예약·겹침 검사). 이어진 달은 한 번에 받는다. 실패하면 던진다. */
 export function ensureVisibleMonths(): Promise<void> {
     const state = useCalendarStore.getState();
     const months = visibleMonths(state);
-    const around = months.length > 0 ? monthsBetween(addMonths(months[0], -1), addMonths(months[months.length - 1], 1)) : [];
+    // 보이는 달마다 앞뒤 한 달(연 보기에서 목록이 먼 달을 골라도 그 사이 달까지 받지 않게)
+    const around = months.flatMap((m) => [addMonths(m, -1), m, addMonths(m, 1)]);
     return ensureMonthList([...around, monthOf(localTodayKey())]);
 }
 

@@ -110,6 +110,17 @@ describe('ensureVisibleMonths', () => {
         await ensureVisibleMonths();
         expect(rangeCalls(fetchMock)).toEqual(['from=2030-08-01&to=2030-08-31']);
     });
+
+    it('연 보기에서 목록이 먼 달을 고르면 그 달 ±1 만 더 받는다(사이 달은 안 받는다)', async () => {
+        const fetchMock = respond({reservations: []});
+        vi.stubGlobal('fetch', fetchMock);
+        setTarget(new Date(2033, 11, 1), ViewType.Year);
+        useCalendarStore.setState({reservationListFilter: {type: 'month', year: 2033, month: 2}});
+
+        await ensureVisibleMonths();
+        expect(rangeCalls(fetchMock)).toEqual(expect.arrayContaining(['from=2033-02-01&to=2033-04-30', 'from=2033-11-01&to=2034-01-31']));
+        expect(useCalendarStore.getState().loadedMonths).not.toContain('2033-07');
+    });
 });
 
 describe('저장 대기와 섞임', () => {
