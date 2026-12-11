@@ -13,7 +13,7 @@ import {SessionProvider, signOut, useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {GlobalStyle} from '../styles/globalStyle';
-import {useCalendarStore} from '../store/calendarStore';
+import {ensureVisibleMonths, reloadVisibleMonths, useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import type {ServiceItem} from '../utils/services';
 import type {Assignee} from '../utils/assignees';
@@ -346,26 +346,22 @@ function AppContent({Component, pageProps}: AppContentProps) {
         // 세션이 매장 없이 먼저 오면 위 로컬 분기가 빈 데이터로 준비 완료를 찍는다. 서버 조회가 끝날 때까지 다시 가린다 —
         // 페이지 SSR 이 데이터를 싣지 않아, 안 가리면 그동안 "등록된 데이터가 없습니다"가 보인다.
         setReservationsReady(false);
+        // 예약은 보이는 달 ±1 + 오늘 달만(달 단위, 이력 없음 — 상세가 그 예약 이력만 받는다).
         Promise.all([
             fetch('/api/store'),
-            fetch('/api/reservations'),
             fetch('/api/customers'),
+            ensureVisibleMonths(),
         ])
-            .then(async ([storeRes, reservationsRes, customersRes]) => {
+            .then(async ([storeRes, customersRes]) => {
                 if (!storeRes.ok) throw new Error('Failed to load store settings');
-                if (!reservationsRes.ok) throw new Error('Failed to load reservations');
                 if (!customersRes.ok) throw new Error('Failed to load customers');
 
                 return Promise.all([
                     storeRes.json() as Promise<StoreSettings & {storeName?: string; storeNameI18n?: {en?: string | null; ja?: string | null; zh?: string | null} | null; shopType?: string | null; usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean; naverBookingEnabled?: boolean; bookingSlug?: string | null; messageTemplates?: unknown}>,
-                    reservationsRes.json() as Promise<{
-                        reservations: Array<Parameters<typeof groupByDate>[0][number]>;
-                        history: Parameters<typeof setReservationHistory>[0];
-                    }>,
                     customersRes.json() as Promise<{customers: Array<Parameters<typeof toCustomerMap>[0][number]>}>,
                 ]);
             })
-            .then(([storeData, reservationsData, customersData]) => {
+            .then(([storeData, customersData]) => {
                 setStoreInfo(storeData.storeName ?? '', storeData.shopType ?? null, storeData.storeNameI18n ?? null);
                 setStoreFeatures({
                     usePointSystem: storeData.usePointSystem ?? false,
@@ -401,14 +397,6 @@ function AppContent({Component, pageProps}: AppContentProps) {
                     });
                 }
 
-                if (Array.isArray(reservationsData.reservations)) {
-                    setReservationMap(groupByDate(reservationsData.reservations));
-                }
-
-                if (Array.isArray(reservationsData.history)) {
-                    setReservationHistory(reservationsData.history);
-                }
-
                 if (Array.isArray(customersData.customers)) {
                     setCustomerMap(toCustomerMap(customersData.customers));
                 }
@@ -421,6 +409,29 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 setReservationsReady(true);
             });
     }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setMessageSettings, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
+
+    // 보는 달이 바뀌면(달 이동·보기 바꾸기·오른쪽 목록의 달) 그 달 ±1 을 받는다. 이미 받은 달은 안 받는다.
+    const visibleKey = useCalendarStore((s) => {
+        const filter = s.reservationListFilter;
+        const filterKey = filter?.type === 'month' ? `${filter.year}-${filter.month}` : filter?.dateKey ?? '';
+        return `${s.view.type}|${s.target.full?.getTime() ?? ''}|${filterKey}`;
+    });
+    useEffect(() => {
+        if (!hasApiAccess || !reservationsReady) return;
+        ensureVisibleMonths().catch(() => {
+            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths().catch(() => {}), key: 'month-load-failed'});
+        });
+    }, [hasApiAccess, reservationsReady, visibleKey]);
+
+    // 탭으로 돌아오면 보이는 달을 다시 받는다(다른 기기·손님 예약에서 바뀐 것).
+    useEffect(() => {
+        if (!hasApiAccess || !reservationsReady) return;
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') void reloadVisibleMonths().catch(() => {});
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => document.removeEventListener('visibilitychange', onVisible);
+    }, [hasApiAccess, reservationsReady]);
 
     // 데이터(서비스·담당자·예약)가 모두 준비될 때까지 오버레이로 가려 새로고침 플래시를 막음.
     // SSR/첫 렌더 모두 status==='loading'이라 하이드레이션 불일치가 없음.
