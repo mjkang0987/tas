@@ -433,9 +433,9 @@ export const ServiceManageSection = () => {
     const [editingCategoryName, setEditingCategoryName] = useState('');
     const [manageError, setManageError] = useState('');
 
-    const handleSaveEdit = (original: ServiceItem, updated: ServiceItem) => {
-        const appliedCount = updateService(original.name, updated);
+    const handleSaveEdit = async (original: ServiceItem, updated: ServiceItem) => {
         setEditingItem(null);
+        const appliedCount = await updateService(original.name, updated);
         toast(appliedCount > 0
             ? `${labels.service}가 저장되었습니다. 예정된 예약 ${appliedCount}건에 반영했습니다.`
             : `${labels.service}가 저장되었습니다.`);

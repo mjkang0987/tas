@@ -3,7 +3,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
 import type {CustomerAggregate} from '../features/customers/aggregate';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
+import {fetchReservationList, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
 import type {Reservation, ReservationMap} from '../utils/reservations';
 
 const EMPTY_MAP: ReservationMap = {};
@@ -35,10 +35,8 @@ export function useReservationsSettledTick(reservationMap: ReservationMap, enabl
     return tick;
 }
 
-export async function fetchCustomerReservations(customerId: number): Promise<Reservation[]> {
-    const response = await fetch(`/api/reservations?customerId=${customerId}`);
-    if (!response.ok) throw new Error(String(response.status));
-    return ((await response.json()) as {reservations: Reservation[]}).reservations;
+export function fetchCustomerReservations(customerId: number): Promise<Reservation[]> {
+    return fetchReservationList(`customerId=${customerId}`);
 }
 
 /**

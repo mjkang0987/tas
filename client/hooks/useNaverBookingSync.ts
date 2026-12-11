@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {useSession} from 'next-auth/react';
 
-import {useCalendarStore} from '../store/calendarStore';
+import {fetchReservationList, useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import {fetchGmailStatus} from '../lib/gmail-status';
 import {groupByDate} from '../utils/reservations';
@@ -11,6 +11,8 @@ import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
 import type {Customer} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
 import type {ServerSyncNotification} from '../features/sync-notifications/model';
+import {detectAssigneeOverlaps, isOverlapGone} from '../features/reservations/assigneeOverlaps';
+import {localTodayKey} from '../features/reservations/model';
 
 export interface ConflictInfo {
     newReservation: Reservation;
@@ -235,95 +237,107 @@ export function useNaverBookingSync() {
 
         conflictDetectedRef.current = true;
 
-        // 새 conflict 감지 + 이전에 저장된 미해결 conflict 복원
-        const detected = detectConflictsFromStore();
-        const detectedKeys = new Set(detected.map(conflictKey));
+        void (async () => {
+            // 새 conflict 감지 + 이전에 저장된 미해결 conflict 복원
+            const today = localTodayKey();
+            const detected = await fetchConflictsFromToday(today);
+            // 못 받았으면 이번엔 감지하지 않는다 — 빈 결과로 보면 아래에서 미해결 알림을 모두 '해소'로 내린다. 다음 맵 변경 때 다시.
+            if (!detected) {
+                conflictDetectedRef.current = false;
+                return;
+            }
+            const detectedKeys = new Set(detected.map(conflictKey));
 
-        // 실제로 더 이상 겹치지 않는 pending/deferred conflict 알림을 자동 해소(confirmed) 처리.
-        // 저장된 충돌쌍도 함께 정리해 다음 로드에서 재주입(깜빡임)되지 않게 한다.
-        const {syncNotifications: currentNotifications, updateConflictNotificationStatus: autoConfirm} = useCalendarStore.getState();
-        for (const n of currentNotifications) {
-            if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey && !detectedKeys.has(n.conflictKey)) {
-                autoConfirm(n.conflictKey, 'confirmed', 'auto');
+            // 실제로 더 이상 겹치지 않는 pending/deferred conflict 알림을 자동 해소(confirmed) 처리.
+            // 저장된 충돌쌍도 함께 정리해 다음 로드에서 재주입(깜빡임)되지 않게 한다.
+            // 감지는 오늘 이후만 본다 — 오늘 전 날짜 알림은 감지로 판단하지 않고, 불러온 예약에서 한쪽이 취소·노쇼로
+            // 확인될 때만 해소한다(안 불러온 예약은 모르므로 그대로 둔다).
+            const {syncNotifications: currentNotifications, updateConflictNotificationStatus: autoConfirm} = useCalendarStore.getState();
+            const live = readLiveReservations();
+            for (const n of currentNotifications) {
+                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey
+                    && isOverlapGone(n.conflictKey, n.appointmentDate, today, detectedKeys, live.resolvedIds)) {
+                    autoConfirm(n.conflictKey, 'confirmed', 'auto');
+                    removeActiveConflictPair(n.conflictKey);
+                }
+            }
+
+            const restored = restoreConflictsFromPairs();
+
+            // 합치기 (중복 제거)
+            const allKeys = new Set(detected.map(conflictKey));
+            const merged = [...detected];
+            for (const r of restored) {
+                const key = conflictKey(r);
+                if (!allKeys.has(key)) {
+                    allKeys.add(key);
+                    merged.push(r);
+                }
+            }
+
+            // 이미 처리완료(confirmed)된 충돌은 큐·저장쌍에서 제외한다.
+            // (해결된 충돌의 모달이 다시 뜨거나 저장쌍이 계속 복원되던 버그 방지)
+            // 로컬에서 확인한 것 + **서버에 처리 기록이 있는 것**. 후자가 없으면 다른 관리자가
+            // 처리한 충돌이 내 브라우저에서만 계속 살아난다.
+            const confirmedKeys = new Set<string>([
+                ...useCalendarStore.getState().syncNotifications
+                    .flatMap((n) => (
+                        n.type === 'conflict' && n.conflictStatus === 'confirmed' && n.conflictKey ? [n.conflictKey] : []
+                    )),
+                ...resolvedKeys,
+            ]);
+
+            // 내가 띄워 둔 미확인 알림도 서버 기록이 있으면 처리 완료로 내린다(알림 벨 배지 정리).
+            for (const n of currentNotifications) {
+                if (n.type !== 'conflict' || !n.conflictKey) continue;
+                if (n.conflictStatus === 'confirmed' || !resolvedKeys.has(n.conflictKey)) continue;
+                autoConfirm(n.conflictKey, 'confirmed', 'manual', conflictResolutions[n.conflictKey]);
                 removeActiveConflictPair(n.conflictKey);
             }
-        }
 
-        const restored = restoreConflictsFromPairs();
+            const activeMerged = merged.filter((c) => !confirmedKeys.has(conflictKey(c)));
 
-        // 합치기 (중복 제거)
-        const allKeys = new Set(detected.map(conflictKey));
-        const merged = [...detected];
-        for (const r of restored) {
-            const key = conflictKey(r);
-            if (!allKeys.has(key)) {
-                allKeys.add(key);
-                merged.push(r);
+            // 저장쌍은 활성 충돌만 남겨 confirmed 잔재를 정리한다.
+            saveActiveConflictPairs(activeMerged);
+
+            if (activeMerged.length === 0) {
+                setConflictQueue([]);
+                return;
             }
-        }
 
-        // 이미 처리완료(confirmed)된 충돌은 큐·저장쌍에서 제외한다.
-        // (해결된 충돌의 모달이 다시 뜨거나 저장쌍이 계속 복원되던 버그 방지)
-        // 로컬에서 확인한 것 + **서버에 처리 기록이 있는 것**. 후자가 없으면 다른 관리자가
-        // 처리한 충돌이 내 브라우저에서만 계속 살아난다.
-        const confirmedKeys = new Set<string>([
-            ...useCalendarStore.getState().syncNotifications
-                .flatMap((n) => (
-                    n.type === 'conflict' && n.conflictStatus === 'confirmed' && n.conflictKey ? [n.conflictKey] : []
-                )),
-            ...resolvedKeys,
-        ]);
+            const customerMap = useCalendarStore.getState().customerMap;
+            const assignees = useCalendarStore.getState().assignees;
 
-        // 내가 띄워 둔 미확인 알림도 서버 기록이 있으면 처리 완료로 내린다(알림 벨 배지 정리).
-        for (const n of currentNotifications) {
-            if (n.type !== 'conflict' || !n.conflictKey) continue;
-            if (n.conflictStatus === 'confirmed' || !resolvedKeys.has(n.conflictKey)) continue;
-            autoConfirm(n.conflictKey, 'confirmed', 'manual', conflictResolutions[n.conflictKey]);
-            removeActiveConflictPair(n.conflictKey);
-        }
+            const existingKeys = new Set(
+                useCalendarStore.getState().syncNotifications
+                    .filter((n) => n.type === 'conflict')
+                    .map((n) => n.conflictKey)
+            );
 
-        const activeMerged = merged.filter((c) => !confirmedKeys.has(conflictKey(c)));
+            const conflictNotifications: SyncNotification[] = activeMerged
+                .filter((conflict) => !existingKeys.has(conflictKey(conflict)))
+                .map((conflict, index) => ({
+                    id: `conflict-${conflict.newReservation.id}-${index}`,
+                    bookingId: String(conflict.newReservation.naverBookingId ?? conflict.newReservation.id),
+                    customerName: customerMap[conflict.newReservation.customerId]?.name ?? `고객 ${conflict.newReservation.customerId}`,
+                    assigneeName: assignees.find((assignee) => assignee.id === conflict.newReservation.assigneeId)?.name ?? '미지정',
+                    appointmentDate: conflict.newReservation.date,
+                    appointmentTime: conflict.newReservation.startTime,
+                    reservationId: conflict.newReservation.id,
+                    timestamp: new Date(),
+                    read: false,
+                    type: 'conflict' as const,
+                    conflictKey: conflictKey(conflict),
+                    conflictStatus: 'pending' as const,
+                }));
 
-        // 저장쌍은 활성 충돌만 남겨 confirmed 잔재를 정리한다.
-        saveActiveConflictPairs(activeMerged);
+            if (conflictNotifications.length > 0) {
+                addSyncNotifications(conflictNotifications);
+            }
 
-        if (activeMerged.length === 0) {
-            setConflictQueue([]);
-            return;
-        }
-
-        const customerMap = useCalendarStore.getState().customerMap;
-        const assignees = useCalendarStore.getState().assignees;
-
-        const existingKeys = new Set(
-            useCalendarStore.getState().syncNotifications
-                .filter((n) => n.type === 'conflict')
-                .map((n) => n.conflictKey)
-        );
-
-        const conflictNotifications: SyncNotification[] = activeMerged
-            .filter((conflict) => !existingKeys.has(conflictKey(conflict)))
-            .map((conflict, index) => ({
-                id: `conflict-${conflict.newReservation.id}-${index}`,
-                bookingId: String(conflict.newReservation.naverBookingId ?? conflict.newReservation.id),
-                customerName: customerMap[conflict.newReservation.customerId]?.name ?? `고객 ${conflict.newReservation.customerId}`,
-                assigneeName: assignees.find((assignee) => assignee.id === conflict.newReservation.assigneeId)?.name ?? '미지정',
-                appointmentDate: conflict.newReservation.date,
-                appointmentTime: conflict.newReservation.startTime,
-                reservationId: conflict.newReservation.id,
-                timestamp: new Date(),
-                read: false,
-                type: 'conflict' as const,
-                conflictKey: conflictKey(conflict),
-                conflictStatus: 'pending' as const,
-            }));
-
-        if (conflictNotifications.length > 0) {
-            addSyncNotifications(conflictNotifications);
-        }
-
-        setConflictQueue(activeMerged);
-        setCurrentIndex(0);
+            setConflictQueue(activeMerged);
+            setCurrentIndex(0);
+        })();
     }, [session, reservationMap, addSyncNotifications, resolutionsLoaded, resolvedKeys, conflictResolutions]);
 
     // Gmail 연동은 로그인 계정과 분리 — 연동 여부는 서버 상태로 판단
@@ -584,12 +598,12 @@ export function useNaverBookingSync() {
         setCurrentIndex(0);
     }, []);
 
-    const openConflictByKey = useCallback((key: string) => {
+    const openConflictByKey = useCallback(async (key: string) => {
         let queue = conflictQueue;
 
-        // conflictQueue가 비어있으면 store에서 재감지 + 저장된 conflict 복원
+        // conflictQueue가 비어있으면 오늘 이후를 받아 재감지 + 저장된 conflict 복원(못 받으면 복원만)
         if (queue.length === 0) {
-            const detected = detectConflictsFromStore();
+            const detected = await fetchConflictsFromToday(localTodayKey()) ?? [];
             const restored = restoreConflictsFromPairs();
             const allKeys = new Set(detected.map(conflictKey));
             queue = [...detected];
@@ -674,34 +688,14 @@ export function useNaverBookingSync() {
     };
 }
 
-function detectConflictsFromStore(): ConflictInfo[] {
-    const reservationMap = useCalendarStore.getState().reservationMap;
-    const conflicts: ConflictInfo[] = [];
-    const seen = new Set<string>();
-
-    for (const dateReservations of Object.values(reservationMap)) {
-        const active = dateReservations.filter((r) => r.status !== 'cancelled' && r.status !== 'noshow');
-        for (const a of active) {
-            for (const b of active) {
-                if (a.id >= b.id) continue;
-                if (a.assigneeId == null || a.assigneeId !== b.assigneeId) continue;
-                if (a.startTime >= b.endTime || a.endTime <= b.startTime) continue;
-
-                const pairKey = `${a.id}-${b.id}`;
-                if (seen.has(pairKey)) continue;
-                seen.add(pairKey);
-
-                const aIsNaver = !!a.naverBookingId;
-                const bIsNaver = !!b.naverBookingId;
-                const newRes = aIsNaver ? a : bIsNaver ? b : a;
-                const existingRes = newRes === a ? b : a;
-
-                conflicts.push({newReservation: newRes, existingReservation: existingRes});
-            }
-        }
+/** 오늘 이후 예약을 서버에서 받아 담당자 겹침을 찾는다. 못 받으면 null. 화면 맵에 섞지 않는다. */
+async function fetchConflictsFromToday(today: string): Promise<ConflictInfo[] | null> {
+    try {
+        return detectAssigneeOverlaps(await fetchReservationList(`from=${today}`));
+    } catch (error) {
+        console.warn('[naver-sync] 겹침 감지용 조회 실패:', error);
+        return null;
     }
-
-    return conflicts;
 }
 
 function detectConflicts(syncedEntries: SyncedEntry[]): ConflictInfo[] {

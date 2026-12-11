@@ -5,6 +5,37 @@
 
 ---
 
+## PR 대기 — 오늘 이후 전체가 필요한 곳 전환 (`claude/issue-352-resv-from-today`, #352, v0.73.0)
+> 아래 기획의 구현 순서 8번. 전체 맵·초기 로드는 그대로(9번). 게스트는 지금처럼 로컬 전체 맵. 스키마 변경 없음.
+
+- **서비스 일괄 반영 — 클라가 `from=오늘` 로 받아 계산**(서버 직접 반영 안 씀). 근거:
+  - 계산 함수 `buildServiceCatalogReservationUpdates` 와 일괄 PUT(`{updates}`, 한 트랜잭션 + 이력)이 이미 있다. 입력만 "스토어 맵" → "`GET /api/reservations?from=오늘` 응답" 으로 바꾸면 끝.
+  - 서버가 하려면 옛/새 카탈로그를 서버가 알아야 하는데 카탈로그 저장(`syncServiceSettings`)은 별도 요청이라 순서를 묶어야 하고, 화면 맵에 반영할 바뀐 예약도 응답으로 돌려줘야 한다. "오늘" 도 서버 시간대에 기댄다. 더 크고 새 위험이 생긴다.
+  - 흐름(서버 모드): 카탈로그는 바로 저장 → 대기 중인 예약 저장이 끝나길 기다림(`reservationSavesSettled`) → `from=오늘` 조회 → 같은 함수로 계산 → 화면 맵에서 같은 번호만 갈아끼움(안 불러온 건 건너뜀) → 일괄 PUT. `updateService` 는 건수를 Promise 로 돌려주고 토스트는 반영 뒤. 조회 실패는 지금 PUT 실패와 같은 오류 토스트.
+  - 게스트: 지금 그대로(로컬 맵 계산·스냅샷).
+- **네이버 담당자 겹침 감지 — `from=오늘` 조회로.** 감지 본문을 순수 함수 `features/reservations/assigneeOverlaps.ts` 로 옮기고 테스트. 첫 감지(오너 세션 1회)와 알림 클릭 시 큐가 비었을 때의 재감지 둘 다 같은 조회.
+  - 바뀌는 점: 오늘 전 날짜 겹침은 더는 새로 감지하지 않는다. 그래서 "감지 안 됨 = 해소" 로 자동 처리하던 미해결 충돌 알림 중 **오늘 전 날짜 것은 자동 해소하지 않는다**(범위 밖이라 해소 여부를 모름). 조회 실패면 이번 감지를 건너뛴다(부분 결과로 자동 해소하지 않게).
+  - 네이버 동기화 직후 감지(`detectConflicts(synced)`)는 그 날짜만 보므로 "그 날만" 분류 — 9번에서 대상 달 보장.
+  - 오너 전용이라 게스트는 해당 없음.
+- **담당자 예약 수 — 서버 건수.** `GET /api/reservations/summary?assigneeReservationCount=<번호>` → `{count}`(상태 무관 전 기간, 지금 계산과 같음). 영구 삭제 확인창이 열릴 때만 묻는다. 받기 전·실패·게스트는 스토어 맵 계산(`shortcut:`, 9번에서 로딩 표시로). 파서는 `parseReservationSummaryQuery` 에 추가 + 테스트.
+- **임시 예약 번호 음수화.** 서버 모드 새 예약은 `-1, -2, …`(세션 안에서 계속 줄어드는 번호, 맵 안 음수 최솟값보다도 작게) — 서버 번호(양수)와 절대 겹치지 않는다. 서버 POST 는 번호가 양의 정수가 아니면 처음부터 DB 최대+1(`createWithFreeLegacyId` 의 `preferredFree=false`). 게스트는 번호가 최종이라 지금처럼 맵 최댓값+1. 앱(양수 전송)은 그대로.
+  - 저장 뒤 번호 옮기기(`mapReservationIds`)·저장 대기 줄은 이미 번호가 바뀌는 걸 전제로 돈다(지금도 겹치면 바뀜). 음수 번호는 화면에 표시되지 않는다(키로만 씀).
+- 더 찾은 "오늘 이후 전체" 의존: 없음. 맵 전체를 도는 나머지(`findReservationInMap` 류 찾기, 패치·알림 이름 보정, 날짜 하나 보기, 첫 방문일 즉시 표시 등)는 "예약 하나 찾기"·"그 날만"·"쓰기" 분류로 6·9번 범위.
+- 영향 파일: `client/store/calendarStore.ts`, `client/store/calendarStoreServiceHelpers.ts`, `client/components/settings/ServiceManageSection.tsx`, `client/components/settings/AssigneeManageSection.tsx`, `client/hooks/useNaverBookingSync.ts`, `client/components/calendar/overlays/useReservationCreateForm.ts`, `client/features/reservations/{assigneeOverlaps,tempId,revenueSummary}.ts`(+test), `server/api/reservations.ts`, `server/api/reservations-summary.ts`, `client/package.json`.
+- 리뷰 반영
+  - 오늘 전 날짜 겹침 알림: 처음엔 "자동 해소 안 함" 으로 했으나, 그러면 한쪽을 취소해 풀린 지난 충돌이 영영 미해결로 남는다(전엔 자동 해소). → 오늘 전은 **불러온 예약에서 한쪽이 취소·노쇼로 확인될 때만** 해소(`isOverlapGone`, 테스트). 지난 날짜에서 시간만 바꿔 풀린 경우는 더는 자동 해소되지 않는다(드묾).
+  - 서비스 수정을 빠르게 두 번 하면 두 번째 `from=오늘` 조회가 첫 일괄 PUT 보다 먼저 돌아 옛 가격으로 계산해 덮을 수 있었다 → 일괄 반영을 차례대로(`serviceApplyChain`), 토스트 건수는 PUT 성공 뒤(실패면 0 + 오류 토스트).
+  - 정리: `fetchReservationList(query)` 하나(고객별 조회·겹침·일괄 반영), 오늘 키 `localTodayKey`(model.ts) 하나.
+- 검증(로컬 `takeaseat_perf`, `default-store` 예약 30,074, `next dev` 127.0.0.1:3100)
+  - 전후 대조(앱 Bearer, 임시 vitest 스크립트, 같은 데이터): (1) 일괄 반영 — 카탈로그 27개 + 시드 시술명 '커트'(대조용으로만 카탈로그에 넣음) × 두 가지 변경(가격·시간 / 이름): 옛(전체 맵) vs 새(`from=오늘`) 대상·결과값 전부 같음(커트 223건, 취소 12건 제외, 60분 예약은 소요시간 수동이라 종료시각 유지). (2) 겹침 — 옛 전체 36,922쌍 중 오늘 이후 285쌍 = 새 285쌍(같음). 오늘 전 36,637쌍은 새 감지 대상이 아님(저장된 쌍에서 계속 복원됨). (3) 담당자 6명 건수 옛 맵 = 서버(30,017/15/16/0/12/5).
+  - 화면(사장 세션): 첫 로드에 `?from=2026-12-11` 로 감지. 새 예약 저장 → POST 본문 `id: -1` → 서버 31001, 안내 제안 토스트. 서비스 관리 남성커트 18,000→19,000 → `PUT /api/services` → `GET ?from=` → 일괄 PUT 1건, "예정된 예약 1건에 반영". 되돌림도 같은 경로. 담당자 영구 삭제 창 "예약 16건"(`summary?assigneeReservationCount=3`), 취소로 닫음.
+  - 게스트(이 탭 로그인 표식만 잠깐 빼고, localStorage 백업·복구): 담당자 창 16건·요청 0, 서비스 수정 "1건 반영"·요청 0, 새 예약 번호 31002(맵 최댓값+1, 양수)·요청 0.
+  - 오늘 전 알림 해소는 브라우저 패널이 숨겨져 페이지가 느려(타이머 지연) 화면으로 확인 못 함 → `isOverlapGone` 단위 테스트로 확인.
+  - perf DB: 시험 예약 31001·그 이력 지움, 남성커트 18,000 복구. 예약 300,074·이력 100,045 원래대로.
+- 남은 것: 담당자 건수 받기 전 맵 fallback(`shortcut:`, 9번). 다른 "맵 최댓값+1"(고객·담당자 번호)은 그 맵이 계속 전부라 해당 없음. 오늘 날짜를 손으로 조립하는 기존 코드(약 10곳)는 이번에 안 바꿈.
+
+---
+
 ## PR 대기 — 매출·연 보기 전환 (`claude/issue-350-resv-revenue-year`, #350, v0.72.0)
 > 아래 기획의 구현 순서 7번. 전체 맵·초기 로드는 그대로(9번). 게스트는 지금처럼 로컬 전체 맵.
 

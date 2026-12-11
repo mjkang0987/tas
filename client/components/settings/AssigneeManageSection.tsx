@@ -10,6 +10,8 @@ import {Dot} from '../ui/Dot';
 import {ButtonSquare} from '../ui/Buttons';
 import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
 import {useStoreLabels} from '../../hooks/useStoreLabels';
+import {useServerJson} from '../../hooks/useServerJson';
+import {shouldUseLocalDb} from '../../lib/local-db';
 import {EMPTY_TEXT, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledServiceFooter, StyledSettingsHint} from './settings-styles';
 import {
     StyledAddInput,
@@ -348,8 +350,13 @@ export const AssigneeManageSection = () => {
     const [permanentTarget, setPermanentTarget] = useState<Assignee | null>(null);
     const {active: activeAssignees, onLeave: onLeaveAssignees, resigned: resignedAssignees} = splitAssigneesByStatus(assignees);
 
+    // 서버 모드는 서버 건수(맵이 보고 있는 달만이 돼도 맞게), 게스트는 로컬 맵이 전부.
+    // shortcut: 받기 전·실패 시엔 스토어 맵으로 센다 — 맵이 전부인 지금은 같은 값. 9번에서 로딩 표시로 바꿀 것.
+    const serverCount = useServerJson<{count: number}>(permanentTarget && !shouldUseLocalDb()
+        ? `/api/reservations/summary?assigneeReservationCount=${permanentTarget.id}`
+        : null);
     const permanentTargetReservationCount = permanentTarget
-        ? Object.values(reservationMap).reduce(
+        ? serverCount?.count ?? Object.values(reservationMap).reduce(
             (sum, list) => sum + list.filter((r) => r.assigneeId === permanentTarget.id).length,
             0
         )
