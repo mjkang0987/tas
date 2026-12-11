@@ -9,7 +9,6 @@ import {Emphasis} from '../../ui/Emphasis';
 import {CustomerMergeSuggestionModal} from '../../modals/CustomerMergeSuggestionModal';
 import type {Customer, CustomerMemoTag, PointHistoryEntry} from '../../../utils/customers';
 import type {Reservation} from '../../../utils/reservations';
-import {groupByDate} from '../../../utils/reservations';
 
 import {
     StyledHeader,
@@ -29,7 +28,7 @@ import {useCustomerReservations} from '../../../hooks/useCustomerReservations';
 import {openReservationById} from '../../../hooks/useReservationLookup';
 import {describeBenefitCoupon, describeBenefitMembership} from '../../../features/customers/benefits';
 import type {Customer as CustomerType} from '../../../utils/customers';
-import {useCalendarStore} from '../../../store/calendarStore';
+import {reloadVisibleMonths, useCalendarStore} from '../../../store/calendarStore';
 import {useToastStore} from '../../../store/toastStore';
 import {CustomerReservationCards} from '../../ui/CustomerReservationCards';
 import {
@@ -175,7 +174,6 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
         ),
         [similarCustomers, reservationsByCustomer],
     );
-    const setReservationMap = useCalendarStore((s) => s.setReservationMap);
     const {data: session} = useSession();
     const isOwner = session?.user?.role === 'owner';
     const [isDeleteConfirm, setIsDeleteConfirm] = useState(false);
@@ -382,17 +380,14 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
             }
 
             // 고객·예약 데이터 리로드 후 레이어 닫기.
-            const [custRes, resRes] = await Promise.all([
+            // 예약은 받은 달을 비우고 보이는 달만 다시
+            const [custRes] = await Promise.all([
                 fetch('/api/customers'),
-                fetch('/api/reservations'),
+                reloadVisibleMonths().catch(() => {}),
             ]);
             if (custRes.ok) {
                 const custData = await custRes.json() as {customers: Customer[]};
                 setCustomerMap(toCustomerMap(custData.customers));
-            }
-            if (resRes.ok) {
-                const resData = await resRes.json() as {reservations: Reservation[]};
-                setReservationMap(groupByDate(resData.reservations));
             }
 
             toast('병합 완료', 'success');
