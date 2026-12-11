@@ -12,7 +12,7 @@ import type {Customer} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
 import type {ServerSyncNotification} from '../features/sync-notifications/model';
 import {detectAssigneeOverlaps} from '../features/reservations/assigneeOverlaps';
-import {toDateKey} from '../features/reservations/model';
+import {localTodayKey} from '../features/reservations/model';
 
 export interface ConflictInfo {
     newReservation: Reservation;
@@ -239,7 +239,7 @@ export function useNaverBookingSync() {
 
         void (async () => {
             // 새 conflict 감지 + 이전에 저장된 미해결 conflict 복원
-            const today = todayKey();
+            const today = localTodayKey();
             const detected = await fetchConflictsFromToday(today);
             // 못 받았으면 이번엔 감지하지 않는다 — 빈 결과로 보면 아래에서 미해결 알림을 모두 '해소'로 내린다. 다음 맵 변경 때 다시.
             if (!detected) {
@@ -250,11 +250,14 @@ export function useNaverBookingSync() {
 
             // 실제로 더 이상 겹치지 않는 pending/deferred conflict 알림을 자동 해소(confirmed) 처리.
             // 저장된 충돌쌍도 함께 정리해 다음 로드에서 재주입(깜빡임)되지 않게 한다.
-            // 감지는 오늘 이후만 본다 — 오늘 전 날짜 알림은 감지 범위 밖이라 해소됐는지 모르므로 건드리지 않는다.
+            // 감지는 오늘 이후만 본다 — 오늘 전 날짜 알림은 감지로 판단하지 않고, 불러온 예약에서 한쪽이 취소·노쇼로
+            // 확인될 때만 해소한다(안 불러온 예약은 모르므로 그대로 둔다).
             const {syncNotifications: currentNotifications, updateConflictNotificationStatus: autoConfirm} = useCalendarStore.getState();
+            const live = readLiveReservations();
+            const isResolved = (key: string) => key.split('-').map(Number).some((id) => live.resolvedIds.has(id));
             for (const n of currentNotifications) {
-                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey && n.appointmentDate >= today
-                    && !detectedKeys.has(n.conflictKey)) {
+                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey
+                    && (n.appointmentDate >= today ? !detectedKeys.has(n.conflictKey) : isResolved(n.conflictKey))) {
                     autoConfirm(n.conflictKey, 'confirmed', 'auto');
                     removeActiveConflictPair(n.conflictKey);
                 }
@@ -601,7 +604,7 @@ export function useNaverBookingSync() {
 
         // conflictQueue가 비어있으면 오늘 이후를 받아 재감지 + 저장된 conflict 복원(못 받으면 복원만)
         if (queue.length === 0) {
-            const detected = await fetchConflictsFromToday(todayKey()) ?? [];
+            const detected = await fetchConflictsFromToday(localTodayKey()) ?? [];
             const restored = restoreConflictsFromPairs();
             const allKeys = new Set(detected.map(conflictKey));
             queue = [...detected];
@@ -684,11 +687,6 @@ export function useNaverBookingSync() {
         gmailTokenExpired,
         dismissGmailTokenExpired: useCallback(() => setGmailTokenExpired(false), []),
     };
-}
-
-function todayKey(): string {
-    const now = new Date();
-    return toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 /** 오늘 이후 예약을 서버에서 받아 담당자 겹침을 찾는다. 못 받으면 null. 화면 맵에 섞지 않는다. */
