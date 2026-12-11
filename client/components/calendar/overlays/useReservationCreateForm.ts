@@ -10,6 +10,8 @@ import type {Assignee} from '../../../utils/assignees';
 import {getAssigneeAvailabilityState, splitAssigneesByStatus} from '../../../utils/assignees';
 import {buildCatalogMap, calcEndTime, joinServiceNames, sumDurationMinutes, sumPrice} from '../../../utils/services';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
+import {shouldUseLocalDb} from '../../../lib/local-db';
+import {nextTempReservationId} from '../../../features/reservations/tempId';
 import type {ReservationDetailFormState, ReservationFieldError} from './ReservationDetailSections';
 
 const KOREAN_MOBILE_PHONE_PATTERN = /^01[016789]\d{7,8}$/;
@@ -48,9 +50,6 @@ export function useReservationCreateForm({
     // (nextCustomerId는 최댓값이라 순서와 무관하게 같은 배열을 공유해도 안전)
     const customers = useMemo(() => sortCustomersByName(Object.values(customerMap)), [customerMap]);
     const nextCustomerId = getNextNumericId(customers.map((customer) => customer.id));
-    const nextReservationId = getNextNumericId(
-        Object.values(reservationMap).flat().map((reservation) => reservation.id)
-    );
 
     const [customerId, setCustomerId] = useState<number>(0);
     // 저장 진행 중 재진입 차단용. addCustomer 응답을 기다리는 동안 모달이 열려 있어
@@ -257,7 +256,10 @@ export function useReservationCreateForm({
             }
 
             const reservation: Reservation = {
-                id: nextReservationId,
+                // 게스트는 이 번호가 최종(맵이 전부). 서버 모드는 서버가 번호를 정하므로 겹칠 수 없는 임시 번호.
+                id: shouldUseLocalDb()
+                    ? getNextNumericId(Object.values(reservationMap).flat().map((item) => item.id))
+                    : nextTempReservationId(),
                 date: form.date,
                 startTime: form.startTime,
                 endTime: form.endTime,

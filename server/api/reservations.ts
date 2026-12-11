@@ -124,9 +124,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         // 번호는 서버가 최종으로 정한다 — 화면이 보낸 번호가 네이버 동기화·온라인 예약이 먼저 쓴 번호면
         // 예전엔 P2002 로 500 이 나 예약이 사라졌다. 겹치면 DB 최대+1 로 다시 만들고 실제 번호를 응답한다.
+        // 웹은 임시 번호를 음수로 보낸다(서버 번호와 겹치지 않게) — 양의 정수가 아니면 처음부터 새 번호.
+        const preferredFree = Number.isInteger(reservation.id) && reservation.id > 0;
         let created;
         try {
-            created = await createWithFreeLegacyId(reservation.id, true, () => nextReservationLegacyId(session.storeId), (legacyId) => prisma.reservation.create({
+            created = await createWithFreeLegacyId(reservation.id, preferredFree, () => nextReservationLegacyId(session.storeId), (legacyId) => prisma.reservation.create({
                 data: {
                     storeId: session.storeId,
                     legacyId,
