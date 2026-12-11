@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 — 예약을 보고 있는 달만 불러오기 전환 (`claude/issue-resv-step9`, v0.74.0)
+## PR 대기 — 예약을 보고 있는 달만 불러오기 전환 (`claude/issue-resv-step9`, v0.74.0)
 > 기획(PR #338 plan.md "예약을 보고 있는 달만 불러오기")의 구현 순서 9번. 1~8번은 배포됨. 서버의 파라미터 없는 전체 응답은 그대로 둔다(앱이 씀, 11번). 스키마 변경 없음.
 
 - **요구**: 첫 로드를 전체 조회 대신 `ensureMonths(보이는 달 ±1 + 오늘 달)`, 달 이동 시 ±1 미리 받기, 받은 달은 날짜키 통째 교체(저장 대기 중 예약은 덮지 않음), 다른 달로 옮기는 수정·새 예약은 그 달 먼저 보장 후 겹침 검사, 재조회 경로는 달 무효화, 탭 복귀 재조회, 게스트는 전체 유지 + 서버 모드 부분 맵이 스냅샷으로 못 가게.
@@ -22,6 +22,7 @@
   - 맵이 바뀌면 다시 받는 서버 조회(`useReservationsSettledTick`)가 **달 불러오기로 바뀐 맵엔 반응하지 않게**(안 그러면 달 넘길 때마다 매출·고객 조회가 다시 돈다).
 - **영향 파일**: `client/features/reservations/monthLoad.ts`(+test), `client/store/calendarStore.ts`, `client/store/calendarStoreHelpers.ts`(+test), `client/pages/_app.tsx`, `client/hooks/{useNaverBookingSync,useCustomerMergeSuggestion,useCustomerReservations,useRevenueReservations}.ts`, `client/components/calendar/overlays/{CustomerDetail,ReservationDetail}.tsx`, `client/components/calendar/overlays/useReservationCreateForm.ts`, `client/components/calendar/views/useTimelineDrag.ts`, `client/components/settings/AssigneeManageSection.tsx`, `client/components/settings/revenue/RevenueSection.tsx`, `client/pages/address.tsx`, `client/package.json`.
 - **예상 결과**: 첫 화면 예약 요청 1개(`?from=전달1일&to=다음달말일`, 이력 없음). 한 달씩 넘기면 새 달 1개만 받음. 게스트 동작·로컬 스냅샷 변화 없음.
+- **검증 결과**(성능 DB `takeaseat_perf`, 예약 3만 건 매장): 첫 로드 예약 요청 1개 9.38MB·약 1초(예약 30,074 + 이력 10,045) → 1개 0.40MB·약 0.1초(예약 1,555, 이력 없음). 달 넘기기는 새 달 1개만, 주 보기 달 경계는 걸친 두 달 ±1 한 요청, 다른 달로 옮긴 예약의 겹침 막힘, 탭 복귀 재조회, 게스트(요청 없음·스냅샷 유지) 구동 확인. 단위 테스트 521개 통과, 타입체크 통과.
 
 ---
 
