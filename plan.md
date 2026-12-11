@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 — 오늘 이후 전체가 필요한 곳 전환 (`claude/issue-352-resv-from-today`, #352, v0.73.0)
+## PR 대기 — 오늘 이후 전체가 필요한 곳 전환 (`claude/issue-352-resv-from-today`, #352, v0.73.0)
 > 아래 기획의 구현 순서 8번. 전체 맵·초기 로드는 그대로(9번). 게스트는 지금처럼 로컬 전체 맵. 스키마 변경 없음.
 
 - **서비스 일괄 반영 — 클라가 `from=오늘` 로 받아 계산**(서버 직접 반영 안 씀). 근거:
@@ -22,7 +22,17 @@
   - 저장 뒤 번호 옮기기(`mapReservationIds`)·저장 대기 줄은 이미 번호가 바뀌는 걸 전제로 돈다(지금도 겹치면 바뀜). 음수 번호는 화면에 표시되지 않는다(키로만 씀).
 - 더 찾은 "오늘 이후 전체" 의존: 없음. 맵 전체를 도는 나머지(`findReservationInMap` 류 찾기, 패치·알림 이름 보정, 날짜 하나 보기, 첫 방문일 즉시 표시 등)는 "예약 하나 찾기"·"그 날만"·"쓰기" 분류로 6·9번 범위.
 - 영향 파일: `client/store/calendarStore.ts`, `client/store/calendarStoreServiceHelpers.ts`, `client/components/settings/ServiceManageSection.tsx`, `client/components/settings/AssigneeManageSection.tsx`, `client/hooks/useNaverBookingSync.ts`, `client/components/calendar/overlays/useReservationCreateForm.ts`, `client/features/reservations/{assigneeOverlaps,tempId,revenueSummary}.ts`(+test), `server/api/reservations.ts`, `server/api/reservations-summary.ts`, `client/package.json`.
-- 검증: 로컬 `takeaseat_perf` 만. 전후 대조 — 같은 데이터로 (1) 일괄 반영 대상(옛: 전체 맵 계산, 새: `from=오늘` 계산) (2) 겹침 감지 쌍(옛: 전 날짜, 새: 오늘 이후 — 옛 결과의 오늘 이후 부분과 같아야 함) (3) 담당자 건수(옛 맵 계산 vs 서버). 사장 세션 + 게스트.
+- 리뷰 반영
+  - 오늘 전 날짜 겹침 알림: 처음엔 "자동 해소 안 함" 으로 했으나, 그러면 한쪽을 취소해 풀린 지난 충돌이 영영 미해결로 남는다(전엔 자동 해소). → 오늘 전은 **불러온 예약에서 한쪽이 취소·노쇼로 확인될 때만** 해소(`isOverlapGone`, 테스트). 지난 날짜에서 시간만 바꿔 풀린 경우는 더는 자동 해소되지 않는다(드묾).
+  - 서비스 수정을 빠르게 두 번 하면 두 번째 `from=오늘` 조회가 첫 일괄 PUT 보다 먼저 돌아 옛 가격으로 계산해 덮을 수 있었다 → 일괄 반영을 차례대로(`serviceApplyChain`), 토스트 건수는 PUT 성공 뒤(실패면 0 + 오류 토스트).
+  - 정리: `fetchReservationList(query)` 하나(고객별 조회·겹침·일괄 반영), 오늘 키 `localTodayKey`(model.ts) 하나.
+- 검증(로컬 `takeaseat_perf`, `default-store` 예약 30,074, `next dev` 127.0.0.1:3100)
+  - 전후 대조(앱 Bearer, 임시 vitest 스크립트, 같은 데이터): (1) 일괄 반영 — 카탈로그 27개 + 시드 시술명 '커트'(대조용으로만 카탈로그에 넣음) × 두 가지 변경(가격·시간 / 이름): 옛(전체 맵) vs 새(`from=오늘`) 대상·결과값 전부 같음(커트 223건, 취소 12건 제외, 60분 예약은 소요시간 수동이라 종료시각 유지). (2) 겹침 — 옛 전체 36,922쌍 중 오늘 이후 285쌍 = 새 285쌍(같음). 오늘 전 36,637쌍은 새 감지 대상이 아님(저장된 쌍에서 계속 복원됨). (3) 담당자 6명 건수 옛 맵 = 서버(30,017/15/16/0/12/5).
+  - 화면(사장 세션): 첫 로드에 `?from=2026-12-11` 로 감지. 새 예약 저장 → POST 본문 `id: -1` → 서버 31001, 안내 제안 토스트. 서비스 관리 남성커트 18,000→19,000 → `PUT /api/services` → `GET ?from=` → 일괄 PUT 1건, "예정된 예약 1건에 반영". 되돌림도 같은 경로. 담당자 영구 삭제 창 "예약 16건"(`summary?assigneeReservationCount=3`), 취소로 닫음.
+  - 게스트(이 탭 로그인 표식만 잠깐 빼고, localStorage 백업·복구): 담당자 창 16건·요청 0, 서비스 수정 "1건 반영"·요청 0, 새 예약 번호 31002(맵 최댓값+1, 양수)·요청 0.
+  - 오늘 전 알림 해소는 브라우저 패널이 숨겨져 페이지가 느려(타이머 지연) 화면으로 확인 못 함 → `isOverlapGone` 단위 테스트로 확인.
+  - perf DB: 시험 예약 31001·그 이력 지움, 남성커트 18,000 복구. 예약 300,074·이력 100,045 원래대로.
+- 남은 것: 담당자 건수 받기 전 맵 fallback(`shortcut:`, 9번). 다른 "맵 최댓값+1"(고객·담당자 번호)은 그 맵이 계속 전부라 해당 없음. 오늘 날짜를 손으로 조립하는 기존 코드(약 10곳)는 이번에 안 바꿈.
 
 ---
 
