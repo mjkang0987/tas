@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {useSession} from 'next-auth/react';
 
-import {useCalendarStore} from '../store/calendarStore';
+import {fetchReservationList, useCalendarStore} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import {fetchGmailStatus} from '../lib/gmail-status';
 import {groupByDate} from '../utils/reservations';
@@ -254,10 +254,11 @@ export function useNaverBookingSync() {
             // 확인될 때만 해소한다(안 불러온 예약은 모르므로 그대로 둔다).
             const {syncNotifications: currentNotifications, updateConflictNotificationStatus: autoConfirm} = useCalendarStore.getState();
             const live = readLiveReservations();
-            const isResolved = (key: string) => key.split('-').map(Number).some((id) => live.resolvedIds.has(id));
+            const isGone = (key: string, date: string) => (date >= today
+                ? !detectedKeys.has(key)
+                : key.split('-').map(Number).some((id) => live.resolvedIds.has(id)));
             for (const n of currentNotifications) {
-                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey
-                    && (n.appointmentDate >= today ? !detectedKeys.has(n.conflictKey) : isResolved(n.conflictKey))) {
+                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey && isGone(n.conflictKey, n.appointmentDate)) {
                     autoConfirm(n.conflictKey, 'confirmed', 'auto');
                     removeActiveConflictPair(n.conflictKey);
                 }
@@ -692,10 +693,7 @@ export function useNaverBookingSync() {
 /** 오늘 이후 예약을 서버에서 받아 담당자 겹침을 찾는다. 못 받으면 null. 화면 맵에 섞지 않는다. */
 async function fetchConflictsFromToday(today: string): Promise<ConflictInfo[] | null> {
     try {
-        const res = await fetch(`/api/reservations?from=${today}`);
-        if (!res.ok) throw new Error(String(res.status));
-        const {reservations} = await res.json() as {reservations: Reservation[]};
-        return detectAssigneeOverlaps(reservations);
+        return detectAssigneeOverlaps(await fetchReservationList(`from=${today}`));
     } catch (error) {
         console.warn('[naver-sync] 겹침 감지용 조회 실패:', error);
         return null;

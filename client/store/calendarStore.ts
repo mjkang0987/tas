@@ -369,6 +369,13 @@ function trackSaving(id: number, promise: Promise<number | null>): void {
     });
 }
 
+/** `GET /api/reservations?<query>` 의 예약 목록(기간·고객별 조회). 실패하면 던진다 — 처리는 부르는 쪽이 정한다. */
+export async function fetchReservationList(query: string): Promise<Reservation[]> {
+    const response = await fetch(`/api/reservations?${query}`);
+    if (!response.ok) throw new Error(String(response.status));
+    return ((await response.json()) as {reservations: Reservation[]}).reservations;
+}
+
 /** 지금 대기 중인 예약 저장이 모두 끝날 때(성공·실패 무관). 고객 화면이 서버 목록을 다시 받기 전에 기다린다. */
 export function reservationSavesSettled(): Promise<void> {
     return Promise.allSettled([...reservationQueues.values()]).then(() => undefined);
@@ -928,18 +935,11 @@ export const useCalendarStore = create<CalendarState>((set) => ({
         // 서버 모드: 대상(오늘 이후 active·미결제)을 화면 맵이 아니라 서버에서 받아 같은 함수로 계산한다
         // — 맵이 보고 있는 달만 들고 있어도 빠지는 예약이 없게. 저장 대기 중인 예약이 먼저 서버에 들어간 뒤 받는다.
         // 반영은 일괄 PUT 1회(서버가 한 트랜잭션으로 처리). 과거: 변경 건마다 개별 PUT 동시 발사 + 무음 실패 → 풀 고갈·Slack 도배·부분 유실.
-        const failed = (error: unknown) => {
-            console.error('[updateService] 예약 일괄 갱신 실패:', error);
-            useToastStore.getState().show(
-                '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
-        };
         // 앞선 서비스 수정의 일괄 PUT 이 끝난 뒤에 받는다 — 먼저 받으면 옛 가격으로 계산해 앞 수정을 덮는다.
         const run = serviceApplyChain.then(async () => {
             try {
                 await reservationSavesSettled();
-                const response = await fetch(`/api/reservations?from=${localTodayKey()}`);
-                if (!response.ok) throw new Error(String(response.status));
-                const {reservations} = await response.json() as {reservations: Reservation[]};
+                const reservations = await fetchReservationList(`from=${localTodayKey()}`);
                 const {updates} = buildServiceCatalogReservationUpdates(
                     groupByDate(reservations), name, updated.name, prevCatalog, nextCatalog,
                 );
@@ -951,7 +951,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                 if (!saved.ok) throw new Error(String(saved.status));
                 return updates.length;
             } catch (error) {
-                failed(error);
+                console.error('[updateService] 예약 일괄 갱신 실패:', error);
+                useToastStore.getState().show(
+                    '서비스 변경을 예약에 반영하지 못했습니다. 새로고침 후 다시 확인해 주세요.', 'error');
                 return 0;
             }
         });
