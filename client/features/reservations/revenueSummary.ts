@@ -26,11 +26,13 @@ export function summarizeYear(reservations: readonly Reservation[], year: number
 export type ReservationSummaryQuery =
     | {kind: 'year'; year: number; assigneeId: number | null}
     // 서버는 [from 자정, toExclusive 자정) 에 예약이 있는 고객의 from 전 예약으로 getPriorVisitDates 를 계산한다.
-    | {kind: 'priorVisits'; from: string; toExclusive: string; mode: RevenueFilterMode; assigneeId: number | null};
+    | {kind: 'priorVisits'; from: string; toExclusive: string; mode: RevenueFilterMode; assigneeId: number | null}
+    // 담당자 영구 삭제 확인창의 예약 수(상태 무관 전 기간)
+    | {kind: 'assigneeCount'; assigneeId: number};
 
 type RawQuery = Partial<Record<string, string | string[]>>;
 
-const KEYS = ['year', 'assigneeId', 'priorVisitsBefore', 'to', 'mode'] as const;
+const KEYS = ['year', 'assigneeId', 'priorVisitsBefore', 'to', 'mode', 'assigneeReservationCount'] as const;
 
 export function parseReservationSummaryQuery(query: RawQuery): ReservationSummaryQuery | {kind: 'invalid'; error: string} {
     const values: Partial<Record<(typeof KEYS)[number], string>> = {};
@@ -39,6 +41,12 @@ export function parseReservationSummaryQuery(query: RawQuery): ReservationSummar
         if (v === undefined) continue;
         if (typeof v !== 'string') return {kind: 'invalid', error: `${k} must be given once`};
         values[k] = v;
+    }
+
+    if (values.assigneeReservationCount !== undefined) {
+        if (Object.keys(values).length > 1) return {kind: 'invalid', error: 'assigneeReservationCount cannot be combined'};
+        const id = parsePositiveInt(values.assigneeReservationCount);
+        return id === null ? {kind: 'invalid', error: 'assigneeReservationCount must be a positive integer'} : {kind: 'assigneeCount', assigneeId: id};
     }
 
     // 0 = 미지정 담당자(캘린더 필터와 같은 값)

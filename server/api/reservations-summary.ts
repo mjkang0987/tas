@@ -16,6 +16,7 @@ const midnight = (dateKey: string) => new Date(`${dateKey}T00:00:00`);
  * - `?year=YYYY[&assigneeId=]` → `{year, months: [{count, revenue}] ×12}`: 캘린더 연 보기.
  * - `?priorVisitsBefore=<from>&to=<to>&mode=booked|completed[&assigneeId=]` → `{priorVisits: {고객번호: 날짜}}`:
  *   기간에 예약이 있는 고객의 기간 전 마지막 매출 대상 방문일(매출 신규/재방문). 이전 방문이 없으면 빠진다.
+ * - `?assigneeReservationCount=<담당자 번호>` → `{count}`: 담당자 영구 삭제 확인창의 예약 수(상태 무관 전 기간).
  * `assigneeId=0` 은 미지정. 계산은 화면(게스트)과 같은 순수 함수.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -26,6 +27,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const query = parseReservationSummaryQuery(req.query);
     if (query.kind === 'invalid') return res.status(400).json({error: query.error});
+
+    if (query.kind === 'assigneeCount') {
+        const count = await prisma.reservation.count({where: {storeId, assignee: {storeId, legacyId: query.assigneeId}}});
+        return res.status(200).json({count});
+    }
 
     if (query.kind === 'year') {
         const rows = await prisma.reservation.findMany({

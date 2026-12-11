@@ -146,6 +146,16 @@ describe('parseReservationSummaryQuery', () => {
         expect(parseReservationSummaryQuery({year: '2026', assigneeId: '12'})).toEqual({kind: 'year', year: 2026, assigneeId: 12});
     });
 
+    it('담당자 예약 수 — 양의 정수 하나만, 다른 파라미터와 섞지 않는다', () => {
+        expect(parseReservationSummaryQuery({assigneeReservationCount: '7'})).toEqual({kind: 'assigneeCount', assigneeId: 7});
+        for (const bad of ['0', '-1', '1.5', 'x', '']) {
+            expect(parseReservationSummaryQuery({assigneeReservationCount: bad}).kind).toBe('invalid');
+        }
+        expect(parseReservationSummaryQuery({assigneeReservationCount: '7', assigneeId: '7'}).kind).toBe('invalid');
+        expect(parseReservationSummaryQuery({assigneeReservationCount: '7', year: '2026'}).kind).toBe('invalid');
+        expect(parseReservationSummaryQuery({assigneeReservationCount: ['1', '2']}).kind).toBe('invalid');
+    });
+
     it('이전 방문일', () => {
         expect(parseReservationSummaryQuery({priorVisitsBefore: '2026-01-01', to: '2026-12-31', mode: 'booked'}))
             .toEqual({kind: 'priorVisits', from: '2026-01-01', toExclusive: '2027-01-01', mode: 'booked', assigneeId: null});
