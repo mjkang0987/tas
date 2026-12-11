@@ -1,7 +1,7 @@
 // 네이버 중복예약 감지: 같은 날·같은 담당자·시간 겹침만, 취소·노쇼·미지정 제외, 네이버 쪽이 '새 예약'.
 import {describe, expect, it} from 'vitest';
 
-import {detectAssigneeOverlaps} from './assigneeOverlaps';
+import {detectAssigneeOverlaps, isOverlapGone} from './assigneeOverlaps';
 import type {Reservation} from './model';
 
 function r(id: number, date: string, startTime: string, endTime: string, extra: Partial<Reservation> = {}): Reservation {
@@ -44,5 +44,22 @@ describe('detectAssigneeOverlaps', () => {
         const list = [r(3, '2026-12-11', '10:00', '11:00'), r(1, '2026-12-11', '10:30', '11:30')];
         expect(keys(list)).toEqual(['1-3']);
         expect(keys([...list].reverse())).toEqual(['1-3']);
+    });
+});
+
+describe('isOverlapGone', () => {
+    const today = '2026-12-11';
+    const detected = new Set(['30766-30775']);
+    const resolved = new Set([7]);
+
+    it('오늘 이후: 감지 결과에 없으면 해소, 있으면 그대로', () => {
+        expect(isOverlapGone('30766-99999', '2026-12-20', today, detected, resolved)).toBe(true);
+        expect(isOverlapGone('30766-30775', today, today, detected, resolved)).toBe(false);
+    });
+
+    it('오늘 전: 감지와 상관없이 한쪽이 취소·노쇼로 확인될 때만 해소', () => {
+        expect(isOverlapGone('7-1', '2026-03-10', today, detected, resolved)).toBe(true);
+        expect(isOverlapGone('1-7', '2026-03-10', today, detected, resolved)).toBe(true);
+        expect(isOverlapGone('1-2', '2026-03-07', today, detected, resolved)).toBe(false);
     });
 });

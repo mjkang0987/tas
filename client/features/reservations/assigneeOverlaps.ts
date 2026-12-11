@@ -31,3 +31,19 @@ export function detectAssigneeOverlaps(reservations: readonly Reservation[]): As
     }
     return overlaps;
 }
+
+/**
+ * 미해결 겹침 알림(키 `${새}-${기존}`, 날짜)이 이제 해소됐는가.
+ * 오늘 이후는 감지(`detectedKeys`)에 없으면 해소. 오늘 전은 감지 범위 밖이라, 불러온 예약에서 한쪽이 취소·노쇼로
+ * 확인될 때(`resolvedIds`)만 해소 — 안 불러온 예약은 모르므로 그대로 둔다.
+ */
+export function isOverlapGone(
+    key: string,
+    date: string,
+    today: string,
+    detectedKeys: ReadonlySet<string>,
+    resolvedIds: ReadonlySet<number>,
+): boolean {
+    if (date >= today) return !detectedKeys.has(key);
+    return key.split('-').map(Number).some((id) => resolvedIds.has(id));
+}

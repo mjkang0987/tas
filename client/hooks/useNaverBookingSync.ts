@@ -11,7 +11,7 @@ import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
 import type {Customer} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
 import type {ServerSyncNotification} from '../features/sync-notifications/model';
-import {detectAssigneeOverlaps} from '../features/reservations/assigneeOverlaps';
+import {detectAssigneeOverlaps, isOverlapGone} from '../features/reservations/assigneeOverlaps';
 import {localTodayKey} from '../features/reservations/model';
 
 export interface ConflictInfo {
@@ -254,11 +254,9 @@ export function useNaverBookingSync() {
             // 확인될 때만 해소한다(안 불러온 예약은 모르므로 그대로 둔다).
             const {syncNotifications: currentNotifications, updateConflictNotificationStatus: autoConfirm} = useCalendarStore.getState();
             const live = readLiveReservations();
-            const isGone = (key: string, date: string) => (date >= today
-                ? !detectedKeys.has(key)
-                : key.split('-').map(Number).some((id) => live.resolvedIds.has(id)));
             for (const n of currentNotifications) {
-                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey && isGone(n.conflictKey, n.appointmentDate)) {
+                if (n.type === 'conflict' && n.conflictStatus !== 'confirmed' && n.conflictKey
+                    && isOverlapGone(n.conflictKey, n.appointmentDate, today, detectedKeys, live.resolvedIds)) {
                     autoConfirm(n.conflictKey, 'confirmed', 'auto');
                     removeActiveConflictPair(n.conflictKey);
                 }
