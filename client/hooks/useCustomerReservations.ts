@@ -17,7 +17,8 @@ const REFETCH_DELAY_MS = 300;
  * 달 불러오기로 바뀐 맵은 세지 않는다(달을 넘길 때마다 다시 받지 않게).
  */
 export function useReservationsSettledTick(enabled: boolean): number {
-    const editSeq = useCalendarStore(() => reservationEditSeq());
+    // 꺼져 있으면 구독 값이 안 바뀌게 — 접힌 주소록 행 수천 개가 쓰기마다 다시 그려지지 않게.
+    const editSeq = useCalendarStore(() => (enabled ? reservationEditSeq() : 0));
     const prevSeqRef = useRef(editSeq);
     const [tick, setTick] = useState(0);
 

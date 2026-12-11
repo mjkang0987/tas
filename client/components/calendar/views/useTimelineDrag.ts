@@ -1,9 +1,8 @@
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 
 import type {TimelineScale} from '../../../hooks/useTimelineScale';
-import {shouldUseLocalDb} from '../../../lib/local-db';
-import {ensureDateMonths} from '../../../store/calendarStore';
-import {findOverlap, type Reservation, type ReservationMap} from '../../../utils/reservations';
+import {findOverlapLoaded, MONTH_LOAD_FAILED} from '../../../store/calendarStore';
+import type {Reservation, ReservationMap} from '../../../utils/reservations';
 import type {CustomerMap} from '../../../utils/customers';
 import type {Assignee} from '../../../utils/assignees';
 import {getAssigneeAvailabilityState} from '../../../utils/assignees';
@@ -196,16 +195,15 @@ export function useTimelineDrag({
             const {reservation} = dragState;
             const customerName = customerMap[reservation.customerId]?.name;
             // 놓은 날의 달을 받은 뒤 겹침을 본다(보이는 달이라 대개 이미 받았다). 게스트는 맵이 전부.
-            const overlapMap = shouldUseLocalDb() ? Promise.resolve(reservationMapRef.current) : ensureDateMonths([preview.date]);
-            void overlapMap.then((map) => {
-                if (findOverlap(map, preview.date, preview.startTime, preview.endTime, reservation.id)) return;
+            void findOverlapLoaded(preview.date, preview.startTime, preview.endTime, reservation.id).then((overlap) => {
+                if (overlap) return;
                 setPendingMove({
                     prev: reservation,
                     next: {...reservation, date: preview.date, startTime: preview.startTime, endTime: preview.endTime},
                     customerName,
                     warningMessage: availability.kind === 'off-day' ? availability.message : undefined,
                 });
-            }, () => window.alert('그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.'));
+            }, () => window.alert(MONTH_LOAD_FAILED));
         }
 
         setDragPreview(null);

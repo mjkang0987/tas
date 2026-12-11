@@ -5,6 +5,7 @@ import {PageHero} from '../ui/PageHero';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {Emphasis} from '../ui/Emphasis';
 import type {Assignee, AssigneeStatus} from '../../utils/assignees';
+import type {ReservationMap} from '../../utils/reservations';
 import {WEEKDAY_LABELS, getAssigneeColor, getAssigneeStatus, splitAssigneesByStatus, sortAssignees, summarizeSchedule} from '../../utils/assignees';
 import {Dot} from '../ui/Dot';
 import {ButtonSquare} from '../ui/Buttons';
@@ -56,6 +57,7 @@ import {
 } from './AssigneeManageSection.styles';
 
 const ASSIGNEE_STATUS_OPTIONS: AssigneeStatus[] = ['재직', '휴직', '퇴직'];
+const EMPTY_RESERVATION_MAP: ReservationMap = {};
 
 // 공개 예약 페이지 다국어 이름 입력 순서·라벨(선택 입력).
 const ASSIGNEE_I18N_FIELDS = [['en', 'English'], ['ja', '日本語'], ['zh', '中文']] as const;
@@ -333,8 +335,8 @@ const AssigneeSection = ({
 
 export const AssigneeManageSection = () => {
     const assignees = useCalendarStore((s) => s.assignees);
-    // 게스트만 센다(서버 모드는 서버 건수)
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
+    // 게스트만 센다(서버 모드는 서버 건수 — 맵을 구독하지 않는다)
+    const reservationMap = useCalendarStore((s) => (shouldUseLocalDb() ? s.reservationMap : EMPTY_RESERVATION_MAP));
     const addAssignee = useCalendarStore((s) => s.addAssignee);
     const updateAssignee = useCalendarStore((s) => s.updateAssignee);
     const updateAssigneeDay = useCalendarStore((s) => s.updateAssigneeDay);

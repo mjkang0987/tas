@@ -1,7 +1,7 @@
 import {create} from 'zustand';
 
 import type {Reservation, ReservationMap, ReservationHistoryEntry, ReservationStatus} from '../utils/reservations';
-import {groupByDate, localTodayKey, toDateKey} from '../utils/reservations';
+import {findOverlap, groupByDate, localTodayKey, toDateKey} from '../utils/reservations';
 import {ViewType} from '../utils/constants';
 import {getRangeDates} from '../utils/weekDates';
 import {addMonths, monthOf, monthRuns, monthsBetween, replaceMonths} from '../features/reservations/monthLoad';
@@ -461,12 +461,19 @@ export async function ensureDateMonths(dateKeys: readonly string[]): Promise<Res
     throw new Error('예약 달을 받지 못했습니다');
 }
 
+/** 겹침 검사 — 그 날짜의 달을 받은 뒤 본다(맵은 받은 달만 들고 있다). 받지 못하면 던진다(`MONTH_LOAD_FAILED`). */
+export async function findOverlapLoaded(dateKey: string, startTime: string, endTime: string, excludeId?: number): Promise<Reservation | undefined> {
+    return findOverlap(await ensureDateMonths([dateKey]), dateKey, startTime, endTime, excludeId);
+}
+
+export const MONTH_LOAD_FAILED = '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.';
+
 /** 지금 화면이 보는 달: 일·월·연은 그 달, 주·3일은 걸친 달, 오른쪽 목록이 고른 달. */
-function visibleMonths(state: CalendarState): string[] {
+export function visibleMonths(state: Pick<CalendarState, 'target' | 'view' | 'reservationListFilter'>): string[] {
     const {target, view, reservationListFilter: filter} = state;
     if (!target.full) return [];
     const dates = view.type === ViewType.Week || view.type === ViewType.Three ? getRangeDates(target.full, view.type) : [target.full];
-    const months = dates.map((d) => monthOf(toDateKey(d.getFullYear(), d.getMonth(), 1)));
+    const months = dates.map((d) => monthOf(localTodayKey(d)));
     if (filter?.type === 'month') months.push(monthOf(toDateKey(filter.year, filter.month, 1)));
     if (filter?.type === 'date') months.push(monthOf(filter.dateKey));
     return months;
@@ -481,13 +488,16 @@ export function ensureVisibleMonths(countAsEdit = false): Promise<void> {
     return ensureMonthList([...around, monthOf(localTodayKey())], countAsEdit);
 }
 
-/** 받은 달을 비우고 보이는 달만 다시 받는다(네이버 동기화·고객 병합 뒤, 탭 복귀). 맵은 받는 동안 옛 값 그대로. */
-export function reloadVisibleMonths(): Promise<void> {
-    if (shouldUseLocalDb()) return Promise.resolve();
+/**
+ * 받은 달을 비우고 보이는 달만 다시 받는다(네이버 동기화·고객 병합 뒤, 탭 복귀). 맵은 받는 동안 옛 값 그대로.
+ * 실패는 경고로만 남긴다(옛 값이 남고, 그 달은 다음에 보일 때 다시 받는다).
+ */
+export async function reloadVisibleMonths(): Promise<void> {
+    if (shouldUseLocalDb()) return;
     monthLoadGeneration++;
     monthsInFlight.clear();
     useCalendarStore.setState({loadedMonths: []});
-    return ensureVisibleMonths(true);
+    await ensureVisibleMonths(true).catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error));
 }
 
 /** 예약 맵이 쓰기로 바뀐 횟수(달 불러오기는 세지 않는다). 맵이 바뀌면 다시 받는 서버 조회가 본다. */

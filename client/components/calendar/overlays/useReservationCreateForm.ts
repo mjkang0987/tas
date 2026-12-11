@@ -1,9 +1,8 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 
 import type {CreateReservationInitial} from '../../../store/calendarStore';
-import {ensureDateMonths, useCalendarStore} from '../../../store/calendarStore';
+import {ensureDateMonths, findOverlapLoaded, MONTH_LOAD_FAILED, useCalendarStore} from '../../../store/calendarStore';
 import type {Reservation, ReservationChannel} from '../../../utils/reservations';
-import {findOverlap} from '../../../utils/reservations';
 import type {Customer, CustomerMap} from '../../../utils/customers';
 import {findExactCustomer, isSelectableCustomer, normalizeTel, sortCustomersByName} from '../../../utils/customers';
 import type {Assignee} from '../../../utils/assignees';
@@ -177,7 +176,7 @@ export function useReservationCreateForm({
         });
     };
 
-    const validate = (overlapMap: Record<string, Reservation[]>): ReservationFieldError | null => {
+    const validate = (overlap: Reservation | undefined): ReservationFieldError | null => {
         const normalizedTel = customerTel.replace(/\D/g, '');
         const isNewCustomer = customerId === 0;
 
@@ -205,7 +204,6 @@ export function useReservationCreateForm({
         if (availability.kind === 'off-day') return {field: 'date', message: availability.message};
         if (availability.kind === 'outside-hours') return {field: 'time', message: availability.message};
 
-        const overlap = findOverlap(overlapMap, form.date, form.startTime, form.endTime);
         if (overlap) {
             const name = customerMap[overlap.customerId]?.name ?? '-';
             return {field: 'time', message: `${name} 예약(${overlap.startTime}~${overlap.endTime})과 시간이 겹칩니다.`};
@@ -219,17 +217,16 @@ export function useReservationCreateForm({
         if (savingRef.current) return;
         savingRef.current = true;
 
-        // 겹침 검사 전에 그 날짜의 달을 받는다(맵은 받은 달만 들고 있다)
-        let overlapMap = reservationMap;
+        let overlap: Reservation | undefined;
         try {
-            overlapMap = await ensureDateMonths([form.date]);
+            overlap = await findOverlapLoaded(form.date, form.startTime, form.endTime);
         } catch {
             savingRef.current = false;
-            setError({field: 'date', message: '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.'});
+            setError({field: 'date', message: MONTH_LOAD_FAILED});
             return;
         }
 
-        const validationError = validate(overlapMap);
+        const validationError = validate(overlap);
         if (validationError) {
             savingRef.current = false;
             setError(validationError);

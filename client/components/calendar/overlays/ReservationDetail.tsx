@@ -3,12 +3,11 @@ import {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/router';
 import {useSession} from 'next-auth/react';
-import {ensureDateMonths, serverReservationId, useCalendarStore} from '../../../store/calendarStore';
-import {shouldUseLocalDb} from '../../../lib/local-db';
+import {ensureDateMonths, findOverlapLoaded, MONTH_LOAD_FAILED, serverReservationId, useCalendarStore} from '../../../store/calendarStore';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
 
 import type {PaymentEntry, Reservation, ReservationHistoryEntry, ReservationMap, ReservationStatus} from '../../../utils/reservations';
-import {findOverlap, hasCompletedPayment, isOnlineReservation, isRevenuePaymentMethod} from '../../../utils/reservations';
+import {hasCompletedPayment, isOnlineReservation, isRevenuePaymentMethod} from '../../../utils/reservations';
 import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {useToastStore} from '../../../store/toastStore';
 import {rememberMessageOffer} from '../../../utils/messageOffer';
@@ -282,7 +281,7 @@ export const ReservationDetail = ({
         });
     };
 
-    const validateForm = (overlapMap: typeof effectiveReservationMap): ReservationFieldError | null => {
+    const validateForm = (overlap: Reservation | undefined): ReservationFieldError | null => {
         if (activeAssignees.length > 0 && !form.assigneeId) return {field: 'assignee', message: `${labels.assignee}를 선택해주세요.`};
         if (!form.service.trim()) return {field: 'service', message: `${labels.service}를 선택해주세요.`};
         if (!form.date) return {field: 'date', message: '날짜를 선택해주세요.'};
@@ -300,8 +299,6 @@ export const ReservationDetail = ({
         if (availability.kind === 'off-day') return {field: 'date', message: availability.message};
         if (availability.kind === 'outside-hours') return {field: 'time', message: availability.message};
 
-        const overlap = findOverlap(overlapMap, form.date, form.startTime, form.endTime, sourceReservation.id);
-
         if (overlap) {
             const name = customerMap[overlap.customerId]?.name ?? '-';
             return {field: 'time', message: `${name} 예약(${overlap.startTime}~${overlap.endTime})과 시간이 겹칩니다.`};
@@ -317,15 +314,14 @@ export const ReservationDetail = ({
     };
 
     const handleConfirmRequest = async () => {
-        // 겹침 검사 전에 바꾼 날짜의 달을 받는다(게스트는 맵이 전부라 그대로)
-        let overlapMap = effectiveReservationMap;
+        let overlap: Reservation | undefined;
         try {
-            if (changedFields.length > 0 && !shouldUseLocalDb()) overlapMap = await ensureDateMonths([form.date]);
+            overlap = await findOverlapLoaded(form.date, form.startTime, form.endTime, sourceReservation.id);
         } catch {
-            setError({field: 'date', message: '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.'});
+            setError({field: 'date', message: MONTH_LOAD_FAILED});
             return;
         }
-        const msg = validateForm(overlapMap);
+        const msg = validateForm(overlap);
         if (msg) {
             setError(msg);
             return;

@@ -13,7 +13,7 @@ import {SessionProvider, signOut, useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {GlobalStyle} from '../styles/globalStyle';
-import {ensureVisibleMonths, reloadVisibleMonths, useCalendarStore} from '../store/calendarStore';
+import {ensureVisibleMonths, reloadVisibleMonths, useCalendarStore, visibleMonths} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import type {ServiceItem} from '../utils/services';
 import type {Assignee} from '../utils/assignees';
@@ -36,6 +36,9 @@ import {ConfirmDialog} from '../components/ui/ConfirmDialog';
 import {LoadingOverlay} from '../components/ui/LoadingOverlay';
 
 type AppContentProps = Pick<AppProps, 'Component' | 'pageProps'>;
+
+// 탭 복귀 재조회 최소 간격
+const TAB_RETURN_RELOAD_GAP_MS = 30_000;
 
 function AppContent({Component, pageProps}: AppContentProps) {
     const {data: session, status, update} = useSession();
@@ -411,23 +414,22 @@ function AppContent({Component, pageProps}: AppContentProps) {
     }, [hasApiAccess, status, setStoreInfo, setStoreFeatures, setMessageSettings, setStoreSettings, setReservationMap, setCustomerMap, setReservationHistory]);
 
     // 보는 달이 바뀌면(달 이동·보기 바꾸기·오른쪽 목록의 달) 그 달 ±1 을 받는다. 이미 받은 달은 안 받는다.
-    const visibleKey = useCalendarStore((s) => {
-        const filter = s.reservationListFilter;
-        const filterKey = filter?.type === 'month' ? `${filter.year}-${filter.month}` : filter?.dateKey ?? '';
-        return `${s.view.type}|${s.target.full?.getTime() ?? ''}|${filterKey}`;
-    });
+    const visibleKey = useCalendarStore((s) => visibleMonths(s).join());
     useEffect(() => {
         if (!hasApiAccess || !reservationsReady) return;
         ensureVisibleMonths().catch(() => {
-            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error)), key: 'month-load-failed'});
+            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths(), key: 'month-load-failed'});
         });
     }, [hasApiAccess, reservationsReady, visibleKey]);
 
-    // 탭으로 돌아오면 보이는 달을 다시 받는다(다른 기기·손님 예약에서 바뀐 것).
+    // 탭으로 돌아오면 보이는 달을 다시 받는다(다른 기기·손님 예약에서 바뀐 것). 잦은 전환에 매번 받지 않게 30초 간격.
     useEffect(() => {
         if (!hasApiAccess || !reservationsReady) return;
+        let lastReload = Date.now();
         const onVisible = () => {
-            if (document.visibilityState === 'visible') void reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error));
+            if (document.visibilityState !== 'visible' || Date.now() - lastReload < TAB_RETURN_RELOAD_GAP_MS) return;
+            lastReload = Date.now();
+            void reloadVisibleMonths();
         };
         document.addEventListener('visibilitychange', onVisible);
         return () => document.removeEventListener('visibilitychange', onVisible);

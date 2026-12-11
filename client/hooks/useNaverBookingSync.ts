@@ -738,7 +738,7 @@ async function reloadStoreData() {
     try {
         // 예약은 받은 달을 비우고 보이는 달만 다시(전체를 다시 받지 않는다)
         const [, custRes, desRes] = await Promise.all([
-            reloadVisibleMonths().catch((error) => console.warn('[month-load] 보이는 달 재조회 실패:', error)),
+            reloadVisibleMonths(),
             fetch('/api/customers'),
             fetch('/api/assignees'),
         ]);
