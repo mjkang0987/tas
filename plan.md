@@ -5,6 +5,18 @@
 
 ---
 
+## 진행 중 — 안내 문구 새 종류 "전날 안내"(`remind`) 웹 (`claude/issue-notify6-remind`, v0.75.0)
+> 기획(`claude/plan-free-notify-b2e87d` plan.md "예약 안내를 무료로 두고 덜 깜빡하게")의 단계 6 중 웹. 앱(안드로이드·iOS) 설정 탭은 다음 단계. 스키마 변경 없음(`Store.messageTemplatesJson` 그대로).
+
+- **요구**: 문구 틀에 `remind` 추가, 서버 GET·PATCH·게스트 스냅샷·게스트 이전이 버리지 않게, 설정 > 안내 메시지에 "전날 안내" 카드, 예약 상세 보내기 창 종류 탭에서 고를 수 있게(자동 제안 없음, 전날 목록은 9단계).
+- **구현**: 순수 모듈 `features/messages/template.ts` 의 `MessageKind`·`MESSAGE_KINDS`·`DEFAULT_MESSAGE_TEMPLATES` 에 `remind` 추가. 서버(`server/api/store.ts`, `migrate-local.ts`)·게스트(`_app` 로컬 불러오기)는 모두 `parseMessageTemplates`(`MESSAGE_KINDS` 기준)를 거치고, 설정 카드(`MessageTemplateSection`)·보내기 창 탭(`ReservationMessageLayer`)은 `MESSAGE_KINDS` 를 돌므로 새 컴포넌트·새 분기 없이 따라온다.
+  - 기본 문구: 확정·변경과 같은 틀(일시·서비스·담당·예약 조회 링크 줄). 링크는 손님이 내일 일정을 바꿀 때 쓰므로 넣는다.
+- **앱 호환**: iOS 0.41.1·안드로이드 v0.15.1 부터 모르는 종류를 보존(위험 1, 배포됨). 서버 PATCH 는 통째로 덮어쓰므로 그보다 옛 앱이 저장하면 `remind` 가 지워진다(실사용자 없음).
+- **영향 파일**: `client/features/messages/template.ts`(+test), `client/package.json`, `index.md`.
+- **예상 결과**: 설정에 카드 4개, 보내기 창 탭 4개. `messageTemplatesJson` 에 `remind` 저장·유지.
+
+---
+
 ## PR 대기 — 예약을 보고 있는 달만 불러오기 전환 (`claude/issue-resv-step9`, v0.74.0)
 > 기획(PR #338 plan.md "예약을 보고 있는 달만 불러오기")의 구현 순서 9번. 1~8번은 배포됨. 서버의 파라미터 없는 전체 응답은 그대로 둔다(앱이 씀, 11번). 스키마 변경 없음.
 
