@@ -245,8 +245,17 @@ export function syncStoreFeatures(patch: {usePointSystem?: boolean; useMembershi
         '매장 설정 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.');
 }
 
+// 서버 모드에서 달 단위로 받은 맵 — 일부라 로컬 스냅샷에 쓰면 게스트 데이터가 그 달들만 남고 지워진다.
+let reservationMapPartial = false;
+
+/** 맵이 달 단위로 받은 일부인지(서버 모드). 게스트가 로컬 스냅샷 전체를 맵에 넣으면 false 로 돌린다. */
+export function markReservationMapPartial(partial = true): void {
+    reservationMapPartial = partial;
+}
+
+/** 게스트 모드만 맵 전체를 로컬 스냅샷에 쓴다. 서버 모드, 또는 맵이 달 단위로 받은 일부면 쓰지 않는다(이중 차단). */
 export function syncReservationState(reservationMap: ReservationMap, history: ReservationHistoryEntry[]): void {
-    if (!shouldUseLocalDb()) {
+    if (!shouldUseLocalDb() || reservationMapPartial) {
         return;
     }
 

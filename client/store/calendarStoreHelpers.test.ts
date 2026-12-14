@@ -7,7 +7,7 @@
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {jsonRequest, requestServerSync} from './calendarStoreHelpers';
+import {jsonRequest, markReservationMapPartial, requestServerSync, syncReservationState} from './calendarStoreHelpers';
 import {useToastStore} from './toastStore';
 
 function toastMessages(): string[] {
@@ -104,5 +104,51 @@ describe('알림 중복', () => {
         await requestServerSync('/api/b', jsonRequest('PUT', {}), '고객 저장 실패');
 
         expect(toastMessages()).toEqual(['예약 저장 실패', '고객 저장 실패']);
+    });
+});
+
+// 게스트 스냅샷 보호: 서버 모드의 맵은 받은 달만이라, 스냅샷에 쓰면 게스트 데이터가 그 달들만 남는다.
+describe('syncReservationState', () => {
+    function memoryStorage(): Storage {
+        const data = new Map<string, string>();
+        return {
+            get length() { return data.size; },
+            clear: () => data.clear(),
+            getItem: (k) => data.get(k) ?? null,
+            key: (i) => [...data.keys()][i] ?? null,
+            removeItem: (k) => { data.delete(k); },
+            setItem: (k, v) => { data.set(k, String(v)); },
+        };
+    }
+    const r = {id: 1, customerId: 1, date: '2026-12-01', startTime: '10:00', endTime: '11:00', service: '커트', status: 'active' as const};
+    const snapshotReservations = () => (JSON.parse(localStorage.getItem('takeaseat.local-db.v1') ?? '{}') as {reservations?: unknown[]}).reservations;
+
+    beforeEach(() => {
+        const local = memoryStorage();
+        vi.stubGlobal('localStorage', local);
+        vi.stubGlobal('sessionStorage', memoryStorage());
+        vi.stubGlobal('window', {localStorage: local, dispatchEvent: () => true});
+        markReservationMapPartial(false);
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        markReservationMapPartial(false);
+    });
+
+    it('게스트는 맵 전체를 스냅샷에 쓴다', () => {
+        syncReservationState({'2026-12-01': [r]}, []);
+        expect(snapshotReservations()).toHaveLength(1);
+    });
+
+    it('서버 모드(로그인 표식)는 쓰지 않는다', () => {
+        sessionStorage.setItem('takeaseat.authenticated', '1');
+        syncReservationState({'2026-12-01': [r]}, []);
+        expect(snapshotReservations()).toBeUndefined();
+    });
+
+    it('달 단위로 받은 일부 맵이면 로그인 표식이 없어도 쓰지 않는다', () => {
+        markReservationMapPartial();
+        syncReservationState({'2026-12-01': [r]}, []);
+        expect(snapshotReservations()).toBeUndefined();
     });
 });

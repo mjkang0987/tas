@@ -182,7 +182,6 @@ export const Timeline = ({
         start,
         end,
         blockOffset,
-        reservationMap,
         customerMap,
         assignees,
         scale,

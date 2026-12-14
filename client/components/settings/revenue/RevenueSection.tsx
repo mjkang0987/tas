@@ -103,7 +103,7 @@ export const RevenueSection = ({
         ? [startDateKey, endDateKey]
         : [endDateKey, startDateKey];
     // 기간 예약만(서버 모드) — 기간 밖은 이전 방문일로만 본다.
-    const {reservationMap, priorVisitDates} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    const {reservationMap, priorVisitDates, loading} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
 
     // 예약 밖에서 받은 돈(회원권 판매·적립금 충전)도 받은 날 매출에 더한다. 담당자가 없는 매출이라 담당자 필터 중엔 뺀다.
     // 회원권은 서버 전용 — 게스트는 충전분만.
@@ -458,7 +458,7 @@ export const RevenueSection = ({
                 setRevenueViewTab={setRevenueViewTab}
                 revenueFilterMode={revenueFilterMode}
                 setRevenueFilterMode={setRevenueFilterMode}
-                onExport={() => exportRevenueToExcel({
+                onExport={() => (loading ? toast('매출을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.', 'info') : exportRevenueToExcel({
                     reservationMap,
                     customerMap,
                     assignees,
@@ -466,10 +466,12 @@ export const RevenueSection = ({
                     endDateKey: toDateKeyValue,
                     assigneeId: selectedAssigneeId,
                     filterMode: revenueFilterMode,
-                }).catch(() => toast('엑셀 파일을 만들지 못했습니다. 다시 눌러 주세요.', 'error'))}
+                }).catch(() => toast('엑셀 파일을 만들지 못했습니다. 다시 눌러 주세요.', 'error')))}
             />
 
-            {(revenueViewTab === 'all' || revenueViewTab === 'chart') && (
+            {loading && <StyledRevenueEmpty role="status">매출을 불러오는 중…</StyledRevenueEmpty>}
+
+            {!loading && (revenueViewTab === 'all' || revenueViewTab === 'chart') && (
                 <StyledDashboard>
                     <RevenueKpiGrid
                         total={rangeRevenue.total}
@@ -505,7 +507,7 @@ export const RevenueSection = ({
                 </StyledDashboard>
             )}
 
-            {(revenueViewTab === 'all' || revenueViewTab === 'list') && (
+            {!loading && (revenueViewTab === 'all' || revenueViewTab === 'list') && (
                 <StyledDailyCard>
                     <RevenueDailyList
                         days={days}

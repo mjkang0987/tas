@@ -128,11 +128,12 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }, []);
 
-    // 건수·최근 시술: 서버 모드는 서버 집계(`/api/customers/summary`). 게스트, 또는 받기 전·실패 시엔 같은 규칙의 순수 함수로 불러온 예약을 센다.
+    // 건수·최근 시술: 서버 모드는 서버 집계(`/api/customers/summary`, 받기 전·실패면 비움 — 맵은 받은 달만이라 세면 틀린다).
+    // 게스트는 같은 규칙의 순수 함수로 로컬 예약 전부를 센다.
     const serverStats = useServerCustomerSummaries();
     const localStats = useMemo(
-        () => (serverStats ? null : Object.fromEntries(summarizeCustomers(effectiveReservations, today))),
-        [serverStats, effectiveReservations, today],
+        () => (storageMode === 'local' ? Object.fromEntries(summarizeCustomers(effectiveReservations, today)) : null),
+        [storageMode, effectiveReservations, today],
     );
     const customerStats = serverStats ?? localStats ?? {};
 

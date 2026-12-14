@@ -5,6 +5,7 @@ import {PageHero} from '../ui/PageHero';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {Emphasis} from '../ui/Emphasis';
 import type {Assignee, AssigneeStatus} from '../../utils/assignees';
+import type {ReservationMap} from '../../utils/reservations';
 import {WEEKDAY_LABELS, getAssigneeColor, getAssigneeStatus, splitAssigneesByStatus, sortAssignees, summarizeSchedule} from '../../utils/assignees';
 import {Dot} from '../ui/Dot';
 import {ButtonSquare} from '../ui/Buttons';
@@ -56,6 +57,7 @@ import {
 } from './AssigneeManageSection.styles';
 
 const ASSIGNEE_STATUS_OPTIONS: AssigneeStatus[] = ['재직', '휴직', '퇴직'];
+const EMPTY_RESERVATION_MAP: ReservationMap = {};
 
 // 공개 예약 페이지 다국어 이름 입력 순서·라벨(선택 입력).
 const ASSIGNEE_I18N_FIELDS = [['en', 'English'], ['ja', '日本語'], ['zh', '中文']] as const;
@@ -333,7 +335,8 @@ const AssigneeSection = ({
 
 export const AssigneeManageSection = () => {
     const assignees = useCalendarStore((s) => s.assignees);
-    const reservationMap = useCalendarStore((s) => s.reservationMap);
+    // 게스트만 센다(서버 모드는 서버 건수 — 맵을 구독하지 않는다)
+    const reservationMap = useCalendarStore((s) => (shouldUseLocalDb() ? s.reservationMap : EMPTY_RESERVATION_MAP));
     const addAssignee = useCalendarStore((s) => s.addAssignee);
     const updateAssignee = useCalendarStore((s) => s.updateAssignee);
     const updateAssigneeDay = useCalendarStore((s) => s.updateAssigneeDay);
@@ -350,17 +353,17 @@ export const AssigneeManageSection = () => {
     const [permanentTarget, setPermanentTarget] = useState<Assignee | null>(null);
     const {active: activeAssignees, onLeave: onLeaveAssignees, resigned: resignedAssignees} = splitAssigneesByStatus(assignees);
 
-    // 서버 모드는 서버 건수(맵이 보고 있는 달만이 돼도 맞게), 게스트는 로컬 맵이 전부.
-    // shortcut: 받기 전·실패 시엔 스토어 맵으로 센다 — 맵이 전부인 지금은 같은 값. 9번에서 로딩 표시로 바꿀 것.
-    const serverCount = useServerJson<{count: number}>(permanentTarget && !shouldUseLocalDb()
+    // 서버 모드는 서버 건수(맵은 받은 달만이라 셀 수 없다, 받기 전·실패면 null), 게스트는 로컬 맵이 전부.
+    const remoteCount = !shouldUseLocalDb();
+    const serverCount = useServerJson<{count: number}>(permanentTarget && remoteCount
         ? `/api/reservations/summary?assigneeReservationCount=${permanentTarget.id}`
         : null);
-    const permanentTargetReservationCount = permanentTarget
-        ? serverCount?.count ?? Object.values(reservationMap).reduce(
+    const permanentTargetReservationCount: number | null = !permanentTarget ? 0
+        : remoteCount ? serverCount?.count ?? null
+        : Object.values(reservationMap).reduce(
             (sum, list) => sum + list.filter((r) => r.assigneeId === permanentTarget.id).length,
             0
-        )
-        : 0;
+        );
 
     const handleAdd = () => {
         const name = newName.trim();
@@ -524,7 +527,9 @@ export const AssigneeManageSection = () => {
                     title={`${permanentTarget.name} 삭제할까요?`}
                     icon="trash"
                     message={<>
-                        {permanentTargetReservationCount > 0 && <>이 {labels.assignee}의 예약 {permanentTargetReservationCount}건은 <Emphasis>미지정</Emphasis>으로 남고, </>}
+                        {permanentTargetReservationCount === null
+                            ? <>이 {labels.assignee}의 예약(건수 확인 중)은 <Emphasis>미지정</Emphasis>으로 남고, </>
+                            : permanentTargetReservationCount > 0 && <>이 {labels.assignee}의 예약 {permanentTargetReservationCount}건은 <Emphasis>미지정</Emphasis>으로 남고, </>}
                         <Emphasis>{labels.assignee} 정보와 근무 일정</Emphasis>은 완전히 삭제됩니다.{'\n'}
                         <Emphasis $tone="danger">되돌릴 수 없습니다.</Emphasis>
                     </>}

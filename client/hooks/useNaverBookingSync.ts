@@ -2,12 +2,12 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {useSession} from 'next-auth/react';
 
-import {fetchReservationList, useCalendarStore} from '../store/calendarStore';
+import {ensureDateMonths, fetchReservationList, reloadVisibleMonths, useCalendarStore} from '../store/calendarStore';
+import {lookupReservation} from './useReservationLookup';
 import {useToastStore} from '../store/toastStore';
 import {fetchGmailStatus} from '../lib/gmail-status';
-import {groupByDate} from '../utils/reservations';
 import {toCustomerMap} from '../utils/customers';
-import type {Reservation, ReservationHistoryEntry} from '../utils/reservations';
+import type {Reservation, ReservationMap} from '../utils/reservations';
 import type {Customer} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
 import type {ServerSyncNotification} from '../features/sync-notifications/model';
@@ -430,7 +430,7 @@ export function useNaverBookingSync() {
             if (data.synced.length > 0 || data.cancelled.length > 0) {
                 await reloadStoreData();
                 if (data.synced.length > 0) {
-                    const detected = detectConflicts(data.synced);
+                    const detected = await detectConflicts(data.synced);
                     if (detected.length > 0) {
                         const customerMap = useCalendarStore.getState().customerMap;
                         const assignees = useCalendarStore.getState().assignees;
@@ -638,9 +638,9 @@ export function useNaverBookingSync() {
                 const [newIdStr, existingIdStr] = key.split('-');
                 const newId = Number(newIdStr);
                 const existingId = Number(existingIdStr);
-                const allReservations = Object.values(reservationMap).flat();
-                const newRes = allReservations.find((r) => r.id === newId);
-                const existingRes = allReservations.find((r) => r.id === existingId);
+                // 맵에 없으면(안 받은 달) 단건 조회 — 못 찾거나 못 받으면 열지 않는다
+                const [newRes, existingRes] = await Promise.all([lookupReservation(newId), lookupReservation(existingId)])
+                    .catch(() => [null, null]);
                 if (!newRes || !existingRes) return;
                 existing = {newReservation: newRes, existingReservation: existingRes};
             }
@@ -698,8 +698,15 @@ async function fetchConflictsFromToday(today: string): Promise<ConflictInfo[] | 
     }
 }
 
-function detectConflicts(syncedEntries: SyncedEntry[]): ConflictInfo[] {
-    const reservationMap = useCalendarStore.getState().reservationMap;
+/** 들어온 예약 날짜의 달을 먼저 받고 그 날 겹침을 본다. 그 달을 못 받으면 빈 결과(부분 맵으로 판정하지 않는다). */
+async function detectConflicts(syncedEntries: SyncedEntry[]): Promise<ConflictInfo[]> {
+    let reservationMap: ReservationMap;
+    try {
+        reservationMap = await ensureDateMonths(syncedEntries.map((entry) => entry.appointmentDate));
+    } catch (error) {
+        console.warn('[naver-sync] 겹침 감지용 달 조회 실패:', error);
+        return [];
+    }
     const conflicts: ConflictInfo[] = [];
 
     for (const entry of syncedEntries) {
@@ -725,26 +732,16 @@ function detectConflicts(syncedEntries: SyncedEntry[]): ConflictInfo[] {
 }
 
 async function reloadStoreData() {
-    const setReservationMap = useCalendarStore.getState().setReservationMap;
     const setCustomerMap = useCalendarStore.getState().setCustomerMap;
-    const setReservationHistory = useCalendarStore.getState().setReservationHistory;
     const setAssignees = useCalendarStore.getState().setAssignees;
 
     try {
-        const [resRes, custRes, desRes] = await Promise.all([
-            fetch('/api/reservations'),
+        // 예약은 받은 달을 비우고 보이는 달만 다시(전체를 다시 받지 않는다)
+        const [, custRes, desRes] = await Promise.all([
+            reloadVisibleMonths(),
             fetch('/api/customers'),
             fetch('/api/assignees'),
         ]);
-
-        if (resRes.ok) {
-            const resData = await resRes.json() as {
-                reservations: Reservation[];
-                history: ReservationHistoryEntry[];
-            };
-            setReservationMap(groupByDate(resData.reservations));
-            setReservationHistory(resData.history);
-        }
 
         if (custRes.ok) {
             const custData = await custRes.json() as {customers: Customer[]};
