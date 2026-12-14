@@ -30,6 +30,13 @@ describe('fillMessageTemplate', () => {
         expect(text.startsWith('[피카헤어] 김민지님')).toBe(true);
     });
 
+    it('전날 안내 기본 문구도 담당자·링크가 없으면 그 줄을 뺀다', () => {
+        const text = fillMessageTemplate(DEFAULT_MESSAGE_TEMPLATES.remind, {
+            매장명: '피카헤어', 고객명: '김민지', 날짜: '12월 5일(토)', 시간: '14:00', 서비스: '커트',
+        });
+        expect(text).toBe('[피카헤어] 김민지님, 내일 예약을 알려 드려요.\n일시: 12월 5일(토) 14:00\n서비스: 커트\n일정이 바뀌면 미리 알려 주세요. 내일 뵐게요.');
+    });
+
     it('줄에 채워진 값이 하나라도 있으면 남긴다', () => {
         expect(fillMessageTemplate('{날짜} {시간} 예약', {날짜: '12월 5일(토)'})).toBe('12월 5일(토)  예약');
     });
@@ -43,6 +50,12 @@ describe('parseMessageTemplates', () => {
     it('문자열만, 기본 문구와 같은 것은 빼고 남긴다', () => {
         expect(parseMessageTemplates({confirm: '확정!', change: '', cancel: DEFAULT_MESSAGE_TEMPLATES.cancel, extra: 'x'}))
             .toEqual({confirm: '확정!'});
+    });
+
+    it('전날 안내(remind)도 받아 저장한다, 기본 문구와 같으면 뺀다', () => {
+        expect(parseMessageTemplates({remind: '내일 뵐게요', extra: 'x'})).toEqual({remind: '내일 뵐게요'});
+        expect(parseMessageTemplates({remind: DEFAULT_MESSAGE_TEMPLATES.remind})).toEqual({});
+        expect(templateFor({}, 'remind')).toBe(DEFAULT_MESSAGE_TEMPLATES.remind);
     });
 
     it('객체가 아니면 빈 값', () => {
