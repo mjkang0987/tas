@@ -61,48 +61,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(200).json({reservations: rows.map(dbReservationToFrontend)});
         }
 
-        if (query.kind === 'id') {
-            const [row, histories] = await Promise.all([
-                prisma.reservation.findUnique({
-                    where: {storeId_legacyId: {storeId, legacyId: query.id}},
-                    select: reservationSelect,
-                }),
-                prisma.reservationHistory.findMany({
-                    where: {storeId, reservation: {storeId, legacyId: query.id}},
-                    select: {
-                        reservationId: true,
-                        beforeJson: true,
-                        afterJson: true,
-                        createdAt: true,
-                        reservation: {select: {legacyId: true}},
-                    },
-                    orderBy: {createdAt: 'asc'},
-                }),
-            ]);
-            if (!row) return res.status(404).json({error: 'Reservation not found'});
-            return res.status(200).json({
-                reservation: dbReservationToFrontend(row),
-                history: histories.map(dbHistoryToFrontend),
-            });
-        }
-
-        // 파라미터 없음: 앱(iOS·안드로이드)이 쓰는 전체 응답. 두 앱이 달 단위로 옮길 때까지 모양을 바꾸지 않는다.
-        const [dbReservations, dbHistories] = await Promise.all([
-            prisma.reservation.findMany({
-                where: {storeId: session.storeId},
+        // 남은 종류는 id: 예약 하나 + 그 이력
+        const [row, histories] = await Promise.all([
+            prisma.reservation.findUnique({
+                where: {storeId_legacyId: {storeId, legacyId: query.id}},
                 select: reservationSelect,
             }),
             prisma.reservationHistory.findMany({
-                where: {storeId: session.storeId},
-                include: {reservation: {select: {legacyId: true}}},
+                where: {storeId, reservation: {storeId, legacyId: query.id}},
+                select: {
+                    reservationId: true,
+                    beforeJson: true,
+                    afterJson: true,
+                    createdAt: true,
+                    reservation: {select: {legacyId: true}},
+                },
                 orderBy: {createdAt: 'asc'},
             }),
         ]);
-
-        const reservations = dbReservations.map(dbReservationToFrontend);
-        const history = dbHistories.map(dbHistoryToFrontend);
-
-        return res.status(200).json({reservations, history});
+        if (!row) return res.status(404).json({error: 'Reservation not found'});
+        return res.status(200).json({
+            reservation: dbReservationToFrontend(row),
+            history: histories.map(dbHistoryToFrontend),
+        });
     }
 
     if (req.method === 'POST') {

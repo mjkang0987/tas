@@ -1,5 +1,5 @@
 // GET /api/reservations 쿼리 해석. 서버 핸들러가 이 결과로 분기한다.
-// 파라미터가 없으면 'all' — iOS·안드로이드 앱이 쓰는 전체 응답(예약 전부 + 이력 전부)이라 모양을 바꾸면 안 된다.
+// 조회 키가 없으면 400. 예약 전부 + 이력 전부를 돌려주던 전체 응답은 웹·앱이 달 단위로 옮긴 뒤 없앴다(#358).
 
 export const RESERVATION_RANGE_MAX_DAYS = 400;
 
@@ -7,7 +7,6 @@ export const RESERVATION_RANGE_MAX_DAYS = 400;
 const MAX_INT4 = 2147483647;
 
 export type ReservationListQuery =
-    | {kind: 'all'}
     // toExclusive = to 다음 날(YYYY-MM-DD). 서버는 [from 자정, toExclusive 자정) 으로 비교한다.
     | {kind: 'range'; from: string; toExclusive: string | null}
     | {kind: 'id'; id: number}
@@ -45,7 +44,7 @@ export function parsePositiveInt(value: string): number | null {
 
 export function parseReservationListQuery(query: RawQuery): ReservationListQueryResult {
     const keys = (['from', 'to', 'id', 'customerId'] as const).filter((k) => query[k] !== undefined);
-    if (keys.length === 0) return {kind: 'all'};
+    if (keys.length === 0) return {kind: 'invalid', error: 'from, id or customerId is required'};
 
     const values: Partial<Record<(typeof keys)[number], string>> = {};
     for (const k of keys) {
