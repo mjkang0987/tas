@@ -14,7 +14,7 @@
 - **영향 파일**: `client/features/reservations/listQuery.ts`(+test), `server/api/reservations.ts`, `index.md`, `plan.md`, `client/package.json`.
 - **예상 결과**: 무파라미터 400, from/to·id·customerId 그대로. 옛 앱(iOS 0.42.0 이하, 안드로이드 v0.18.0 전)은 첫 화면 예약을 못 받는다(사용자 없음).
 - **검증 결과**(로컬 `takeaseat_perf`, `default-store`, curl): 무파라미터·모르는 키만 400 `{"error":"from, id or customerId is required"}`, 비로그인 401, `from=2026-12-01&to=2026-12-31` 200 565건(DB 같음), `from=2026-12-14` 200 136건, `id=10` 200 이력 9건(DB 같음), 없는 id 404, `customerId=1` 200 6건(DB 같음), 섞음 400. 웹 달력 첫 로드는 `?from=&to=`·`?from=` 만 부르고 모두 200.
-- 범위 밖 발견: `client/pages/api/hello.ts` 가 인증 없이 `default-store` 예약·이력 전부를 돌려준다(호출처 없음). PM 에 보고, 이번 PR 에서 손대지 않음.
+- 범위 밖 발견: `client/pages/api/hello.ts` 가 인증 없이 `default-store` 예약·이력 전부를 돌려준다(호출처 없음). #359(파일 삭제, v0.75.1)에서 처리, 이번 PR 은 손대지 않음.
 
 ---
 
