@@ -4,12 +4,13 @@ import {parseReservationListQuery as parse} from './listQuery';
 
 const invalid = (q: Parameters<typeof parse>[0]) => expect(parse(q).kind).toBe('invalid');
 
-describe('파라미터 없는 호출 — 앱 하위 호환', () => {
-    it('빈 쿼리는 전체 조회(예약 전부 + 이력 전부)다', () => {
-        expect(parse({})).toEqual({kind: 'all'});
+describe('조회 키 없음', () => {
+    // 예약 전부 + 이력 전부를 돌려주던 전체 응답은 없앴다(달 단위 11번).
+    it('빈 쿼리는 400 이다', () => {
+        expect(parse({})).toEqual({kind: 'invalid', error: 'from, id or customerId is required'});
     });
-    it('모르는 키만 있으면 여전히 전체 조회다(캐시 무력화용 키 등)', () => {
-        expect(parse({_: '123', foo: 'bar'})).toEqual({kind: 'all'});
+    it('모르는 키만 있어도 400 이다(캐시 무력화용 키 등)', () => {
+        invalid({_: '123', foo: 'bar'});
     });
 });
 
