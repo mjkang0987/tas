@@ -1,12 +1,14 @@
 // 손님에게 보낼 예약 안내 메시지(사장님이 직접 복사·문자·카카오톡으로 보낸다. 서버는 보내지 않는다).
 // 안드로이드(tas-android `domain/MessageTemplate.kt`)가 같은 기본 문구·규칙을 옮겨 쓴다.
 
-export type MessageKind = 'confirm' | 'change' | 'cancel';
+export type MessageKind = 'confirm' | 'change' | 'cancel' | 'remind';
 
 export const MESSAGE_KINDS: {kind: MessageKind; label: string}[] = [
     {kind: 'confirm', label: '예약 확정'},
     {kind: 'change', label: '예약 변경'},
     {kind: 'cancel', label: '예약 취소'},
+    // 예약 전날 보내는 안내. 자동 제안은 없고 보내기 창에서 고른다(전날 목록은 이후 단계)
+    {kind: 'remind', label: '전날 안내'},
 ];
 
 /** 사장님이 고친 종류만 담는다. 없는 종류는 기본 문구 */
@@ -18,6 +20,7 @@ export const DEFAULT_MESSAGE_TEMPLATES: Record<MessageKind, string> = {
     confirm: '[{매장명}] {고객명}님, 예약이 확정되었어요.\n일시: {날짜} {시간}\n서비스: {서비스}\n담당: {담당자}\n예약 조회: {예약 조회 링크}\n방문을 기다릴게요. 감사합니다.',
     change: '[{매장명}] {고객명}님, 예약이 변경되었어요.\n바뀐 일시: {날짜} {시간}\n서비스: {서비스}\n담당: {담당자}\n예약 조회: {예약 조회 링크}\n확인 부탁드려요. 감사합니다.',
     cancel: '[{매장명}] {고객명}님, {날짜} {시간} 예약이 취소되었어요.\n다음에 또 찾아 주세요. 감사합니다.',
+    remind: '[{매장명}] {고객명}님, 내일 예약을 알려 드려요.\n일시: {날짜} {시간}\n서비스: {서비스}\n담당: {담당자}\n예약 조회: {예약 조회 링크}\n일정이 바뀌면 미리 알려 주세요. 내일 뵐게요.',
 };
 
 export const MESSAGE_VARIABLES = ['고객명', '날짜', '시간', '서비스', '담당자', '매장명', '예약 조회 링크'] as const;

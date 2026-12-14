@@ -580,8 +580,9 @@ StorePointSettings (적립률, 충전규칙)
 ### 예약 안내 메시지 (손님에게 보낼 글)
 
 - **서버는 보내지 않는다**(무료 방침). 사장님이 복사·자기 폰 문자(`sms:번호?body=`)·카카오톡(휴대폰은 `navigator.share`, PC 는 복사)으로 보낸다. Kakao SDK·알림톡 안 씀.
-- 문구 틀: `Store.messageTemplatesJson`(0027, 고친 종류만 `{confirm?,change?,cancel?}`), 게스트는 스냅샷 `messageTemplates`. 규칙은 `features/messages/template.ts`(안드로이드 `domain/MessageTemplate.kt` 가 같은 기본 문구·규칙을 옮겨 씀). 값이 다 빈 변수만 있는 줄은 통째로 빠진다(담당자 없음·예약 페이지 꺼짐).
+- 문구 틀: `Store.messageTemplatesJson`(0027, 고친 종류만 `{confirm?,change?,cancel?,remind?}`), 게스트는 스냅샷 `messageTemplates`. 규칙은 `features/messages/template.ts`(안드로이드 `domain/MessageTemplate.kt` 가 같은 기본 문구·규칙을 옮겨 씀). 값이 다 빈 변수만 있는 줄은 통째로 빠진다(담당자 없음·예약 페이지 꺼짐).
 - PATCH 는 통째로 덮어쓴다 → 값이 문자열이 아니면 400(조용히 버리면 저장된 문구가 지워진다), 클라이언트는 저장을 차례로 보낸다(`syncMessageTemplates`). 길이는 코드포인트로 자른다(이모지 반쪽은 JSONB 가 거부).
+- 전날 안내(`remind`): 설정 카드·보내기 창 탭에서만 고른다(자동 제안 없음, 전날 목록은 이후 단계). 서버 PATCH 는 통째로 덮어쓰므로 모르는 종류를 버리는 옛 앱(iOS 0.41.1·안드로이드 v0.15.1 전)이 저장하면 지워진다.
 - 제안 시점: 로그인은 **서버 저장 성공 뒤에만**(실패한 변경을 손님에게 안내하지 않게), 게스트는 바로. 확정·거절은 새로고침되므로 sessionStorage(`utils/messageOffer.ts`)로 넘겨 처음 불러온 범위에 있으면 한 번 띄운다. 지운 고객·확정대기인 채로 옮긴 것·노쇼·완료는 권하지 않는다.
 - 새 예약 저장 직후(`addReservation`)에도 "예약을 저장했어요 [안내 보내기]"(확정 문구)를 권한다. 규칙은 `shouldOfferConfirmOnCreate`: 전화번호 없음·지난 날짜(기록용 입력)·네이버 예약·확정 전 상태는 권하지 않는다. 서버 응답을 기다리는 사이 취소된 예약엔 확정·변경 안내를 띄우지 않는다(`offerReservationMessage`).
 - PC 보내기 창은 QR 없이 복사만, 안내 글 "휴대폰에서 열면 바로 보낼 수 있어요". iPhone 사파리에서 `sms:번호?body=` 로 본문이 채워지는지는 **실기기 미확인**(`&body=` 를 쓰던 iOS 버전 보고가 있다).
