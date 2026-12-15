@@ -11,6 +11,8 @@ export const OVERLAY_Z_INDEX = {
     detail: 120,
     childDetail: 130,
     confirm: 140,
+    /** 어느 상세 위에서든 여는 _app 레이어(보내기 창). globalStyle.ts 의 형제 순서 규칙이 상세를 최대 190까지 올리므로 그보다 위 */
+    sheet: 200,
 } as const;
 
 const layerInstanceRegistry = new Map<string, Set<number>>();

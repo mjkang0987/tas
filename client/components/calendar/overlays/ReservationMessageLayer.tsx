@@ -149,9 +149,9 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     );
 }
 
-// 예약 상세(detail)·고객 상세 위에 뜬다
+// 예약 상세·고객 상세 위에 뜬다(고객 상세에서 연 예약 상세는 globalStyle.ts 규칙으로 150 이상이 된다)
 const StyledMessageOverlay = styled(StyledOverlay)`
-    z-index: ${OVERLAY_Z_INDEX.confirm};
+    z-index: ${OVERLAY_Z_INDEX.sheet};
 `;
 
 const StyledMessageDetail = styled(StyledDetail)`

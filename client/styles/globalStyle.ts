@@ -408,6 +408,7 @@ export const GlobalStyle = createGlobalStyle`
         clip-path: inset(50%);
     }
 
+    /* 여기 값을 190 위로 올리면 OVERLAY_Z_INDEX.sheet(보내기 창)도 함께 올린다 */
     [id*="customer-detail-layer"] {
         ~ [id*="reservation-detail-layer"] {
             z-index: 150;
