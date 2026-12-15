@@ -69,6 +69,7 @@ export function GuestMigrationLayer({snapshot, storeName, onFinish}: Props) {
                     customers: snapshot.customers,
                     reservations: snapshot.reservations,
                     messageTemplates: snapshot.messageTemplates,
+                    noticeAlerts: snapshot.noticeAlerts,
                     confirm: true,
                 }),
             });

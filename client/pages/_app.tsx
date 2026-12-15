@@ -143,6 +143,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
                 customers: snapshot.customers,
                 reservations: snapshot.reservations,
                 messageTemplates: snapshot.messageTemplates,
+                noticeAlerts: snapshot.noticeAlerts,
             }),
         })
             .then(async (res) => {

@@ -1,5 +1,6 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
+import {Prisma} from '../../client/prisma/generated/prisma/client';
 import {prisma} from '../db/prisma';
 import {getApiSession} from '../auth/api-session';
 import {notifySlackOpsError} from '../notify/slack';
@@ -12,6 +13,7 @@ import type {ServiceItem} from '../../client/features/services/model';
 import {sanitizeShopType} from '../../client/features/store-settings/labels';
 import {parseMessageTemplates} from '../../client/features/messages/template';
 import {parseNoticeSent} from '../../client/features/messages/noticeSent';
+import {isValidNoticeAlerts, parseNoticeAlerts} from '../../client/features/messages/remindList';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'POST') {
@@ -23,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!session?.storeId) return res.status(401).json({error: '인증 필요'});
     if (session.role !== 'owner') return res.status(403).json({error: '권한 없음'});
 
-    const {shopName, shopType, services, assignees, customers, reservations, messageTemplates, confirm = false} = req.body ?? {};
+    const {shopName, shopType, services, assignees, customers, reservations, messageTemplates, noticeAlerts, confirm = false} = req.body ?? {};
 
     const storeId = session.storeId;
 
@@ -52,6 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const reservationsList: Reservation[] = Array.isArray(reservations) ? reservations : [];
     const guestTemplates = parseMessageTemplates(messageTemplates);
     const hasGuestTemplates = Object.keys(guestTemplates).length > 0;
+    const guestAlerts = isValidNoticeAlerts(noticeAlerts) ? parseNoticeAlerts(noticeAlerts) : null;
 
     const newAssigneeLegacyIds: number[] = [];
 
@@ -64,6 +67,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 await tx.store.update({
                     where: {id: storeId},
                     data: {messageTemplatesJson: {...guestTemplates, ...parseMessageTemplates(row?.messageTemplatesJson)}},
+                });
+            }
+
+            // 안내 알림 설정도 같은 원칙: 매장에 저장된 값(NULL 아님)이 있으면 두고, 없을 때만 게스트 값으로 채운다
+            if (guestAlerts) {
+                await tx.store.updateMany({
+                    where: {id: storeId, noticeAlertsJson: {equals: Prisma.DbNull}},
+                    data: {noticeAlertsJson: {eve: {...guestAlerts.eve}, morning: {...guestAlerts.morning}}},
                 });
             }
 
