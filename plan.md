@@ -9,15 +9,17 @@
 - **버그 1 보내기 창이 뒤에 깔림**: 고객 상세 → 예약 상세 → 안내 보내기. 원인은 `styles/globalStyle.ts` 형제 순서 규칙
   (`customer-detail-layer ~ reservation-detail-layer` 150, 매출 화면 뒤면 170·190)이 예약 상세를 올리는데, `_app` 의 보내기 창은 140 고정.
   같은 원인으로 예약 상세 안 '보냄 취소' 확인 창(`ConfirmDialog`, 140)도 깔렸다(리뷰 1회차에서 찾음).
-  - 고침: `ModalStyles.ts` 에 `useStackAbove(base)`(열 때 `#modal-root` 의 `aria-modal` 창 중 가장 높은 z-index + 1, 최소 base). `ConfirmDialog`·보내기 창에 적용.
+  - 고침: `ModalStyles.ts` 에 `useStackAbove(base)`(열 때 `#modal-root` 의 `aria-modal` 창 중 가장 높은 z-index 와 같은 값, 최소 base. 같으면 나중에 붙은 창이 위). `ConfirmDialog`·보내기 창·고객 상세의 병합 제안(`overDetail`)에 적용.
+    처음엔 +1 이었는데, 매출 → 고객 상세(190) → 병합 제안(191)에서 예약을 누르면 새 예약 상세(190)가 그 아래 깔려 같은 값으로 바꿨다.
     캘린더에서 바로 연 경로는 그대로 140.
 - **버그 2 게스트 → 로그인 이전에 알림 설정 빠짐**: `_app`·`GuestMigrationLayer` 가 `noticeAlerts` 를 보내고, `migrate-local` 이
   매장 `noticeAlertsJson` 이 NULL 일 때만 채운다(`updateMany` + `DbNull` 조건, 트랜잭션 안). 문구 틀(매장이 고친 종류 우선)과 같은 원칙. 올바르지 않은 값은 버린다.
-- 영향: `ModalStyles.ts` · `ReservationMessageLayer.tsx` · `ui/ConfirmDialog.tsx` · `server/api/migrate-local.ts` · `pages/_app.tsx` · `modals/GuestMigrationLayer.tsx` · `index.md`(횡단 규칙 14 등) · `client/package.json`. 스키마 변경 없음.
-- 검증(로컬 `takeaseat_perf`, 127.0.0.1:3300): 고친 전 보내기 창 140 < 예약 상세 150(스크린샷) → 고친 뒤 151 맨 위, '보냄 취소' 확인 창 151, 캘린더 경로 140 그대로, Esc 는 맨 위만 닫음.
+- 영향: `ModalStyles.ts` · `ReservationMessageLayer.tsx` · `ui/ConfirmDialog.tsx` · `modals/CustomerMergeSuggestionModal.tsx` · `server/api/migrate-local.ts` · `pages/_app.tsx` · `modals/GuestMigrationLayer.tsx` · `index.md`(횡단 규칙 14 등) · `client/package.json`. 스키마 변경 없음.
+- 검증(로컬 `takeaseat_perf`, 127.0.0.1:3300): 고친 전 보내기 창 140 < 예약 상세 150(스크린샷) → 고친 뒤 맨 위(같은 값 + 나중에 붙음), '보냄 취소' 확인 창도 맨 위, 캘린더 경로 140 그대로, Esc 는 맨 위만 닫음.
+  병합 제안(로그인 시험 매장): 매출 → 고객 상세 190 → 비슷한 고객 → 병합 제안 190 맨 위(예전 값 140 이면 가려짐) → 창 안 예약 → 예약 상세 190 맨 위 → 보내기 창 190 맨 위, Esc 한 겹씩.
   게스트(`eve` 꺼짐 19:30 · `morning` 08:15) → 시험 계정 로그인 자동 이전 → DB `noticeAlertsJson` 에 같은 값, 설정 화면에도 표시.
   매장 값이 있을 때(20:00/07:00) 병합 이전 → 그대로 유지. 깨진 값(25:30) → NULL 그대로.
-- 남은 것(같은 계열, 이번 범위 밖): 고객 상세에서 여는 `CustomerMergeSuggestionModal`(140)도 따로 포털로 뜨는 고정값이라, 190 까지 오른 고객 상세(매출 화면 경로) 위에선 깔릴 수 있다. 앱(iOS·안드로이드)의 게스트 이전이 `noticeAlerts` 를 보내는지는 확인 안 함.
+- 남은 것: 앱(iOS·안드로이드)의 게스트 이전이 `noticeAlerts` 를 보내는지는 확인 안 함.
 
 ## PR 대기 — 웹 당일 아침 안내 알림 (안내 12단계, `claude/issue-notify12-morning`, v0.79.0)
 - 기획: `claude/plan-free-notify-b2e87d` "사장님이 깜빡했을 때 보완"(결정 4). 9단계(#363) 설정 `noticeAlerts.morning`(처음 값 켜짐 09:00)에 동작을 붙인다. DB 변경 없음.
