@@ -5,6 +5,20 @@
 
 ---
 
+## PR 대기 — 보내기 창 쌓임·게스트 이전 알림 설정 (`claude/fix-send-sheet-guest-alerts`, v0.79.1)
+- **버그 1 보내기 창이 뒤에 깔림**: 고객 상세 → 예약 상세 → 안내 보내기. 원인은 `styles/globalStyle.ts` 형제 순서 규칙
+  (`customer-detail-layer ~ reservation-detail-layer` 150, 매출 화면 뒤면 170·190)이 예약 상세를 올리는데, `_app` 의 보내기 창은 140 고정.
+  같은 원인으로 예약 상세 안 '보냄 취소' 확인 창(`ConfirmDialog`, 140)도 깔렸다(리뷰 1회차에서 찾음).
+  - 고침: `ModalStyles.ts` 에 `useStackAbove(base)`(열 때 `#modal-root` 의 `aria-modal` 창 중 가장 높은 z-index + 1, 최소 base). `ConfirmDialog`·보내기 창에 적용.
+    캘린더에서 바로 연 경로는 그대로 140.
+- **버그 2 게스트 → 로그인 이전에 알림 설정 빠짐**: `_app`·`GuestMigrationLayer` 가 `noticeAlerts` 를 보내고, `migrate-local` 이
+  매장 `noticeAlertsJson` 이 NULL 일 때만 채운다(`updateMany` + `DbNull` 조건, 트랜잭션 안). 문구 틀(매장이 고친 종류 우선)과 같은 원칙. 올바르지 않은 값은 버린다.
+- 영향: `ModalStyles.ts` · `ReservationMessageLayer.tsx` · `ui/ConfirmDialog.tsx` · `server/api/migrate-local.ts` · `pages/_app.tsx` · `modals/GuestMigrationLayer.tsx` · `index.md`(횡단 규칙 14 등) · `client/package.json`. 스키마 변경 없음.
+- 검증(로컬 `takeaseat_perf`, 127.0.0.1:3300): 고친 전 보내기 창 140 < 예약 상세 150(스크린샷) → 고친 뒤 151 맨 위, '보냄 취소' 확인 창 151, 캘린더 경로 140 그대로, Esc 는 맨 위만 닫음.
+  게스트(`eve` 꺼짐 19:30 · `morning` 08:15) → 시험 계정 로그인 자동 이전 → DB `noticeAlertsJson` 에 같은 값, 설정 화면에도 표시.
+  매장 값이 있을 때(20:00/07:00) 병합 이전 → 그대로 유지. 깨진 값(25:30) → NULL 그대로.
+- 남은 것(같은 계열, 이번 범위 밖): 고객 상세에서 여는 `CustomerMergeSuggestionModal`(140)도 따로 포털로 뜨는 고정값이라, 190 까지 오른 고객 상세(매출 화면 경로) 위에선 깔릴 수 있다. 앱(iOS·안드로이드)의 게스트 이전이 `noticeAlerts` 를 보내는지는 확인 안 함.
+
 ## PR 대기 — 웹 당일 아침 안내 알림 (안내 12단계, `claude/issue-notify12-morning`, v0.79.0)
 - 기획: `claude/plan-free-notify-b2e87d` "사장님이 깜빡했을 때 보완"(결정 4). 9단계(#363) 설정 `noticeAlerts.morning`(처음 값 켜짐 09:00)에 동작을 붙인다. DB 변경 없음.
 - 대상 규칙(순수 모듈 `features/messages/remindList.ts`, 앱이 그대로 이식):
@@ -31,7 +45,7 @@
 - **저장 위치**: 새 칼럼 `Store.noticeAlertsJson Json?`(마이그레이션 `0030_store_notice_alerts`, `ADD COLUMN IF NOT EXISTS`). 모양 `{eve:{enabled,time}, morning:{enabled,time}}`, NULL = 처음 값.
   - 왜 새 칼럼: 매장 단위 JSON 은 `messageTemplatesJson` 뿐인데, PATCH 가 값이 문자열 아니면 400·`parseMessageTemplates` 가 종류 키만 남기고·앱(안드로이드·iOS)이 모르는 키를 문자열로 보존하는 규칙이라 섞으면 세 곳이 깨진다. `StoreBookingSettings` 는 온라인 예약 켠 매장에만 행이 있다.
   - GET `/api/store` 는 문구 틀처럼 따로 읽고 실패하면 처음 값(칼럼 없어도 부팅). 다만 `prisma.store.update`(PATCH·온보딩)는 select 없이 모든 칼럼을 돌려주므로 **0030 이 운영에 먼저 없으면 매장 저장·온보딩이 500**(0027 과 같음). 수동 선적용 뒤 머지.
-  - 게스트: 로컬 스냅샷 `noticeAlerts`. 게스트 이전(`migrate-local`)은 옮기지 않는다(처음 값으로 시작).
+  - 게스트: 로컬 스냅샷 `noticeAlerts`. 게스트 이전(`migrate-local`)은 옮기지 않는다(처음 값으로 시작). → v0.79.1 에서 매장 값이 NULL 일 때만 옮기도록 바뀜(맨 위 항목).
 - **순수 모듈** `features/messages/remindList.ts`(+test): 설정 파싱·검사·처음 값, 날짜 더하기, 대상 고르기(시간순), 보냄 집계, 배너를 띄울지(켜짐·시각 지남·안 보낸 대상 있음·그날 닫지 않음). 앱이 같은 규칙을 옮겨 쓴다.
 - **화면**: 보내기 창의 값 채우기·복사·문자·카카오톡 처리를 훅(`useMessageSend`)으로 빼 보내기 창과 목록이 같이 쓴다. 목록은 `_app` 에 하나 있는 레이어(`NoticeListLayer`, 스토어 `noticeList: {date}`), 배너는 달력 위(`pages/index.tsx`), 알림 종은 `NotificationCenter` 에 칸 하나. 목록·배너는 그 날짜의 달을 `ensureMonths` 로 받는다.
 - **영향 파일**: `server/prisma/{schema.prisma, migrations/0030_*}`, `server/api/store.ts`, `client/features/messages/remindList.ts`(+test), `client/features/local-db/storage.ts`, `client/store/{calendarStore,calendarStoreHelpers}.ts`, `client/pages/{_app,index}.tsx`, `client/hooks/useMessageSend.ts`, `ReservationMessageLayer.tsx`, 새 `NoticeListLayer.tsx`·`RemindBanner.tsx`, `NotificationCenter.tsx`, `MessageTemplateSection.tsx`, `index.md`, `client/package.json`(minor).
