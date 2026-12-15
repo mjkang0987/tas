@@ -8,6 +8,7 @@ import {CATEGORY_BASE_COLOR_MAP, SERVICE_CATALOG} from '../services/model';
 import type {StoreSettings} from '../store-settings/model';
 import {DEFAULT_STORE_SETTINGS, normalizeStoreSettings} from '../store-settings/model';
 import type {MessageTemplates} from '../messages/template';
+import type {NoticeAlerts} from '../messages/remindList';
 
 const LOCAL_DB_KEY = 'takeaseat.local-db.v1';
 const LOCAL_DB_EVENT = 'takeaseat-local-db-updated';
@@ -29,6 +30,8 @@ export interface LocalDbSnapshot {
     useOnlineBooking?: boolean;
     /** 예약 안내 메시지 문구 틀(고친 종류만). 안드로이드 local-db.v1.json 과 같은 키 */
     messageTemplates?: MessageTemplates;
+    /** 전날·당일 아침 안내 알림 설정. 없으면 처음 값 */
+    noticeAlerts?: NoticeAlerts;
 }
 
 function cloneSnapshot(snapshot: LocalDbSnapshot): LocalDbSnapshot {
