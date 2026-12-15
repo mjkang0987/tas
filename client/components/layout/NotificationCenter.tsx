@@ -9,6 +9,8 @@ import type {SyncNotification} from '../../hooks/useNaverBookingSync';
 import type {Reservation} from '../../utils/reservations';
 import {openReservationById} from '../../hooks/useReservationLookup';
 import {getAssigneeColor} from '../../utils/assignees';
+import {useRemindAlert} from '../../hooks/useRemindAlert';
+import {remindAlertLabel} from '../../features/messages/remindList';
 import {bellIndicator, untilLabel, upcomingReservations, type UpcomingReservation} from '../../features/notifications/upcoming';
 import {daysUntil, dDayLabel, type ExpiringBenefit} from '../../features/notifications/expiring';
 import {AssigneeLabel} from '../ui/AssigneeLabel';
@@ -175,6 +177,8 @@ export const NotificationCenter = ({
     const requestCount = useOnlineBooking ? requests.length : 0;
     const uncheckedBenefits = benefits.filter((b) => !b.checked).length;
     const upcoming = now ? upcomingReservations(reservationMap, now) : {soon: [], next: null};
+    const remind = useRemindAlert();
+    const openNoticeList = useCalendarStore((s) => s.openNoticeList);
     const indicator = now
         ? bellIndicator({todo: naverCount + requestCount + uncheckedBenefits, soon: upcoming.soon.length})
         : {count: 0, dot: false};
@@ -287,6 +291,21 @@ export const NotificationCenter = ({
                                                ))}
                                            </StyledTabs>
                                        )}>
+                            {activeTab === 'all' && remind.show && (
+                                <StyledSection>
+                                    <StyledSectionHead>
+                                        <StyledSectionTitle>전날 안내</StyledSectionTitle>
+                                    </StyledSectionHead>
+                                    <StyledSectionList>
+                                        <StyledItem type="button" onClick={() => { setOpen(false); openNoticeList(remind.date); }}>
+                                            <StyledItemText>
+                                                <span className="name">{remindAlertLabel(remind)}</span>
+                                            </StyledItemText>
+                                        </StyledItem>
+                                    </StyledSectionList>
+                                </StyledSection>
+                            )}
+
                             {useOnlineBooking && shows('request', true) && (
                                 <StyledSection>
                                     <StyledSectionHead>

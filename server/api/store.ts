@@ -10,6 +10,7 @@ import type {StoreSettings, BookingSettings} from '../../client/features/store-s
 import {DEFAULT_STORE_SETTINGS, DEFAULT_BOOKING_SETTINGS, isValidBookingSlug, parseBookableServiceNames, sanitizeClosedWeekdays} from '../../client/features/store-settings/model';
 import {sanitizeShopType} from '../../client/features/store-settings/labels';
 import {parseMessageTemplates, type MessageTemplates} from '../../client/features/messages/template';
+import {DEFAULT_NOTICE_ALERTS, isValidNoticeAlerts, parseNoticeAlerts, type NoticeAlerts} from '../../client/features/messages/remindList';
 
 function isValidTime(value: unknown): value is string {
     return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value);
@@ -82,13 +83,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             .then((row): MessageTemplates => parseMessageTemplates(row?.messageTemplatesJson))
             .catch((): MessageTemplates => ({})); // 마이그레이션 미적용 — 기본 문구
 
+        // 전날·당일 아침 안내 알림: 0030 이전이면 컬럼이 없다. 따로 읽고 실패하면 처음 값으로 부팅.
+        const alertsPart = prisma.store.findUnique({where: {id: session.storeId}, select: {noticeAlertsJson: true}})
+            .then((row): NoticeAlerts => parseNoticeAlerts(row?.noticeAlertsJson))
+            .catch((): NoticeAlerts => DEFAULT_NOTICE_ALERTS);
+
         // 네이버예약 연동 노출 여부. 판별은 서버에만 두고 클라이언트엔 결과(boolean)만 내려,
         // 메뉴·페이지·동기화 훅이 같은 값을 본다.
-        const [[store, businessHours, closedDates, pointSettings], {useOnlineBooking, bookingSlug, bookingSettings}, messageTemplates, naverBookingEnabled] = await Promise.all([
+        const [[store, businessHours, closedDates, pointSettings], {useOnlineBooking, bookingSlug, bookingSettings}, messageTemplates, naverBookingEnabled, noticeAlerts] = await Promise.all([
             basePart,
             bookingPart,
             templatesPart,
             isNaverBookingEnabledStore(session.storeId),
+            alertsPart,
         ]);
 
         const result = dbStoreToFrontend({businessHours, closedDates, pointSettings});
@@ -105,6 +112,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             bookingSettings,
             naverBookingEnabled,
             messageTemplates,
+            noticeAlerts,
         });
     }
 
@@ -190,9 +198,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === 'PATCH') {
         if (!requireRole(session, 'owner', res)) return;
 
-        const {storeName, storeNameI18n, shopType, usePointSystem, useMembershipSystem, useCouponSystem, useOnlineBooking, bookingSlug, bookingSettings, messageTemplates} = req.body as {
+        const {storeName, storeNameI18n, shopType, usePointSystem, useMembershipSystem, useCouponSystem, useOnlineBooking, bookingSlug, bookingSettings, messageTemplates, noticeAlerts} = req.body as {
             storeName?: unknown; storeNameI18n?: unknown; shopType?: unknown; usePointSystem?: unknown; useMembershipSystem?: unknown; useCouponSystem?: unknown;
             useOnlineBooking?: unknown; bookingSlug?: unknown; bookingSettings?: unknown; messageTemplates?: unknown;
+            noticeAlerts?: unknown;
         };
 
         if (storeName !== undefined && (typeof storeName !== 'string' || !storeName.trim())) {
@@ -224,6 +233,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(400).json({error: 'Invalid messageTemplates'});
         }
         const nextMessageTemplates = messageTemplates === undefined ? undefined : parseMessageTemplates(messageTemplates);
+        // 안내 알림: 두 칸(전날·당일 아침) 모두 {enabled, time:'HH:MM'} 이어야 한다(통째로 덮어쓴다)
+        if (noticeAlerts !== undefined && !isValidNoticeAlerts(noticeAlerts)) {
+            return res.status(400).json({error: 'Invalid noticeAlerts'});
+        }
+        const nextNoticeAlerts = noticeAlerts === undefined ? undefined : parseNoticeAlerts(noticeAlerts);
         // 슬러그: null(해제) 또는 유효 형식 문자열만
         let normalizedSlug: string | null | undefined;
         if (bookingSlug !== undefined) {
@@ -308,6 +322,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     ...(nextMessageTemplates !== undefined && {
                         messageTemplatesJson: Object.keys(nextMessageTemplates).length > 0 ? nextMessageTemplates : Prisma.JsonNull,
                     }),
+                    ...(nextNoticeAlerts !== undefined && {noticeAlertsJson: {eve: {...nextNoticeAlerts.eve}, morning: {...nextNoticeAlerts.morning}}}),
                 },
             });
         } catch (e) {
@@ -346,6 +361,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             bookingSlug: normalizedSlug,
             bookingSettings: nextBooking,
             messageTemplates: nextMessageTemplates,
+            noticeAlerts: nextNoticeAlerts,
         });
     }
 

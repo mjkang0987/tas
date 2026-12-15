@@ -12,7 +12,9 @@ import {
     templateFor,
     type MessageKind,
 } from '../../features/messages/template';
+import {isAlertTime, type NoticeAlert, type NoticeAlerts} from '../../features/messages/remindList';
 import {PageHero} from '../ui/PageHero';
+import {StyledDateInput} from './revenue/revenue-styles';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {formControlStyle} from '../ui/FormControls';
 import {
@@ -36,6 +38,7 @@ export function MessageTemplateSection() {
                 eyebrow="MESSAGE"
                 subtitle="손님에게 보낼 안내문의 틀이에요. 예약 상세의 '안내 보내기'에서 값이 채워진 글을 복사하거나 문자·카카오톡으로 보낼 수 있어요."
             />
+            <NoticeAlertsCard />
             {MESSAGE_KINDS.map(({kind, label}) => (
                 <MessageTemplateCard key={kind} kind={kind} label={label} />
             ))}
@@ -44,6 +47,66 @@ export function MessageTemplateSection() {
                 {useOnlineBooking ? '' : ' {예약 조회 링크}는 고객 예약 페이지를 켜면 채워져요.'}
             </StyledSettingsHint>
         </StyledWrap>
+    );
+}
+
+const ALERT_ROWS: {key: keyof NoticeAlerts; label: string; hint: string}[] = [
+    {key: 'eve', label: '전날 안내 알림', hint: '이 시각부터 달력 위·알림 종에 "내일 예약 N건, 안내 보내기"가 떠요.'},
+    {key: 'morning', label: '당일 아침 알림', hint: '전날 못 보낸 오늘 예약을 이 시각에 알려 드려요.'},
+];
+
+/** 전날·당일 아침 안내 알림 켜기·시각(매장 단위, 앱 알림도 같은 값을 쓴다) */
+function NoticeAlertsCard() {
+    const alerts = useCalendarStore((s) => s.noticeAlerts);
+    const updateNoticeAlerts = useCalendarStore((s) => s.updateNoticeAlerts);
+    const toast = useToastStore((s) => s.show);
+    // 시각은 고르는 동안 바뀔 때마다 저장하지 않고 칸을 떠날 때 한 번
+    const [times, setTimes] = useState({eve: alerts.eve.time, morning: alerts.morning.time});
+    const [lastSaved, setLastSaved] = useState(alerts);
+    if (lastSaved !== alerts) {
+        setLastSaved(alerts);
+        setTimes({eve: alerts.eve.time, morning: alerts.morning.time});
+    }
+
+    const save = (key: keyof NoticeAlerts, patch: Partial<NoticeAlert>, done: string) => {
+        updateNoticeAlerts({...alerts, [key]: {...alerts[key], ...patch}});
+        toast(done);
+    };
+
+    const saveTime = (key: keyof NoticeAlerts, label: string) => {
+        const time = times[key];
+        if (time === alerts[key].time) return;
+        if (!isAlertTime(time)) {
+            toast('시각을 다시 골라 주세요.', 'error');
+            setTimes((prev) => ({...prev, [key]: alerts[key].time}));
+            return;
+        }
+        save(key, {time}, `${label} 시각을 ${time}로 바꿨어요.`);
+    };
+
+    return (
+        <StyledSettingsCard>
+            <StyledSettingsCardTitle as="h2">안내 알림</StyledSettingsCardTitle>
+            {ALERT_ROWS.map(({key, label, hint}) => (
+                <StyledAlertRow key={key}>
+                    <StyledAlertCheck htmlFor={`notice-alert-${key}`}>
+                        <input id={`notice-alert-${key}`} type="checkbox" checked={alerts[key].enabled}
+                            aria-describedby={`notice-alert-${key}-hint`}
+                            onChange={(e) => save(key, {enabled: e.target.checked}, `${label}을 ${e.target.checked ? '켰어요' : '껐어요'}.`)} />
+                        <span>{label}</span>
+                    </StyledAlertCheck>
+                    <StyledAlertTime htmlFor={`notice-alert-${key}-time`}>
+                        <span>시각</span>
+                        <StyledDateInput id={`notice-alert-${key}-time`} className="notice-alert-input" type="time" value={times[key]}
+                            disabled={!alerts[key].enabled}
+                            onChange={(e) => setTimes((prev) => ({...prev, [key]: e.target.value}))}
+                            onBlur={() => saveTime(key, label)} />
+                    </StyledAlertTime>
+                    <StyledAlertHint id={`notice-alert-${key}-hint`}>{hint}</StyledAlertHint>
+                </StyledAlertRow>
+            ))}
+            <StyledSettingsHint>웹은 이 시각 뒤에 화면을 열면 달력 위에 보여요.</StyledSettingsHint>
+        </StyledSettingsCard>
     );
 }
 
@@ -194,4 +257,45 @@ const StyledActions = styled.div`
     margin-top: 14px;
 
     & > [aria-disabled='true'] { opacity: 0.5; cursor: default; }
+`;
+
+const StyledAlertRow = styled.div`
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 10px 0;
+
+    & + & {
+        border-top: 1px solid var(--light-gray-color);
+    }
+`;
+
+const StyledAlertCheck = styled.label`
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    font-size: var(--font);
+    font-weight: 600;
+    color: var(--dark-gray-color);
+    cursor: pointer;
+`;
+
+const StyledAlertTime = styled.label`
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--small-font);
+    color: var(--dark-gray-color);
+    white-space: nowrap;
+
+    .notice-alert-input { width: 130px; }
+`;
+
+const StyledAlertHint = styled.p`
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: var(--small-font);
+    color: var(--dark-gray-color2);
 `;

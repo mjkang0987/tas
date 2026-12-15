@@ -33,6 +33,7 @@ import {
     syncStoreInfo,
     syncStoreFeatures,
     syncMessageTemplates,
+    syncNoticeAlerts,
     syncStoreSettings,
     requestServerSync,
     jsonRequest,
@@ -69,6 +70,7 @@ import {mergeServerSyncNotifications, type ServerSyncNotification} from '../feat
 import {shouldUseLocalDb} from '../lib/local-db';
 import {findReservationInMap, withReplacedReservations, withReservation} from '../features/reservations/lookup';
 import {parseNoticeSent, withNoticeSent, type NoticeSent, type NoticeSentEntry, type NoticeVia} from '../features/messages/noticeSent';
+import {DEFAULT_NOTICE_ALERTS, type NoticeAlerts} from '../features/messages/remindList';
 import {MESSAGE_KINDS, messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
@@ -180,6 +182,10 @@ export interface CalendarState {
     bookingSlug: string | null;
     /** 열린 안내 보내기 레이어(전역 하나) */
     messageSheet: {reservationId: number; kind: MessageKind} | null;
+    /** 전날·당일 아침 안내 알림 설정(매장 단위) */
+    noticeAlerts: NoticeAlerts;
+    /** 열린 안내 목록 레이어(전역 하나). date = 그 날 예약 */
+    noticeList: {date: string} | null;
 
     setToday: (v: FullType) => void;
     setTarget: (partial: Partial<DateType>) => void;
@@ -229,6 +235,10 @@ export interface CalendarState {
     updateMessageTemplates: (messageTemplates: MessageTemplates) => void;
     openMessageSheet: (reservationId: number, kind: MessageKind) => void;
     closeMessageSheet: () => void;
+    setNoticeAlerts: (noticeAlerts: NoticeAlerts) => void;
+    updateNoticeAlerts: (noticeAlerts: NoticeAlerts) => void;
+    openNoticeList: (date: string) => void;
+    closeNoticeList: () => void;
     /**
      * 안내 보냄 표시를 남기거나(via) 지운다(null). 화면엔 바로 반영하고 서버 결과로 맞춘다.
      * 실패하면 그 종류만 되돌리고 오류 토스트, false.
@@ -713,6 +723,8 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     messageTemplates: {},
     bookingSlug: null,
     messageSheet: null,
+    noticeAlerts: DEFAULT_NOTICE_ALERTS,
+    noticeList: null,
 
     // 첫 진입에서만 기본 목록을 잡는다 — 그때 today 가 setView 보다 늦게 들어온다.
     // setToday 는 라우트가 바뀔 때마다 불리므로(LayoutComponent), 매번 잡으면
@@ -945,6 +957,13 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     },
     openMessageSheet: (reservationId, kind) => set({messageSheet: {reservationId, kind}}),
     closeMessageSheet: () => set({messageSheet: null}),
+    setNoticeAlerts: (noticeAlerts) => set({noticeAlerts}),
+    updateNoticeAlerts: (noticeAlerts) => {
+        set({noticeAlerts});
+        syncNoticeAlerts(noticeAlerts);
+    },
+    openNoticeList: (date) => set({noticeList: {date}}),
+    closeNoticeList: () => set({noticeList: null}),
     setReservationNotice: async (reservationId, kind, via) => {
         // 맵의 그 예약 noticeSent 만 바꾼다(게스트는 로컬 스냅샷에도 쓴다). 맵에 없으면 아무것도 안 한다
         const updateNotice = (ids: number[], update: (current?: NoticeSent) => NoticeSent | undefined) => {

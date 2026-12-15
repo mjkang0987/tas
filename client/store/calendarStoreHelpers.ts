@@ -1,4 +1,5 @@
 import type {MessageTemplates} from '../features/messages/template';
+import type {NoticeAlerts} from '../features/messages/remindList';
 import type {Customer} from '../utils/customers';
 import {anonymizeCustomer, anonymizeCustomerReservation, mergeCustomersById} from '../utils/customers';
 import type {Assignee} from '../utils/assignees';
@@ -233,6 +234,19 @@ export function syncMessageTemplates(messageTemplates: MessageTemplates): void {
 
     messageTemplatesSync = messageTemplatesSync.then(() => requestServerSync('/api/store', jsonRequest('PATCH', {messageTemplates}),
         '안내 메시지 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.'));
+}
+
+// 통째로 덮어쓴다: 문구 틀처럼 차례로 보낸다
+let noticeAlertsSync: Promise<unknown> = Promise.resolve();
+
+export function syncNoticeAlerts(noticeAlerts: NoticeAlerts): void {
+    if (shouldUseLocalDb()) {
+        updateLocalDbSnapshot((c) => ({...c, noticeAlerts}));
+        return;
+    }
+
+    noticeAlertsSync = noticeAlertsSync.then(() => requestServerSync('/api/store', jsonRequest('PATCH', {noticeAlerts}),
+        '안내 알림 설정 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.'));
 }
 
 export function syncStoreFeatures(patch: {usePointSystem?: boolean; useMembershipSystem?: boolean; useCouponSystem?: boolean; useOnlineBooking?: boolean}): void {
