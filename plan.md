@@ -5,6 +5,20 @@
 
 ---
 
+## PR 대기: 안내 보냄 표시 서버 저장 (`feature/notice-sent-server`, 안내 기획 #338 단계 7, v0.77.0)
+> 기획 결정 2: 보냄 표시는 서버에 둔다(기기·직원 사이 공유). 9단계 "내일 예약 목록"이 아직 안 보낸 사람을 거르는 데 쓰고, 8단계 앱도 같은 API 를 쓴다.
+
+- **스키마**: `Reservation.noticeSentJson Json?` 가산(마이그레이션 `0029_reservation_notice_sent`, `ADD COLUMN IF NOT EXISTS`). 모양 `{종류: {at: ISO, via: 'sms'|'kakao'|'copy'}}`(기획 "여지": 보낸 길을 담는다). 기존 행 NULL 그대로.
+  - 공유 `reservationSelect`·`reservationSelectWithNames` 에 넣는다 → **운영 수동 선적용이 머지보다 먼저**(안 하면 예약 조회 500).
+- **API** `POST /api/reservations/notice {id, kind, via}` = 그 종류 기록(서버 시각), `DELETE {id, kind}` = 되돌리기. staff, 자기 매장(storeId+legacyId)만, 없으면 404. 응답 `{noticeSent}`(남은 기록 전체, 없으면 null).
+  - JSONB `||`·`-` 한 줄 UPDATE 로 종류 하나만 바꾼다 → 두 직원이 다른 종류를 동시에 눌러도 서로 덮지 않는다. 예약 수정이 아니라 이력·`updatedAt`·Slack 은 건드리지 않는다.
+  - 조회 응답(기간·단건·고객별)은 매퍼가 `noticeSent` 로 싣는다. PUT 은 이 칼럼을 쓰지 않아 예약 저장이 기록을 덮지 않는다.
+- **웹 보내기 창**: 복사·문자·카카오톡이 성공한 뒤 그 종류를 기록(복사 실패·공유 창 닫음은 안 남김). 토스트는 "보냈어요" 대신 "문자 앱을 열었어요 · 보냄 표시" 식(위험 2).
+- **예약 상세**: "손님에게 안내 보내기" 아래 줄마다 "확정 안내 보냄 12/8 14:02 [보냄 취소]". 다가오는 활성 예약(네이버 아님)은 확정·전날 안내가 없으면 "아직 안 보냄". 보냄 취소는 확인 창 한 번 뒤, 결과는 토스트.
+- **게스트**: 같은 스토어 동작이 맵을 바꾸고 `syncReservationState` 로 로컬 스냅샷에 쓴다(기기 시각). SNS 연동 이전(`migrate-local`)이 기록을 서버로 옮긴다.
+- **배포 순서(PM)**: 운영 Supabase 에 `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "noticeSentJson" JSONB;` 먼저, 확인 뒤 머지. 거꾸로면 예약 조회·저장 500.
+- **영향 파일**: `server/prisma/{schema.prisma, migrations/0029_*}`, `server/db/{prisma-includes,mappers}.ts`, `server/api/reservations-notice.ts`(+ `client/pages/api/reservations/notice.ts`), `server/api/migrate-local.ts`, `client/features/messages/noticeSent.ts`(+테스트), `client/features/reservations/model.ts`, `client/store/calendarStore.ts`, `ReservationMessageLayer.tsx`, `ReservationViewSection.tsx`.
+
 ## PR 대기: 예약 조회 전체 응답 제거 (`feature/resv-11-remove-full-response`, #358, v0.76.0)
 > 아래 "예약을 보고 있는 달만 불러오기" 기획의 구현 순서 11번. 웹(9번)·iOS 0.44.0(달 단위는 0.43.0부터)·안드로이드 v0.18.0 이 달 단위로 옮겼다. 결정 7: 실사용 앱 사용자 없음. 스키마 변경 없음.
 

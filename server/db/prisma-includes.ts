@@ -41,6 +41,8 @@ export const reservationSelect = {
     naverBookingUrl: true,
     naverDeposit: true,
     channel: true,
+    // 손님 안내 보냄 표시(0029). 이 칼럼이 운영에 없으면 예약 조회가 500 — 마이그레이션 선적용 뒤 배포.
+    noticeSentJson: true,
     paymentEntries: {select: {method: true, amount: true}},
     // 이 예약 결제에 쓴 쿠폰(결제 레이어가 '이미 쓴 쿠폰'으로 보이고, 바꾸면 되돌린다).
     couponsUsed: usedCouponSelect,
@@ -69,6 +71,8 @@ export const reservationSelectWithNames = {
     naverBookingUrl: true,
     naverDeposit: true,
     channel: true,
+    // 손님 안내 보냄 표시(0029). 이 칼럼이 운영에 없으면 예약 조회가 500 — 마이그레이션 선적용 뒤 배포.
+    noticeSentJson: true,
     paymentEntries: {select: {method: true, amount: true}},
     // 이 예약 결제에 쓴 쿠폰(결제 레이어가 '이미 쓴 쿠폰'으로 보이고, 바꾸면 되돌린다).
     couponsUsed: usedCouponSelect,

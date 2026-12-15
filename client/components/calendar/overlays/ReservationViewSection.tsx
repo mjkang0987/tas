@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useState} from 'react';
 
 import styled from 'styled-components';
 
@@ -18,6 +18,11 @@ import {useCustomerBenefits} from '../../../hooks/useCustomerBenefits';
 import {describeBenefitCoupon, describeBenefitMembership} from '../../../features/customers/benefits';
 import {StyledBody, StyledBodyInner} from './ModalStyles';
 import {backgroundForWhiteText} from '../../../features/colors/contrast';
+import {formatNoticeTime, noticeLines, NOTICE_LABELS} from '../../../features/messages/noticeSent';
+import type {MessageKind} from '../../../features/messages/template';
+import {localTodayKey} from '../../../utils/reservations';
+import {useToastStore} from '../../../store/toastStore';
+import {ConfirmDialog} from '../../ui/ConfirmDialog';
 
 interface ReservationViewSectionProps {
     reservation: Reservation;
@@ -51,6 +56,10 @@ export function ReservationViewSection({
     const labels = useStoreLabels();
     const customer = customerMap[reservation.customerId];
     const openMessageSheet = useCalendarStore((s) => s.openMessageSheet);
+    const setReservationNotice = useCalendarStore((s) => s.setReservationNotice);
+    const toast = useToastStore((s) => s.show);
+    const [undoKind, setUndoKind] = useState<MessageKind | null>(null);
+    const notices = noticeLines(reservation, localTodayKey());
     const {benefits} = useCustomerBenefits(customer?.id);
     const isCancelled = reservation.status === 'cancelled';
     const isCompleted = reservation.status === 'completed';
@@ -205,7 +214,39 @@ export function ReservationViewSection({
                             onClick={() => openMessageSheet(reservation.id, reservation.status === 'cancelled' ? 'cancel' : 'confirm')}>
                             손님에게 안내 보내기
                         </StyledHistoryButton>
+                        {/* 버튼을 누른 기록이다(실제 전송 확인 아님). 직원·기기 사이에 같은 값이 보인다 */}
+                        {notices.length > 0 && (
+                            <StyledNoticeList aria-label="안내 보냄 표시">
+                                {notices.map(({kind, sent}) => (
+                                    <StyledNoticeItem key={kind} $sent={!!sent}>
+                                        <span>{NOTICE_LABELS[kind]} {sent ? `보냄 ${formatNoticeTime(sent.at)}` : '아직 안 보냄'}</span>
+                                        {sent && (
+                                            <StyledNoticeUndo type="button" aria-label={`${NOTICE_LABELS[kind]} 보냄 취소`}
+                                                onClick={() => setUndoKind(kind)}>
+                                                보냄 취소
+                                            </StyledNoticeUndo>
+                                        )}
+                                    </StyledNoticeItem>
+                                ))}
+                            </StyledNoticeList>
+                        )}
                     </StyledHistorySection>
+                )}
+                {undoKind && (
+                    <ConfirmDialog
+                        title="보냄 표시를 지울까요?"
+                        message={`${NOTICE_LABELS[undoKind]} 보냄 표시가 지워져요. 손님에게 간 글은 그대로예요.`}
+                        confirmLabel="지우기"
+                        layerKey="notice-undo"
+                        onConfirm={() => {
+                            const kind = undoKind;
+                            setUndoKind(null);
+                            void setReservationNotice(reservation.id, kind, null).then((ok) => {
+                                if (ok) toast(`${NOTICE_LABELS[kind]} 보냄 표시를 지웠어요.`);
+                            });
+                        }}
+                        onClose={() => setUndoKind(null)}
+                    />
                 )}
                 {historyCount > 0 && (
                     <StyledHistorySection>
@@ -365,6 +406,33 @@ const StyledHistorySection = styled.div`
     margin-top: 16px;
     border-top: 1px solid var(--light-gray-color);
     padding-top: 12px;
+`;
+
+const StyledNoticeList = styled.ul`
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+`;
+
+const StyledNoticeItem = styled.li<{$sent: boolean}>`
+    display: flex;
+    flex-wrap: wrap; /* 좁으면 보냄 취소 버튼이 다음 줄로 */
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    min-height: 32px;
+    font-size: var(--small-font);
+    color: ${({$sent}) => ($sent ? 'var(--dark-gray-color)' : 'var(--dark-gray-color2)')};
+`;
+
+const StyledNoticeUndo = styled.button`
+    min-height: 32px;
+    padding: 4px 8px;
+    border: none;
+    background: none;
+    font-size: var(--small-font);
+    color: var(--dark-gray-color);
+    text-decoration: underline;
 `;
 
 const StyledHistoryButton = styled.button`
