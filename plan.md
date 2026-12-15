@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 중 — 웹 당일 아침 안내 알림 (안내 12단계, `claude/issue-notify12-morning`, v0.79.0)
+## PR 대기 — 웹 당일 아침 안내 알림 (안내 12단계, `claude/issue-notify12-morning`, v0.79.0)
 - 기획: `claude/plan-free-notify-b2e87d` "사장님이 깜빡했을 때 보완"(결정 4). 9단계(#363) 설정 `noticeAlerts.morning`(처음 값 켜짐 09:00)에 동작을 붙인다. DB 변경 없음.
 - 대상 규칙(순수 모듈 `features/messages/remindList.ts`, 앱이 그대로 이식):
   `morningTargets(예약, 고객, now)` = `remindTargets`(오늘 active·번호 있음·네이버 아님·지운 고객 아님) 중 **시작 시각 > 지금 'HH:MM'**
@@ -19,6 +19,10 @@
 - 영향: `features/messages/remindList.ts`(+test) · `hooks/useRemindAlert.ts` · `components/layout/{RemindBanner,NotificationCenter}.tsx` ·
   `components/calendar/overlays/{NoticeListLayer,ReservationMessageLayer}.tsx`(보내기 창 전날 안내 탭도 오늘 예약이면 '오늘', 리뷰 1에서 추가) · `pages/index.tsx` · `package.json` · `index.md`.
 - 검증: tsc · eslint · vitest · 게스트 미리보기에서 아침 배너·종·목록·복사 글·닫기.
+- 결과(2026-12-15): tsc · eslint(바뀐 파일 0, 전체 경고 56·오류 0) · vitest 564 · next build. 게스트 미리보기(14:4x): 배너 둘(아침 2건·전날 1건, 끄는 곳 안내 위 하나만),
+  오늘 목록(시작한 13:47 빠짐·번호 없음·네이버 빠짐), 복사 글 '오늘 예약을 … 오늘 뵐게요', 전날 목록 글은 '내일' 그대로, 보내기 창 전날 안내 탭도 '오늘', 아침 배너 닫기 뒤 전날 배너 남음,
+  14:55 시작 예약이 시작 뒤 숫자에서 빠짐. 리뷰 3회(직접 1·QA 1·직접 1): 보내기 창 '오늘' 적용, 분 경계 타이머, 테스트 보강.
+  못 본 것: 실기기 휴대폰(문자·카톡 열기), 로그인 서버 모드(달 받기 경로, 9단계와 같은 코드), 미리보기 창이 숨겨져 분 경계 순간 관찰은 불안정.
 
 ## PR 대기: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9, v0.78.0)
 > 기획 "안 2"·"사장님이 깜빡했을 때 보완"·결정 3·4. 앱(10~11단계)·당일 아침 동작(12단계)은 이후. 당일 아침은 이번엔 설정 값만 저장.
