@@ -1336,10 +1336,9 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                     }
 
                     if (!nextMap[newKey]) nextMap[newKey] = [];
-                    // PUT 은 보냄 표시를 쓰지 않는다 — 응답이 오는 사이 누른 표시를 옛 값으로 덮지 않게
-                    const noticeSent = withPendingNotices(savedId, savedReservation.noticeSent, current?.noticeSent);
-                    const merged: Reservation = {...savedReservation, noticeSent};
-                    if (!noticeSent) delete merged.noticeSent;
+                    // PUT 은 보냄 표시를 쓰지 않는다 — 응답의 옛 값 대신 맵 값을 둔다(그 사이 누른 표시를 지우지 않게)
+                    const merged: Reservation = {...savedReservation, noticeSent: current?.noticeSent};
+                    if (!merged.noticeSent) delete merged.noticeSent;
                     const existingIndex = nextMap[newKey].findIndex((reservation) => reservation.id === merged.id);
                     if (existingIndex > -1) {
                         nextMap[newKey][existingIndex] = merged;
