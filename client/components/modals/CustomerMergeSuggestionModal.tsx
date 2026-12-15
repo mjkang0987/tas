@@ -23,6 +23,7 @@ import {
     StyledHeaderTitleGroupText,
     StyledOverlay,
     useDialogAccessibility,
+    useStackAbove,
 } from '../calendar/overlays/ModalStyles';
 import {CloseIconButton} from '../ui/CloseIconButton';
 import {LabelBadge} from '../ui/LabelBadge';
@@ -85,6 +86,8 @@ export const CustomerMergeSuggestionModal = ({
 }: Props) => {
     const noop = useCallback(() => {}, []);
     const dialogRef = useDialogAccessibility<HTMLDivElement>(noop);
+    // 상세 위에서 열 때는 그 상세가 globalStyle.ts 규칙으로 올라가 있어도(최대 190) 그 위로
+    const stackedZIndex = useStackAbove(OVERLAY_Z_INDEX.confirm);
 
     const {mode, targetChoices} = selection;
     // 후보가 1명뿐이면 고를 것이 없다. 선택 컨트롤 자체를 띄우지 않는다.
@@ -215,6 +218,7 @@ export const CustomerMergeSuggestionModal = ({
 
     return createPortal(
         <StyledMergeOverlay $overDetail={overDetail} role="dialog" aria-modal="true"
+                            style={overDetail ? {zIndex: stackedZIndex} : undefined}
                             aria-label={mode === 'manual' ? '고객 병합' : '고객 병합 제안'}>
             <StyledMergeModal ref={dialogRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
                 <StyledHeader>

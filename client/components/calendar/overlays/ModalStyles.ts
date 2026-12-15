@@ -73,17 +73,18 @@ function effectiveZIndex(el: Element): number {
 }
 
 /**
- * 지금 modal-root 에 떠 있는 창들보다 위에 뜰 z-index(최소 base). 상세 창 위에서 따로 여는 창(확인 창·보내기 창)용 —
+ * 상세 창 위에서 따로 여는 창(확인 창·보내기 창·병합 제안)의 z-index: 지금 modal-root 에 떠 있는 창 중 가장 높은 값(최소 base).
  * 상세는 globalStyle.ts 의 형제 순서 규칙으로 150~190까지 올라가, 고정값(140)이면 그 뒤에 깔린다.
+ * +1 이 아니라 같은 값인 이유: 같은 값이면 나중에 붙은 창이 위라, 이 창에서 다시 연 상세(같은 규칙 값)도 이 창 위로 온다.
  */
 export function useStackAbove(base: number): number {
     const [zIndex] = useState(() => {
         if (typeof document === 'undefined') return base;
-        let top = base - 1;
+        let top = base;
         document.querySelectorAll('#modal-root > [aria-modal="true"]').forEach((el) => {
             top = Math.max(top, effectiveZIndex(el));
         });
-        return top + 1;
+        return top;
     });
     return zIndex;
 }
