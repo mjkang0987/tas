@@ -5,6 +5,19 @@
 
 ---
 
+## 진행 중: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9)
+> 기획 "안 2"·"사장님이 깜빡했을 때 보완"·결정 3·4. 앱(10~11단계)·당일 아침 동작(12단계)은 이후. 당일 아침은 이번엔 설정 값만 저장.
+
+- **요구**: (1) 날짜를 받는 안내 목록(이번엔 내일): `active`·전화번호 있음·네이버 아님·지운 고객 아님. 줄마다 손님·시간·서비스 + [문자][카톡](PC는 [복사]), 누르면 `remind` 문구로 보내고 `POST /api/reservations/notice` 로 기록, "보냄 ✓ 18:42" + [보냄 취소](확인 창, DELETE). 맨 위 "N건 중 M건 보냄", 문자 한도·스팸 한 줄, PC 는 "휴대폰에서 열면 바로 보낼 수 있어요". 확정 안내가 없으면 "확정 안내도 안 보냄". (2) 설정 시각 이후 달력 위 배너 "내일 예약 N건, 안내 보내기 ›"(대상 0건·모두 보냄·그날 닫음이면 안 뜸), 알림 종에 같은 항목, 누르면 목록. 첫 배너에 "설정에서 끌 수 있어요". (3) 설정 > 안내 메시지에 "전날 안내 알림 [켜기] 시각"·"당일 아침 알림 [켜기] 시각", 처음 값 켜짐·18:00 / 켜짐·09:00.
+- **저장 위치**: 새 칼럼 `Store.noticeAlertsJson Json?`(마이그레이션 `0030_store_notice_alerts`, `ADD COLUMN IF NOT EXISTS`). 모양 `{eve:{enabled,time}, morning:{enabled,time}}`, NULL = 처음 값.
+  - 왜 새 칼럼: 매장 단위 JSON 은 `messageTemplatesJson` 뿐인데, PATCH 가 값이 문자열 아니면 400·`parseMessageTemplates` 가 종류 키만 남기고·앱(안드로이드·iOS)이 모르는 키를 문자열로 보존하는 규칙이라 섞으면 세 곳이 깨진다. `StoreBookingSettings` 는 온라인 예약 켠 매장에만 행이 있다.
+  - GET `/api/store` 는 문구 틀처럼 따로 읽고 실패하면 처음 값(칼럼 없어도 부팅). 다만 `prisma.store.update`(PATCH·온보딩)는 select 없이 모든 칼럼을 돌려주므로 **0030 이 운영에 먼저 없으면 매장 저장·온보딩이 500**(0027 과 같음). 수동 선적용 뒤 머지.
+  - 게스트: 로컬 스냅샷 `noticeAlerts`. 게스트 이전(`migrate-local`)은 옮기지 않는다(처음 값으로 시작).
+- **순수 모듈** `features/messages/remindList.ts`(+test): 설정 파싱·검사·처음 값, 날짜 더하기, 대상 고르기(시간순), 보냄 집계, 배너를 띄울지(켜짐·시각 지남·안 보낸 대상 있음·그날 닫지 않음). 앱이 같은 규칙을 옮겨 쓴다.
+- **화면**: 보내기 창의 값 채우기·복사·문자·카카오톡 처리를 훅(`useMessageSend`)으로 빼 보내기 창과 목록이 같이 쓴다. 목록은 `_app` 에 하나 있는 레이어(`NoticeListLayer`, 스토어 `noticeList: {date}`), 배너는 달력 위(`pages/index.tsx`), 알림 종은 `NotificationCenter` 에 칸 하나. 목록·배너는 그 날짜의 달을 `ensureMonths` 로 받는다.
+- **영향 파일**: `server/prisma/{schema.prisma, migrations/0030_*}`, `server/api/store.ts`, `client/features/messages/remindList.ts`(+test), `client/features/local-db/storage.ts`, `client/store/{calendarStore,calendarStoreHelpers}.ts`, `client/pages/{_app,index}.tsx`, `client/hooks/useMessageSend.ts`, `ReservationMessageLayer.tsx`, 새 `NoticeListLayer.tsx`·`RemindBanner.tsx`, `NotificationCenter.tsx`, `MessageTemplateSection.tsx`, `index.md`, `client/package.json`(minor).
+- **예상 결과**: 18:00 이후 달력 위 배너 → 목록에서 줄마다 보내고 보냄 표시가 남는다. 설정에서 끄거나 시각을 바꾸면 배너·종 항목이 따른다.
+
 ## PR 대기: 안내 보냄 표시 서버 저장 (`feature/notice-sent-server`, 안내 기획 #338 단계 7, v0.77.0)
 > 기획 결정 2: 보냄 표시는 서버에 둔다(기기·직원 사이 공유). 9단계 "내일 예약 목록"이 아직 안 보낸 사람을 거르는 데 쓰고, 8단계 앱도 같은 API 를 쓴다.
 
