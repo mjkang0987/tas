@@ -11,6 +11,7 @@ import type {Reservation} from '../../client/features/reservations/model';
 import type {ServiceItem} from '../../client/features/services/model';
 import {sanitizeShopType} from '../../client/features/store-settings/labels';
 import {parseMessageTemplates} from '../../client/features/messages/template';
+import {parseNoticeSent} from '../../client/features/messages/noticeSent';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'POST') {
@@ -152,6 +153,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                             paymentCompleted: r.paymentCompleted ?? false,
                             pointEarned: r.pointEarned ?? 0,
                             ...(r.channel && {channel: frontendChannelToDb(r.channel)}),
+                            // 게스트로 남긴 안내 보냄 표시도 옮긴다(손님에게 같은 안내를 또 보내지 않게)
+                            noticeSentJson: parseNoticeSent(r.noticeSent),
                             ...(paymentEntries.length > 0 && {
                                 paymentEntries: {createMany: {data: paymentEntries}},
                             }),
@@ -227,6 +230,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                             paymentCompleted: r.paymentCompleted ?? false,
                             pointEarned: r.pointEarned ?? 0,
                             ...(r.channel && {channel: frontendChannelToDb(r.channel)}),
+                            // 게스트로 남긴 안내 보냄 표시도 옮긴다(손님에게 같은 안내를 또 보내지 않게)
+                            noticeSentJson: parseNoticeSent(r.noticeSent),
                             ...(paymentEntries.length > 0 && {
                                 paymentEntries: {createMany: {data: paymentEntries}},
                             }),
