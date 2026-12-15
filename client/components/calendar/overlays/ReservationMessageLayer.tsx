@@ -6,13 +6,14 @@ import {useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {useCalendarStore} from '../../../store/calendarStore';
-import type {Reservation} from '../../../utils/reservations';
+import {localTodayKey, type Reservation} from '../../../utils/reservations';
 import {formatTel} from '../../../utils/customers';
 import {takeMessageOffer} from '../../../utils/messageOffer';
 import {findReservationInMap} from '../../../features/reservations/lookup';
 import {lookupReservation} from '../../../hooks/useReservationLookup';
 import {MESSAGE_KINDS, fillMessageTemplate, templateFor, type MessageKind} from '../../../features/messages/template';
 import type {NoticeVia} from '../../../features/messages/noticeSent';
+import {remindTextForDay} from '../../../features/messages/remindList';
 import {useMessageSend, useMessageValues} from '../../../hooks/useMessageSend';
 import {formControlStyle} from '../../ui/FormControls';
 import {CloseIconButton} from '../../ui/CloseIconButton';
@@ -83,11 +84,16 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
 
     const [kind, setKind] = useState<MessageKind>(initialKind);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const [text, setText] = useState(() => fillMessageTemplate(templateFor(templates, initialKind), values));
+    // 오늘 예약에 전날 안내를 고르면 안내 목록과 같이 '내일'을 '오늘'로
+    const fill = (k: MessageKind) => {
+        const template = templateFor(templates, k);
+        return fillMessageTemplate(k === 'remind' ? remindTextForDay(template, reservation.date, localTodayKey()) : template, values);
+    };
+    const [text, setText] = useState(() => fill(initialKind));
 
     const chooseKind = (next: MessageKind) => {
         setKind(next);
-        setText(fillMessageTemplate(templateFor(templates, next), values));
+        setText(fill(next));
     };
 
     const sendVia = (via: NoticeVia) => void send(via, {reservationId: reservation.id, kind, text, tel, field: textareaRef.current});
