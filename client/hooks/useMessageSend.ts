@@ -60,8 +60,10 @@ export function useMessageSend() {
             toast(done);
             return true;
         } catch {
-            // 권한이 막힌 곳(앱 안 브라우저 등) — 칸의 글을 골라 옛 방식으로 복사한다
+            // 권한이 막힌 곳(앱 안 브라우저 등): 칸의 글을 골라 옛 방식으로 복사한다
         }
+        // 임시 칸을 지우면 포커스가 body 로 떨어진다(대화창이 첫 칸으로 되돌림): 누른 버튼으로 돌려놓는다
+        const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const temp = field ? null : document.createElement('textarea');
         if (temp) {
             temp.value = text;
@@ -73,7 +75,10 @@ export function useMessageSend() {
         target?.select();
         // execCommand 는 낡은 API 지만 Clipboard API 가 막힌 곳의 유일한 대안이다
         const ok = !!target && document.execCommand('copy');
-        temp?.remove();
+        if (temp) {
+            temp.remove();
+            before?.focus();
+        }
         const failed = field ? '복사하지 못했어요. 글을 길게 눌러 직접 복사해 주세요.' : '복사하지 못했어요. 예약 상세의 안내 보내기에서 글을 길게 눌러 복사해 주세요.';
         toast(ok ? done : failed, ok ? 'success' : 'error');
         return ok;

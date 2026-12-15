@@ -10,8 +10,6 @@ import {addDaysToKey, remindProgress, remindTargets, shouldAlertRemind} from '..
  */
 export function useRemindAlert(): {date: string; total: number; sent: number; show: boolean} {
     const eve = useCalendarStore((s) => s.noticeAlerts.eve);
-    // 서버 모드 첫 달 받기가 시작된 뒤에 내일 달을 보탠다(게스트는 맵 전체라 필요 없다)
-    const monthsStarted = useCalendarStore((s) => s.loadedMonths.length > 0);
     // 서버 렌더와 어긋나지 않게 마운트 뒤에 시각을 잡는다. null = 아직 마운트 전
     const [now, setNow] = useState<Date | null>(null);
     useEffect(() => {
@@ -25,9 +23,12 @@ export function useRemindAlert(): {date: string; total: number; sent: number; sh
     const reservations = useCalendarStore((s) => (date ? s.reservationMap[date] : undefined));
     const customerMap = useCalendarStore((s) => s.customerMap);
 
+    // 서버 모드에서 내일 달이 맵에 없으면 받는다. 첫 달 받기가 시작된 뒤에만(게스트는 맵 전체라 loadedMonths 가 비어 있다),
+    // 재조회(탭 복귀·네이버 동기화)가 받은 달을 비우면 다시 받는다
+    const needMonth = useCalendarStore((s) => !!date && s.loadedMonths.length > 0 && !s.loadedMonths.includes(date.slice(0, 7)));
     useEffect(() => {
-        if (date && monthsStarted && eve.enabled) ensureDateMonths([date]).catch(() => {}); // 못 받으면 배너를 안 띄울 뿐
-    }, [date, monthsStarted, eve.enabled]);
+        if (needMonth && eve.enabled) ensureDateMonths([date]).catch(() => {}); // 못 받으면 배너를 안 띄울 뿐, 다음 재조회 때 다시
+    }, [needMonth, date, eve.enabled]);
 
     const progress = remindProgress(remindTargets(reservations, customerMap));
     return {date, ...progress, show: !!now && shouldAlertRemind(eve, now, progress)};
