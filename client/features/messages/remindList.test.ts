@@ -150,6 +150,19 @@ describe('당일 아침: morningTargets·morningAlertLabel·remindTextForDay', (
         expect(morningTargets(list, customers, at(14, 0))).toEqual([]);
     });
 
+    it('아침 시각보다 늦게 열면 그때 시작 전인 것만(13:00 에 열면 14:00 하나)', () => {
+        expect(morningTargets(list, customers, at(13, 0)).map((r) => r.id)).toEqual([3]);
+    });
+
+    it('네이버·지운 고객은 전날 규칙 그대로 빠진다', () => {
+        const more = [
+            {id: 6, customerId: 1, startTime: '18:00', status: 'active', naverBookingId: 'N1'},
+            {id: 7, customerId: 9, startTime: '18:30', status: 'active'},
+            {id: 8, customerId: 1, startTime: '19:00', status: 'active'},
+        ];
+        expect(morningTargets(more, {...customers, 9: {tel: '010-9999-0000', deleted: true}}, at(9, 0)).map((r) => r.id)).toEqual([8]);
+    });
+
     it('초는 보지 않는다(10:00:59 도 10:00 예약은 시작)', () => {
         expect(morningTargets(list, customers, new Date(2026, 11, 15, 9, 59, 59)).map((r) => r.id)).toEqual([2, 3]);
         expect(morningTargets(list, customers, new Date(2026, 11, 15, 10, 0, 59)).map((r) => r.id)).toEqual([3]);

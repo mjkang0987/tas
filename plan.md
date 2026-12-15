@@ -17,7 +17,7 @@
   글은 `remind` 문구 틀을 쓰되 **예약 날짜가 오늘이면 '내일' 을 '오늘' 로 바꾼다**(`remindTextForDay`). 목록 안내 줄에 그렇게 바꾼다고 적는다.
 - 전날·아침 배너 동시: 둘 다 "시각 이후 그날 끝까지"라 저녁(전날 시각 이후)에 오늘 남은 예약이 안 보낸 채 있으면 둘 다 뜬다. 날짜·할 일이 달라 **둘 다 보인다, 오늘(아침) 것을 위에.** 닫기는 따로.
 - 영향: `features/messages/remindList.ts`(+test) · `hooks/useRemindAlert.ts` · `components/layout/{RemindBanner,NotificationCenter}.tsx` ·
-  `components/calendar/overlays/NoticeListLayer.tsx` · `pages/index.tsx` · `package.json` · `index.md`.
+  `components/calendar/overlays/{NoticeListLayer,ReservationMessageLayer}.tsx`(보내기 창 전날 안내 탭도 오늘 예약이면 '오늘', 리뷰 1에서 추가) · `pages/index.tsx` · `package.json` · `index.md`.
 - 검증: tsc · eslint · vitest · 게스트 미리보기에서 아침 배너·종·목록·복사 글·닫기.
 
 ## PR 대기: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9, v0.78.0)
