@@ -130,7 +130,10 @@ export function morningAlertLabel({total, sent}: {total: number; sent: number}):
     return `오늘 예약 중 안내 안 한 ${total - sent}건, 안내 보내기 ›`;
 }
 
-/** 전날 안내 문구 틀을 당일에 보낼 때: 예약 날짜가 오늘이면 '내일'을 '오늘'로(새 문구 종류 없이 `remind` 를 쓴다) */
+/**
+ * 전날 안내 문구 틀을 당일에 보낼 때: 예약 날짜가 오늘이면 '내일'을 '오늘'로(새 문구 종류 없이 `remind` 를 쓴다).
+ * 값(고객명·매장명)을 채우기 **전** 틀에 건다(이름 속 글자는 건드리지 않게).
+ */
 export function remindTextForDay(text: string, date: string, today: string): string {
     return date === today ? text.replace(/내일/g, '오늘') : text;
 }
