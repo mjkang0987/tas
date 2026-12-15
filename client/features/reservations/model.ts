@@ -1,4 +1,5 @@
 import type {BenefitCoupon, BenefitMembership} from '../customers/benefits';
+import type {NoticeSent} from '../messages/noticeSent';
 export type ReservationStatus = 'active' | 'completed' | 'cancelled' | 'noshow' | 'requested';
 export type ReservationChannel = '네이버예약' | '현장방문' | '전화예약' | '온라인예약';
 export type PaymentMethod = '현금' | '현금+현금영수증' | '카드' | '네이버페이' | '지역화폐' | '지역화폐+현금영수증' | '상품권' | '적립금' | '할인' | '네이버 예약금' | '회원권';
@@ -53,6 +54,8 @@ export interface Reservation {
     usedCoupon?: BenefitCoupon;
     /** 이 예약 결제에 쓴 회원권(서버 기록) */
     usedMembership?: BenefitMembership;
+    /** 손님 안내 보냄 표시(종류별 버튼 누른 시각). 실제 전송 확인은 아니다 */
+    noticeSent?: NoticeSent;
 }
 
 export type ReservationMap = Record<string, Reservation[]>;

@@ -5,6 +5,7 @@ import type {
     ReservationStatus as DbReservationStatus,
 } from '../../client/prisma/generated/prisma/client';
 import type {AssigneeStatus} from '../../client/features/assignees/model';
+import {parseNoticeSent} from '../../client/features/messages/noticeSent';
 import type {Customer, PointHistoryType} from '../../client/features/customers/model';
 import type {PaymentMethod, ReservationChannel, Reservation, ReservationHistoryEntry, ReservationStatus} from '../../client/features/reservations/model';
 
@@ -217,6 +218,7 @@ type DbReservationRow = {
     naverBookingUrl: string | null;
     naverDeposit: number | null;
     channel: DbReservationChannel;
+    noticeSentJson?: unknown;
     paymentEntries: Array<{
         method: DbPaymentMethod;
         amount: number;
@@ -233,6 +235,7 @@ type DbReservationRow = {
 };
 
 export function dbReservationToFrontend(row: DbReservationRow): Reservation {
+    const noticeSent = parseNoticeSent(row.noticeSentJson);
     return {
         id: row.legacyId!,
         date: toDateKey(row.date),
@@ -254,6 +257,7 @@ export function dbReservationToFrontend(row: DbReservationRow): Reservation {
         ...(row.naverBookingUrl != null && {naverBookingUrl: row.naverBookingUrl}),
         ...(row.naverDeposit != null && {naverDeposit: row.naverDeposit}),
         channel: dbChannelToFrontend(row.channel),
+        ...(noticeSent && {noticeSent}),
         ...(row.couponsUsed?.[0] && {usedCoupon: {
             ...row.couponsUsed[0],
             discountType: row.couponsUsed[0].discountType === 'rate' ? 'rate' as const : 'amount' as const,
