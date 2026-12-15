@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
@@ -6,23 +6,14 @@ import {useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {useCalendarStore} from '../../../store/calendarStore';
-import {useToastStore} from '../../../store/toastStore';
 import type {Reservation} from '../../../utils/reservations';
 import {formatTel} from '../../../utils/customers';
 import {takeMessageOffer} from '../../../utils/messageOffer';
 import {findReservationInMap} from '../../../features/reservations/lookup';
 import {lookupReservation} from '../../../hooks/useReservationLookup';
-import {
-    MESSAGE_KINDS,
-    bookingLookupUrl,
-    fillMessageTemplate,
-    formatMessageDate,
-    isMobileUserAgent,
-    smsHref,
-    templateFor,
-    type MessageKind,
-} from '../../../features/messages/template';
-import {NOTICE_LABELS, type NoticeVia} from '../../../features/messages/noticeSent';
+import {MESSAGE_KINDS, fillMessageTemplate, templateFor, type MessageKind} from '../../../features/messages/template';
+import type {NoticeVia} from '../../../features/messages/noticeSent';
+import {useMessageSend, useMessageValues} from '../../../hooks/useMessageSend';
 import {formControlStyle} from '../../ui/FormControls';
 import {CloseIconButton} from '../../ui/CloseIconButton';
 import {StyledTab, StyledTabs} from '../../layout/NotificationCenter.styles';
@@ -81,105 +72,25 @@ export function ReservationMessageLayer() {
 }
 
 function MessageSheet({reservation, initialKind, onClose}: {reservation: Reservation; initialKind: MessageKind; onClose: () => void}) {
-    const customer = useCalendarStore((s) => s.customerMap[reservation.customerId]);
-    const assignees = useCalendarStore((s) => s.assignees);
-    const storeName = useCalendarStore((s) => s.storeName);
     const templates = useCalendarStore((s) => s.messageTemplates);
-    const bookingSlug = useCalendarStore((s) => s.bookingSlug);
-    const useOnlineBooking = useCalendarStore((s) => s.useOnlineBooking);
-    const toast = useToastStore((s) => s.show);
     const {data: session, status} = useSession();
     // 문구 틀은 오너가 고친다(멤버 메뉴엔 없다). 게스트는 자기 기기 문구. 역할을 읽는 동안엔 숨긴다.
     const canEditTemplates = status !== 'loading' && (!session?.user?.role || session.user.role === 'owner');
     const {layerId, layerDataId} = useLayerInstanceId('reservation-message');
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
-
-    const values = useMemo(() => ({
-        고객명: customer?.deleted ? '' : customer?.name ?? '',
-        날짜: formatMessageDate(reservation.date),
-        시간: reservation.startTime,
-        서비스: reservation.service,
-        담당자: assignees.find((a) => a.id === reservation.assigneeId)?.name ?? '',
-        매장명: storeName,
-        '예약 조회 링크': bookingLookupUrl(window.location.origin, bookingSlug, useOnlineBooking),
-    }), [customer, reservation, assignees, storeName, bookingSlug, useOnlineBooking]);
+    const {values, tel} = useMessageValues(reservation);
+    const {isMobile, canShare, send} = useMessageSend();
 
     const [kind, setKind] = useState<MessageKind>(initialKind);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const [text, setText] = useState(() => fillMessageTemplate(templateFor(templates, initialKind), values));
-    const tel = customer?.deleted ? '' : (customer?.tel ?? '').trim();
-    const isMobile = isMobileUserAgent(navigator.userAgent, navigator.maxTouchPoints);
-    const canShare = isMobile && typeof navigator.share === 'function';
 
     const chooseKind = (next: MessageKind) => {
         setKind(next);
         setText(fillMessageTemplate(templateFor(templates, next), values));
     };
 
-    const setReservationNotice = useCalendarStore((s) => s.setReservationNotice);
-    // 버튼을 누른 기록일 뿐 실제로 갔는지는 모른다 — "보냈어요" 라고 단정하지 않는다
-    const marked = ` ${NOTICE_LABELS[kind]} 보냄 표시를 남겼어요.`;
-    const markSent = (via: NoticeVia) => void setReservationNotice(reservation.id, kind, via);
-
-    /** 복사에 성공하면 true(성공 토스트까지 띄운다) */
-    const copy = async (done: string): Promise<boolean> => {
-        try {
-            await navigator.clipboard.writeText(text);
-            toast(done);
-            return true;
-        } catch {
-            // 권한이 막힌 곳(앱 안 브라우저 등) — 아래 칸의 글을 골라 옛 방식으로 복사한다
-        }
-        const field = textareaRef.current;
-        field?.select();
-        // execCommand 는 낡은 API 지만 Clipboard API 가 막힌 곳의 유일한 대안이다
-        const ok = !!field && document.execCommand('copy');
-        toast(ok ? done : '복사하지 못했어요. 글을 길게 눌러 직접 복사해 주세요.', ok ? 'success' : 'error');
-        return ok;
-    };
-
-    const copyAndMark = async (done: string) => {
-        if (await copy(done + marked)) markSent('copy');
-    };
-
-    const ensureText = () => {
-        if (text.trim()) return true;
-        toast('보낼 글을 입력해 주세요.', 'error');
-        return false;
-    };
-
-    const handleCopy = () => {
-        if (ensureText()) void copyAndMark('복사했어요.');
-    };
-
-    const handleSms = () => {
-        if (!ensureText()) return;
-        if (!isMobile) {
-            void copyAndMark('복사했어요. 휴대폰 문자에 붙여 넣어 주세요.');
-            return;
-        }
-        // 문자 앱으로 넘어가기 전에 남긴다(요청은 keepalive)
-        markSent('sms');
-        window.location.assign(smsHref(tel, text));
-        toast((tel ? '문자 앱을 열었어요.' : '문자 앱을 열었어요. 받는 사람을 골라 주세요.') + marked, 'info');
-    };
-
-    const handleKakao = async () => {
-        if (!ensureText()) return;
-        if (!canShare) {
-            await copyAndMark('복사했어요. 카카오톡에 붙여 넣어 주세요.');
-            return;
-        }
-        try {
-            await navigator.share({text});
-            toast('공유했어요.' + marked);
-            markSent('kakao');
-        } catch (e) {
-            // 공유 창을 그냥 닫은 것 — 사장님이 직접 한 일이라 따로 알리지 않는다
-            if (e instanceof DOMException && e.name === 'AbortError') return;
-            await copyAndMark('공유 창을 열지 못해 복사했어요. 카카오톡에 붙여 넣어 주세요.');
-        }
-    };
+    const sendVia = (via: NoticeVia) => void send(via, {reservationId: reservation.id, kind, text, tel, field: textareaRef.current});
 
     const hint = !isMobile
         ? 'PC에서는 문자·카카오톡 버튼이 글을 복사해요. 휴대폰에서 열면 바로 보낼 수 있어요.'
@@ -223,9 +134,9 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
                     </StyledBodyInner>
                 </StyledBody>
                 <StyledMessageFooter>
-                    <StyledActionButton type="button" onClick={handleCopy}>복사하기</StyledActionButton>
-                    <StyledActionButton type="button" onClick={handleSms}>문자 보내기</StyledActionButton>
-                    <StyledActionButton type="button" $primary onClick={() => void handleKakao()}>카카오톡으로 보내기</StyledActionButton>
+                    <StyledActionButton type="button" onClick={() => sendVia('copy')}>복사하기</StyledActionButton>
+                    <StyledActionButton type="button" onClick={() => sendVia('sms')}>문자 보내기</StyledActionButton>
+                    <StyledActionButton type="button" $primary onClick={() => sendVia('kakao')}>카카오톡으로 보내기</StyledActionButton>
                 </StyledMessageFooter>
             </StyledMessageDetail>
         </StyledMessageOverlay>
