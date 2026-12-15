@@ -5,10 +5,13 @@ import {
     addDaysToKey,
     isAlertTime,
     isValidNoticeAlerts,
+    morningAlertLabel,
+    morningTargets,
     parseNoticeAlerts,
     remindAlertLabel,
     remindProgress,
     remindTargets,
+    remindTextForDay,
     shouldAlertRemind,
 } from './remindList';
 
@@ -123,5 +126,49 @@ describe('remindProgress·shouldAlertRemind', () => {
         expect(shouldAlertRemind({...eve, enabled: false}, at(19, 0), {total: 2, sent: 0})).toBe(false);
         expect(shouldAlertRemind(eve, at(19, 0), {total: 0, sent: 0})).toBe(false);
         expect(shouldAlertRemind(eve, at(19, 0), {total: 2, sent: 2})).toBe(false);
+    });
+});
+
+describe('당일 아침: morningTargets·morningAlertLabel·remindTextForDay', () => {
+    const customers = {1: {tel: '010-1111-2222'}, 2: {tel: ''}};
+    const at = (h: number, m: number) => new Date(2026, 11, 15, h, m);
+    const sentAt = {remind: {at: AT, via: 'sms' as const}};
+    const list = [
+        {id: 1, customerId: 1, startTime: '09:30', status: 'active'},
+        {id: 2, customerId: 1, startTime: '10:00', status: 'active'},
+        {id: 3, customerId: 1, startTime: '14:00', status: 'active', noticeSent: sentAt},
+        {id: 4, customerId: 2, startTime: '15:00', status: 'active'}, // 번호 없음: 전날 규칙 그대로 빠짐
+        {id: 5, customerId: 1, startTime: '16:00', status: 'cancelled'},
+    ];
+
+    it('시작 시각 경계: 시작 1분 전까지 대상, 시작 시각부터 빠진다', () => {
+        expect(morningTargets(list, customers, at(9, 0)).map((r) => r.id)).toEqual([1, 2, 3]);
+        expect(morningTargets(list, customers, at(9, 29)).map((r) => r.id)).toEqual([1, 2, 3]);
+        expect(morningTargets(list, customers, at(9, 30)).map((r) => r.id)).toEqual([2, 3]);
+        expect(morningTargets(list, customers, at(9, 59)).map((r) => r.id)).toEqual([2, 3]);
+        expect(morningTargets(list, customers, at(10, 0)).map((r) => r.id)).toEqual([3]);
+        expect(morningTargets(list, customers, at(14, 0))).toEqual([]);
+    });
+
+    it('초는 보지 않는다(10:00:59 도 10:00 예약은 시작)', () => {
+        expect(morningTargets(list, customers, new Date(2026, 11, 15, 9, 59, 59)).map((r) => r.id)).toEqual([2, 3]);
+        expect(morningTargets(list, customers, new Date(2026, 11, 15, 10, 0, 59)).map((r) => r.id)).toEqual([3]);
+    });
+
+    it('안 보낸 수로 알린다(보낸 것은 목록에만 남는다)', () => {
+        const progress = remindProgress(morningTargets(list, customers, at(9, 0)));
+        expect(progress).toEqual({total: 3, sent: 1});
+        expect(morningAlertLabel(progress)).toBe('오늘 예약 중 안내 안 한 2건, 안내 보내기 ›');
+        const morning = {enabled: true, time: '09:00'};
+        expect(shouldAlertRemind(morning, at(8, 59), progress)).toBe(false);
+        expect(shouldAlertRemind(morning, at(9, 0), progress)).toBe(true);
+        // 10:00 이후 남은 건 보낸 14:00 하나뿐 → 안 뜬다
+        expect(shouldAlertRemind(morning, at(10, 0), remindProgress(morningTargets(list, customers, at(10, 0))))).toBe(false);
+    });
+
+    it('오늘 예약이면 전날 안내 글의 \'내일\'을 \'오늘\'로', () => {
+        const text = '내일 예약을 알려 드려요. 내일 뵐게요.';
+        expect(remindTextForDay(text, '2026-12-15', '2026-12-15')).toBe('오늘 예약을 알려 드려요. 오늘 뵐게요.');
+        expect(remindTextForDay(text, '2026-12-16', '2026-12-15')).toBe(text);
     });
 });
