@@ -1,4 +1,4 @@
-// 전날(이후 당일 아침) 안내 목록: 누구에게 보낼지, 언제 알릴지. 안드로이드·iOS 알림(10~11단계)이 같은 규칙을 옮겨 쓴다.
+// 전날·당일 아침 안내 목록: 누구에게 보낼지, 언제 알릴지. 안드로이드·iOS 알림(10~11단계)이 같은 규칙을 옮겨 쓴다.
 import type {NoticeSent} from './noticeSent';
 
 export interface NoticeAlert {
@@ -97,12 +97,43 @@ export function remindAlertLabel({total, sent}: {total: number; sent: number}): 
     return `내일 예약 ${total}건${sent > 0 ? ` (${sent}건 보냄)` : ''}, 안내 보내기 ›`;
 }
 
+/** 지금 'HH:MM'(기기 로컬) */
+function hhmm(now: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 /**
  * 알림(배너·종 항목)을 띄울지: 켜져 있고, 지금이 설정 시각 이후이고, 아직 안 보낸 대상이 있을 때.
  * 그날 닫은 배너는 부르는 쪽이 따로 거른다(종 항목은 닫아도 남는다).
  */
 export function shouldAlertRemind(alert: NoticeAlert, now: Date, progress: {total: number; sent: number}): boolean {
     if (!alert.enabled || progress.sent >= progress.total) return false;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${pad(now.getHours())}:${pad(now.getMinutes())}` >= alert.time;
+    return hhmm(now) >= alert.time;
+}
+
+/**
+ * 당일 아침 안내 대상: 오늘 `remindTargets` 중 아직 시작 전인 것(시작 시각 > 지금, 분 단위).
+ * 10:00 예약은 09:59 까지 대상이고 10:00 부터 빠진다. 보낸 것도 남는다(보냄 표시·취소), 안 보낸 수는 `remindProgress` 로.
+ */
+export function morningTargets<R extends RemindReservation>(
+    reservations: readonly R[] | undefined,
+    customers: Record<number, RemindCustomer | undefined>,
+    now: Date,
+): R[] {
+    const current = hhmm(now);
+    return remindTargets(reservations, customers).filter((r) => r.startTime > current);
+}
+
+/** 아침 배너·알림 종 한 줄: "오늘 예약 중 안내 안 한 2건, 안내 보내기 ›" */
+export function morningAlertLabel({total, sent}: {total: number; sent: number}): string {
+    return `오늘 예약 중 안내 안 한 ${total - sent}건, 안내 보내기 ›`;
+}
+
+/**
+ * 전날 안내 문구 틀을 당일에 보낼 때: 예약 날짜가 오늘이면 '내일'을 '오늘'로(새 문구 종류 없이 `remind` 를 쓴다).
+ * 값(고객명·매장명)을 채우기 **전** 틀에 건다(이름 속 글자는 건드리지 않게).
+ */
+export function remindTextForDay(text: string, date: string, today: string): string {
+    return date === today ? text.replace(/내일/g, '오늘') : text;
 }

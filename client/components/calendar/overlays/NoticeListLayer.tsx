@@ -8,7 +8,7 @@ import {useToastStore} from '../../../store/toastStore';
 import {localTodayKey, type Reservation} from '../../../utils/reservations';
 import {fillMessageTemplate, formatMessageDate, isMobileUserAgent, templateFor} from '../../../features/messages/template';
 import {formatNoticeTime, type NoticeVia} from '../../../features/messages/noticeSent';
-import {addDaysToKey, remindProgress, remindTargets} from '../../../features/messages/remindList';
+import {addDaysToKey, morningTargets, remindProgress, remindTargets, remindTextForDay} from '../../../features/messages/remindList';
 import {useMessageSend, useMessageValues} from '../../../hooks/useMessageSend';
 import {ConfirmDialog} from '../../ui/ConfirmDialog';
 import {CloseIconButton} from '../../ui/CloseIconButton';
@@ -30,7 +30,7 @@ import {
 
 /**
  * 그 날 예약 손님에게 전날 안내(`remind`)를 차례로 보내는 목록. 앱 전체에 하나(`_app`), 배너·알림 종이 연다.
- * 날짜를 받는다: 지금은 내일(전날 저녁), 12단계에서 오늘(당일 아침)도 같은 화면을 쓴다.
+ * 날짜를 받는다: 내일(전날 저녁)·오늘(당일 아침). 오늘이면 시작 전 예약만, 글의 '내일'은 '오늘'로.
  */
 export function NoticeListLayer() {
     const list = useCalendarStore((s) => s.noticeList);
@@ -65,7 +65,9 @@ function NoticeList({date, onClose}: {date: string; onClose: () => void}) {
         return () => { alive = false; };
     }, [date]);
 
-    const targets = remindTargets(reservations, customerMap);
+    // 오늘이면 아침 배너와 같은 기준(시작한 예약은 빠진다). 열려 있는 동안엔 다시 그릴 때의 시각
+    const isToday = date === localTodayKey();
+    const targets = isToday ? morningTargets(reservations, customerMap, new Date()) : remindTargets(reservations, customerMap);
     const {total, sent} = remindProgress(targets);
 
     // 보낸 뒤 다음 줄의 첫 버튼으로(차례로 보내기)
@@ -100,10 +102,14 @@ function NoticeList({date, onClose}: {date: string; onClose: () => void}) {
                                     {isMobile
                                         ? '줄마다 문자나 카카오톡을 누르면 전날 안내 글이 채워져요.'
                                         : 'PC에서는 버튼이 글을 복사해요. 휴대폰에서 열면 바로 보낼 수 있어요.'}
+                                    {isToday && ' 오늘 예약이라 글의 \'내일\'은 \'오늘\'로 바꿔 채워요.'}
                                     {' '}문자는 휴대폰 요금제의 문자 한도를 쓰고, 한꺼번에 많이 보내면 통신사가 스팸으로 볼 수 있어요.
                                 </StyledHint>
                                 {targets.length === 0 ? (
-                                    <StyledEmpty>보낼 예약이 없어요. 전화번호가 있는 예약만 보여요(네이버 예약은 네이버가 알려요).</StyledEmpty>
+                                    <StyledEmpty>
+                                        보낼 예약이 없어요. 전화번호가 있는 예약만 보여요(네이버 예약은 네이버가 알려요).
+                                        {isToday && ' 이미 시작한 예약은 빠져요.'}
+                                    </StyledEmpty>
                                 ) : (
                                     <StyledRows ref={listRef} aria-label="안내 보낼 예약">
                                         {targets.map((r, index) => (
@@ -131,7 +137,7 @@ function NoticeRow({reservation, index, onSent}: {reservation: Reservation; inde
     const name = values.고객명 || '고객';
 
     const sendVia = async (via: NoticeVia) => {
-        const text = fillMessageTemplate(templateFor(templates, 'remind'), values);
+        const text = fillMessageTemplate(remindTextForDay(templateFor(templates, 'remind'), reservation.date, localTodayKey()), values);
         if (await send(via, {reservationId: reservation.id, kind: 'remind', text, tel})) onSent();
     };
 

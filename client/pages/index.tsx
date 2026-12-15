@@ -137,7 +137,7 @@ const Home = () => {
     return (<>
             <SeoHead title="예약·고객 관리 시스템" />
             <StyledSection $isVisible={aside.isVisible} $listOpen={!!reservationListFilter}>
-                <StyledCalendarPane $listOpen={!!reservationListFilter}><RemindBanner/>{curr && <Calendar/>}</StyledCalendarPane>
+                <StyledCalendarPane $listOpen={!!reservationListFilter}><RemindBanner kind="morning"/><RemindBanner kind="eve"/>{curr && <Calendar/>}</StyledCalendarPane>
                 {/* 레이어가 아니다. 모바일은 달력 아래, 데스크톱은 오른쪽에 둔다 —
                     데스크톱 달력은 화면을 꽉 채워서 아래에 두면 목록이 화면 밖으로 밀린다. */}
                 {reservationListFilter && <ReservationListSection/>}

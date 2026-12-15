@@ -10,7 +10,7 @@ import type {Reservation} from '../../utils/reservations';
 import {openReservationById} from '../../hooks/useReservationLookup';
 import {getAssigneeColor} from '../../utils/assignees';
 import {useRemindAlert} from '../../hooks/useRemindAlert';
-import {remindAlertLabel} from '../../features/messages/remindList';
+import {morningAlertLabel, remindAlertLabel} from '../../features/messages/remindList';
 import {bellIndicator, untilLabel, upcomingReservations, type UpcomingReservation} from '../../features/notifications/upcoming';
 import {daysUntil, dDayLabel, type ExpiringBenefit} from '../../features/notifications/expiring';
 import {AssigneeLabel} from '../ui/AssigneeLabel';
@@ -177,7 +177,13 @@ export const NotificationCenter = ({
     const requestCount = useOnlineBooking ? requests.length : 0;
     const uncheckedBenefits = benefits.filter((b) => !b.checked).length;
     const upcoming = now ? upcomingReservations(reservationMap, now) : {soon: [], next: null};
-    const remind = useRemindAlert();
+    const morning = useRemindAlert('morning');
+    const remind = useRemindAlert('eve');
+    // 오늘(당일 아침) 것을 위에: 시작이 더 가깝다
+    const noticeAlerts = [
+        {key: 'morning', title: '당일 아침 안내', alert: morning, label: morningAlertLabel(morning)},
+        {key: 'eve', title: '전날 안내', alert: remind, label: remindAlertLabel(remind)},
+    ].filter((n) => n.alert.show);
     const openNoticeList = useCalendarStore((s) => s.openNoticeList);
     const indicator = now
         ? bellIndicator({todo: naverCount + requestCount + uncheckedBenefits, soon: upcoming.soon.length})
@@ -291,20 +297,20 @@ export const NotificationCenter = ({
                                                ))}
                                            </StyledTabs>
                                        )}>
-                            {activeTab === 'all' && remind.show && (
-                                <StyledSection>
+                            {activeTab === 'all' && noticeAlerts.map((n) => (
+                                <StyledSection key={n.key}>
                                     <StyledSectionHead>
-                                        <StyledSectionTitle>전날 안내</StyledSectionTitle>
+                                        <StyledSectionTitle>{n.title}</StyledSectionTitle>
                                     </StyledSectionHead>
                                     <StyledSectionList>
-                                        <StyledItem type="button" onClick={() => { setOpen(false); openNoticeList(remind.date); }}>
+                                        <StyledItem type="button" onClick={() => { setOpen(false); openNoticeList(n.alert.date); }}>
                                             <StyledItemText>
-                                                <span className="name">{remindAlertLabel(remind)}</span>
+                                                <span className="name">{n.label}</span>
                                             </StyledItemText>
                                         </StyledItem>
                                     </StyledSectionList>
                                 </StyledSection>
-                            )}
+                            ))}
 
                             {useOnlineBooking && shows('request', true) && (
                                 <StyledSection>
