@@ -5,6 +5,21 @@
 
 ---
 
+## 진행 중 — 웹 당일 아침 안내 알림 (안내 12단계, `claude/issue-notify12-morning`, v0.79.0)
+- 기획: `claude/plan-free-notify-b2e87d` "사장님이 깜빡했을 때 보완"(결정 4). 9단계(#363) 설정 `noticeAlerts.morning`(처음 값 켜짐 09:00)에 동작을 붙인다. DB 변경 없음.
+- 대상 규칙(순수 모듈 `features/messages/remindList.ts`, 앱이 그대로 이식):
+  `morningTargets(예약, 고객, now)` = `remindTargets`(오늘 active·번호 있음·네이버 아님·지운 고객 아님) 중 **시작 시각 > 지금 'HH:MM'**
+  (10:00 예약은 09:59 까지 대상, 10:00 부터 빠짐). 안 보낸 수 = 그중 `noticeSent.remind` 없는 것.
+  띄울지 = 켜짐 && 지금 >= 설정 시각 && 안 보낸 수 > 0(`shouldAlertRemind` 재사용). 문구 "오늘 예약 중 안내 안 한 N건, 안내 보내기 ›".
+- 화면: 달력 위 배너(`RemindBanner` 에 종류 prop, 닫음 기록은 종류별 따로), 알림 종 "당일 아침 안내" 칸(전날 안내 칸 위), 누르면 `NoticeListLayer` 오늘 날짜
+  (제목 "오늘 예약 안내" 이미 있음, 목록도 시작 전 예약만).
+- 문구 종류: 새 종류를 만들지 않는다. 보냄 기록은 `remind`(대상 규칙이 "전날 안내 안 보냄"이라 같은 표시를 써야 전날·아침이 겹쳐 안 보낸다).
+  글은 `remind` 문구 틀을 쓰되 **예약 날짜가 오늘이면 '내일' 을 '오늘' 로 바꾼다**(`remindTextForDay`). 목록 안내 줄에 그렇게 바꾼다고 적는다.
+- 전날·아침 배너 동시: 둘 다 "시각 이후 그날 끝까지"라 저녁(전날 시각 이후)에 오늘 남은 예약이 안 보낸 채 있으면 둘 다 뜬다. 날짜·할 일이 달라 **둘 다 보인다, 오늘(아침) 것을 위에.** 닫기는 따로.
+- 영향: `features/messages/remindList.ts`(+test) · `hooks/useRemindAlert.ts` · `components/layout/{RemindBanner,NotificationCenter}.tsx` ·
+  `components/calendar/overlays/NoticeListLayer.tsx` · `pages/index.tsx` · `package.json` · `index.md`.
+- 검증: tsc · eslint · vitest · 게스트 미리보기에서 아침 배너·종·목록·복사 글·닫기.
+
 ## PR 대기: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9, v0.78.0)
 > 기획 "안 2"·"사장님이 깜빡했을 때 보완"·결정 3·4. 앱(10~11단계)·당일 아침 동작(12단계)은 이후. 당일 아침은 이번엔 설정 값만 저장.
 
