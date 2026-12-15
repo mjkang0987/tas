@@ -5,7 +5,7 @@
 
 ---
 
-## 진행 중: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9)
+## PR 대기: 전날 안내 목록·배너·설정 웹 (`claude/issue-notify9-tomorrow-list`, 안내 기획 #338 단계 9, v0.78.0)
 > 기획 "안 2"·"사장님이 깜빡했을 때 보완"·결정 3·4. 앱(10~11단계)·당일 아침 동작(12단계)은 이후. 당일 아침은 이번엔 설정 값만 저장.
 
 - **요구**: (1) 날짜를 받는 안내 목록(이번엔 내일): `active`·전화번호 있음·네이버 아님·지운 고객 아님. 줄마다 손님·시간·서비스 + [문자][카톡](PC는 [복사]), 누르면 `remind` 문구로 보내고 `POST /api/reservations/notice` 로 기록, "보냄 ✓ 18:42" + [보냄 취소](확인 창, DELETE). 맨 위 "N건 중 M건 보냄", 문자 한도·스팸 한 줄, PC 는 "휴대폰에서 열면 바로 보낼 수 있어요". 확정 안내가 없으면 "확정 안내도 안 보냄". (2) 설정 시각 이후 달력 위 배너 "내일 예약 N건, 안내 보내기 ›"(대상 0건·모두 보냄·그날 닫음이면 안 뜸), 알림 종에 같은 항목, 누르면 목록. 첫 배너에 "설정에서 끌 수 있어요". (3) 설정 > 안내 메시지에 "전날 안내 알림 [켜기] 시각"·"당일 아침 알림 [켜기] 시각", 처음 값 켜짐·18:00 / 켜짐·09:00.
@@ -17,6 +17,9 @@
 - **화면**: 보내기 창의 값 채우기·복사·문자·카카오톡 처리를 훅(`useMessageSend`)으로 빼 보내기 창과 목록이 같이 쓴다. 목록은 `_app` 에 하나 있는 레이어(`NoticeListLayer`, 스토어 `noticeList: {date}`), 배너는 달력 위(`pages/index.tsx`), 알림 종은 `NotificationCenter` 에 칸 하나. 목록·배너는 그 날짜의 달을 `ensureMonths` 로 받는다.
 - **영향 파일**: `server/prisma/{schema.prisma, migrations/0030_*}`, `server/api/store.ts`, `client/features/messages/remindList.ts`(+test), `client/features/local-db/storage.ts`, `client/store/{calendarStore,calendarStoreHelpers}.ts`, `client/pages/{_app,index}.tsx`, `client/hooks/useMessageSend.ts`, `ReservationMessageLayer.tsx`, 새 `NoticeListLayer.tsx`·`RemindBanner.tsx`, `NotificationCenter.tsx`, `MessageTemplateSection.tsx`, `index.md`, `client/package.json`(minor).
 - **예상 결과**: 18:00 이후 달력 위 배너 → 목록에서 줄마다 보내고 보냄 표시가 남는다. 설정에서 끄거나 시각을 바꾸면 배너·종 항목이 따른다.
+- **배포 순서(PM)**: 운영 Supabase 에 `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "noticeAlertsJson" JSONB;` 먼저, 확인 뒤 머지. 거꾸로면 매장 설정 저장·온보딩 500(조회는 처음 값으로 버팀).
+- **검증 결과**: 게스트(내일 예약 7건 시드: 번호 없음·지운 고객·네이버·취소 포함)에서 배너 "내일 예약 3건" → 목록 3줄, PC 복사 → "보냄 ✓"·진행 1/3·다음 줄 포커스, 보냄 취소 확인 창 → 지움 토스트, 360px 아래 시트에 문자·카톡(공유 API 없는 환경은 복사로 대신하고 표시), 알림 종 칸 → 목록, 배너 닫기 → 새로고침 뒤 안 뜸, 설정 끄기 → 종 칸 사라짐·켜기 → 다시. 서버 모드는 `/api/store` 핸들러를 `takeaseat_perf` 실DB로(세션만 목): NULL → 처음 값, PATCH 저장·재조회 일치, 시각 25:00·한 칸 빠짐 400. 테스트 558·타입체크·빌드 통과.
+- 확인 못 한 것: 로그인 화면 클릭(쿠키 로그인 없음), 실기기 `sms:` 본문·카카오톡 공유 창, 게스트 → 로그인 이전.
 
 ## PR 대기: 안내 보냄 표시 서버 저장 (`feature/notice-sent-server`, 안내 기획 #338 단계 7, v0.77.0)
 > 기획 결정 2: 보냄 표시는 서버에 둔다(기기·직원 사이 공유). 9단계 "내일 예약 목록"이 아직 안 보낸 사람을 거르는 데 쓰고, 8단계 앱도 같은 API 를 쓴다.
