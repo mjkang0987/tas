@@ -67,8 +67,9 @@ import {
 } from './calendarStoreStoreSettingsHelpers';
 import {mergeServerSyncNotifications, type ServerSyncNotification} from '../features/sync-notifications/model';
 import {shouldUseLocalDb} from '../lib/local-db';
-import {withReplacedReservations, withReservation} from '../features/reservations/lookup';
-import {messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
+import {findReservationInMap, withReplacedReservations, withReservation} from '../features/reservations/lookup';
+import {parseNoticeSent, withNoticeSent, type NoticeSent, type NoticeSentEntry, type NoticeVia} from '../features/messages/noticeSent';
+import {MESSAGE_KINDS, messageKindForStatusChange, shouldOfferConfirmOnCreate, type MessageKind, type MessageTemplates} from '../features/messages/template';
 
 // ── Notification localStorage persistence ──
 
@@ -228,6 +229,11 @@ export interface CalendarState {
     updateMessageTemplates: (messageTemplates: MessageTemplates) => void;
     openMessageSheet: (reservationId: number, kind: MessageKind) => void;
     closeMessageSheet: () => void;
+    /**
+     * 안내 보냄 표시를 남기거나(via) 지운다(null). 화면엔 바로 반영하고 서버 결과로 맞춘다.
+     * 실패하면 그 종류만 되돌리고 오류 토스트, false.
+     */
+    setReservationNotice: (reservationId: number, kind: MessageKind, via: NoticeVia | null) => Promise<boolean>;
     /** 상태를 바꾼 직후 "안내 보내기"를 토스트로 제안(강제 아님) */
     offerReservationMessage: (reservationId: number, kind: MessageKind, message?: string) => void;
     updateStoreBusinessHours: (hours: Partial<StoreSettings['businessHours']>) => void;
@@ -349,6 +355,19 @@ function withSavedReservationId(reservation: Reservation): Reservation {
 export function serverReservationId(id: number): Promise<number | null> {
     if (failedReservationIds.has(id) && !isListedReservationId(id)) return Promise.resolve(null);
     return reservationQueues.get(id) ?? Promise.resolve(savedReservationIdFor(id));
+}
+
+// 서버로 보내는 중인 보냄 표시(예약 번호:종류) — 실패하면 돌아갈 값(base)과 남은 요청 수.
+// shortcut: 만드는 중(임시 번호)인 예약은 그 번호로만 찾는다. 저장 몇 초 사이에 누른 표시만 해당돼 두었다.
+const pendingNotices = new Map<string, {base: NoticeSentEntry | null; count: number}>();
+const noticeKey = (id: number, kind: MessageKind) => `${id}:${kind}`;
+
+/** 서버 값에 보내는 중인 종류만 화면 값을 얹는다 — 먼저 온 응답이 막 누른 다른 표시를 지우지 않게 */
+function withPendingNotices(id: number, server: NoticeSent | undefined, local: NoticeSent | undefined): NoticeSent | undefined {
+    return MESSAGE_KINDS.reduce(
+        (next, {kind}) => (pendingNotices.has(noticeKey(id, kind)) ? withNoticeSent(next, kind, local?.[kind] ?? null) : next),
+        server,
+    );
 }
 
 /**
@@ -926,6 +945,66 @@ export const useCalendarStore = create<CalendarState>((set) => ({
     },
     openMessageSheet: (reservationId, kind) => set({messageSheet: {reservationId, kind}}),
     closeMessageSheet: () => set({messageSheet: null}),
+    setReservationNotice: async (reservationId, kind, via) => {
+        // 맵의 그 예약 noticeSent 만 바꾼다(게스트는 로컬 스냅샷에도 쓴다). 맵에 없으면 아무것도 안 한다
+        const updateNotice = (ids: number[], update: (current?: NoticeSent) => NoticeSent | undefined) => {
+            const {reservationMap, reservationHistory} = useCalendarStore.getState();
+            const found = ids.map((id) => findReservationInMap(reservationMap, id)).find(Boolean);
+            if (!found) return;
+            const {noticeSent: current, ...rest} = found;
+            const noticeSent = update(current);
+            const nextMap = withReplacedReservations(reservationMap, [noticeSent ? {...rest, noticeSent} : rest]);
+            set({reservationMap: nextMap});
+            syncReservationState(nextMap, reservationHistory);
+        };
+
+        // 같은 종류를 잇달아 누르면 실패 때 돌아갈 값은 처음 누르기 전 값(또는 마지막 서버 값)이다
+        const key = noticeKey(reservationId, kind);
+        const pending = pendingNotices.get(key)
+            ?? {base: findReservationInMap(useCalendarStore.getState().reservationMap, reservationId)?.noticeSent?.[kind] ?? null, count: 0};
+        pending.count += 1;
+        pendingNotices.set(key, pending);
+        const settle = () => {
+            pending.count -= 1;
+            if (pending.count === 0) pendingNotices.delete(key);
+        };
+
+        updateNotice([reservationId], (current) => withNoticeSent(current, kind, via ? {at: new Date().toISOString(), via} : null));
+        if (shouldUseLocalDb()) {
+            settle();
+            return true;
+        }
+
+        // 만드는 중인 예약이면 서버 번호가 정해질 때까지 기다린다(그 사이 맵의 번호도 바뀐다)
+        const savedId = await serverReservationId(reservationId);
+        const ids = savedId == null ? [reservationId] : [reservationId, savedId];
+        if (savedId != null) {
+            try {
+                // 문자 앱으로 넘어가며 화면이 가려져도 요청은 끝까지 가게
+                const response = await fetch('/api/reservations/notice', {
+                    ...jsonRequest(via ? 'POST' : 'DELETE', via ? {id: savedId, kind, via} : {id: savedId, kind}),
+                    keepalive: true,
+                });
+                if (response.ok) {
+                    const body = await response.json() as {noticeSent?: unknown};
+                    const server = parseNoticeSent(body.noticeSent);
+                    pending.base = server?.[kind] ?? null;
+                    settle();
+                    // 서버 값이 기준(다른 직원·기기 기록도 들어온다). 아직 보내는 중인 종류만 화면 값을 둔다
+                    updateNotice(ids, (current) => withPendingNotices(reservationId, server, current));
+                    return true;
+                }
+                console.error('[notice] 저장 실패:', response.status);
+            } catch (error) {
+                console.error('[notice] 요청 실패:', error);
+            }
+        }
+        settle();
+        // 같은 종류 요청이 남아 있으면 그 결과가 정한다
+        if (!pendingNotices.has(key)) updateNotice(ids, (current) => withNoticeSent(current, kind, pending.base));
+        useToastStore.getState().show('보냄 표시를 저장하지 못했어요. 다시 시도해 주세요.', 'error');
+        return false;
+    },
     offerReservationMessage: (reservationId, kind, message) => {
         // 지운 고객에겐 보낼 곳이 없다(상세의 '안내 보내기'도 숨긴다)
         const {reservationMap, customerMap} = useCalendarStore.getState();
@@ -1191,7 +1270,12 @@ export const useCalendarStore = create<CalendarState>((set) => ({
 
     updateReservation: (prevInput, updatedInput) => {
         const prev = withSavedReservationId(prevInput);
-        const updated = withSavedReservationId(updatedInput);
+        // 수정 폼은 연 때의 사본이다 — 보냄 표시는 수정 대상이 아니라 지금 맵 값을 둔다(그 사이 누른 표시를 지우지 않게)
+        const updated: Reservation = {
+            ...withSavedReservationId(updatedInput),
+            noticeSent: findReservationInMap(useCalendarStore.getState().reservationMap, prev.id)?.noticeSent,
+        };
+        if (!updated.noticeSent) delete updated.noticeSent;
         if (updated.status === 'completed' && !hasCompletedPayment(updated)) {
             return;
         }
@@ -1252,11 +1336,15 @@ export const useCalendarStore = create<CalendarState>((set) => ({
                     }
 
                     if (!nextMap[newKey]) nextMap[newKey] = [];
-                    const existingIndex = nextMap[newKey].findIndex((reservation) => reservation.id === savedReservation.id);
+                    // PUT 은 보냄 표시를 쓰지 않는다 — 응답이 오는 사이 누른 표시를 옛 값으로 덮지 않게
+                    const noticeSent = withPendingNotices(savedId, savedReservation.noticeSent, current?.noticeSent);
+                    const merged: Reservation = {...savedReservation, noticeSent};
+                    if (!noticeSent) delete merged.noticeSent;
+                    const existingIndex = nextMap[newKey].findIndex((reservation) => reservation.id === merged.id);
                     if (existingIndex > -1) {
-                        nextMap[newKey][existingIndex] = savedReservation;
+                        nextMap[newKey][existingIndex] = merged;
                     } else {
-                        nextMap[newKey].push(savedReservation);
+                        nextMap[newKey].push(merged);
                     }
 
                     return {
