@@ -51,6 +51,13 @@ export function RemindBanner({kind}: {kind: RemindAlertKind}) {
     );
 }
 
+const StyledHint = styled.span`
+    display: block;
+    font-weight: 400;
+    color: var(--dark-gray-color2);
+`;
+
+// 전날·아침 배너가 함께 뜨면 끄는 곳 안내는 위 하나만
 const StyledBanner = styled.div`
     display: flex;
     align-items: stretch;
@@ -59,6 +66,10 @@ const StyledBanner = styled.div`
     border-radius: var(--radius-lg);
     background: var(--brand-color-bg);
     color: var(--brand-color);
+
+    & + & ${StyledHint} {
+        display: none;
+    }
 `;
 
 const StyledOpen = styled.button`
@@ -72,12 +83,6 @@ const StyledOpen = styled.button`
     font-size: var(--small-font);
     font-weight: 600;
     text-align: left;
-`;
-
-const StyledHint = styled.span`
-    display: block;
-    font-weight: 400;
-    color: var(--dark-gray-color2);
 `;
 
 const StyledClose = styled.button`
