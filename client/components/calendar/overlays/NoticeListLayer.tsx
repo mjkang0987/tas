@@ -6,7 +6,7 @@ import styled from 'styled-components';
 import {ensureDateMonths, useCalendarStore} from '../../../store/calendarStore';
 import {useToastStore} from '../../../store/toastStore';
 import {localTodayKey, type Reservation} from '../../../utils/reservations';
-import {fillMessageTemplate, formatMessageDate, templateFor} from '../../../features/messages/template';
+import {fillMessageTemplate, formatMessageDate, isMobileUserAgent, templateFor} from '../../../features/messages/template';
 import {formatNoticeTime, type NoticeVia} from '../../../features/messages/noticeSent';
 import {addDaysToKey, remindProgress, remindTargets} from '../../../features/messages/remindList';
 import {useMessageSend, useMessageValues} from '../../../hooks/useMessageSend';
@@ -54,7 +54,7 @@ function NoticeList({date, onClose}: {date: string; onClose: () => void}) {
     const {layerId, layerDataId} = useLayerInstanceId('notice-list');
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
     const listRef = useRef<HTMLUListElement>(null);
-    const {isMobile} = useMessageSend();
+    const isMobile = isMobileUserAgent(navigator.userAgent, navigator.maxTouchPoints);
     // 그 날의 달을 받아야 목록이 맞다(맵은 받은 달만 들고 있다)
     const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
     useEffect(() => {

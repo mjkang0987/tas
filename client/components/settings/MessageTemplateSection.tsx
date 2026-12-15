@@ -12,7 +12,7 @@ import {
     templateFor,
     type MessageKind,
 } from '../../features/messages/template';
-import type {NoticeAlert, NoticeAlerts} from '../../features/messages/remindList';
+import {isAlertTime, type NoticeAlert, type NoticeAlerts} from '../../features/messages/remindList';
 import {PageHero} from '../ui/PageHero';
 import {StyledDateInput} from './revenue/revenue-styles';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
@@ -76,7 +76,7 @@ function NoticeAlertsCard() {
     const saveTime = (key: keyof NoticeAlerts, label: string) => {
         const time = times[key];
         if (time === alerts[key].time) return;
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        if (!isAlertTime(time)) {
             toast('시각을 다시 골라 주세요.', 'error');
             setTimes((prev) => ({...prev, [key]: alerts[key].time}));
             return;

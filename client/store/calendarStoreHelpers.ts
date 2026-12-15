@@ -236,7 +236,7 @@ export function syncMessageTemplates(messageTemplates: MessageTemplates): void {
         '안내 메시지 저장에 실패했습니다. 새로고침 후 다시 시도해 주세요.'));
 }
 
-// 통째로 덮어쓴다 — 문구 틀처럼 차례로 보낸다
+// 통째로 덮어쓴다: 문구 틀처럼 차례로 보낸다
 let noticeAlertsSync: Promise<unknown> = Promise.resolve();
 
 export function syncNoticeAlerts(noticeAlerts: NoticeAlerts): void {

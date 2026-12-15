@@ -1,4 +1,4 @@
-// 전날(이후 당일 아침) 안내 목록 — 누구에게 보낼지, 언제 알릴지. 안드로이드·iOS 알림(10~11단계)이 같은 규칙을 옮겨 쓴다.
+// 전날(이후 당일 아침) 안내 목록: 누구에게 보낼지, 언제 알릴지. 안드로이드·iOS 알림(10~11단계)이 같은 규칙을 옮겨 쓴다.
 import type {NoticeSent} from './noticeSent';
 
 export interface NoticeAlert {
@@ -19,12 +19,15 @@ export const DEFAULT_NOTICE_ALERTS: NoticeAlerts = {
     morning: {enabled: true, time: '09:00'},
 };
 
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** 'HH:MM'(00:00~23:59) */
+export function isAlertTime(value: unknown): value is string {
+    return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
 
 function isNoticeAlert(value: unknown): value is NoticeAlert {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const {enabled, time} = value as Record<string, unknown>;
-    return typeof enabled === 'boolean' && typeof time === 'string' && TIME_PATTERN.test(time);
+    return typeof enabled === 'boolean' && isAlertTime(time);
 }
 
 /** PATCH 본문 검사: 두 칸 모두 올바른 값이어야 한다(통째로 덮어쓰므로 조용히 버리지 않는다) */
@@ -87,6 +90,11 @@ export function remindTargets<R extends RemindReservation>(
 /** "N건 중 M건 보냄" */
 export function remindProgress(targets: readonly RemindReservation[]): {total: number; sent: number} {
     return {total: targets.length, sent: targets.filter((r) => !!r.noticeSent?.remind).length};
+}
+
+/** 배너·알림 종 한 줄: "내일 예약 3건 (1건 보냄), 안내 보내기 ›" */
+export function remindAlertLabel({total, sent}: {total: number; sent: number}): string {
+    return `내일 예약 ${total}건${sent > 0 ? ` (${sent}건 보냄)` : ''}, 안내 보내기 ›`;
 }
 
 /**

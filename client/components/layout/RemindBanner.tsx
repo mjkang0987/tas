@@ -5,6 +5,7 @@ import styled from 'styled-components';
 import {useCalendarStore} from '../../store/calendarStore';
 import {localTodayKey} from '../../utils/reservations';
 import {useRemindAlert} from '../../hooks/useRemindAlert';
+import {remindAlertLabel} from '../../features/messages/remindList';
 
 const DISMISSED_KEY = 'tas.remindBanner.dismissedOn';
 const HINT_SEEN_KEY = 'tas.remindBanner.hintSeen';
@@ -36,7 +37,7 @@ export function RemindBanner() {
         <StyledBanner role="region" aria-label="전날 안내 알림">
             <StyledOpen type="button" onClick={() => { markHintSeen(); openNoticeList(date); }}>
                 <span>
-                    내일 예약 <strong>{total}건</strong>{sent > 0 ? ` (${sent}건 보냄)` : ''}, 안내 보내기 ›
+                    {remindAlertLabel({total, sent})}
                     {!seen.hintSeen && <StyledHint>설정에서 끌 수 있어요</StyledHint>}
                 </span>
             </StyledOpen>

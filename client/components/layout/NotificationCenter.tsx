@@ -10,6 +10,7 @@ import type {Reservation} from '../../utils/reservations';
 import {openReservationById} from '../../hooks/useReservationLookup';
 import {getAssigneeColor} from '../../utils/assignees';
 import {useRemindAlert} from '../../hooks/useRemindAlert';
+import {remindAlertLabel} from '../../features/messages/remindList';
 import {bellIndicator, untilLabel, upcomingReservations, type UpcomingReservation} from '../../features/notifications/upcoming';
 import {daysUntil, dDayLabel, type ExpiringBenefit} from '../../features/notifications/expiring';
 import {AssigneeLabel} from '../ui/AssigneeLabel';
@@ -298,7 +299,7 @@ export const NotificationCenter = ({
                                     <StyledSectionList>
                                         <StyledItem type="button" onClick={() => { setOpen(false); openNoticeList(remind.date); }}>
                                             <StyledItemText>
-                                                <span className="name">내일 예약 {remind.total}건{remind.sent > 0 ? ` (${remind.sent}건 보냄)` : ''}, 안내 보내기 ›</span>
+                                                <span className="name">{remindAlertLabel(remind)}</span>
                                             </StyledItemText>
                                         </StyledItem>
                                     </StyledSectionList>

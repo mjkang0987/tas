@@ -83,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             .then((row): MessageTemplates => parseMessageTemplates(row?.messageTemplatesJson))
             .catch((): MessageTemplates => ({})); // 마이그레이션 미적용 — 기본 문구
 
-        // 전날·당일 아침 안내 알림 — 0030 이전이면 컬럼이 없다. 따로 읽고 실패하면 처음 값으로 부팅.
+        // 전날·당일 아침 안내 알림: 0030 이전이면 컬럼이 없다. 따로 읽고 실패하면 처음 값으로 부팅.
         const alertsPart = prisma.store.findUnique({where: {id: session.storeId}, select: {noticeAlertsJson: true}})
             .then((row): NoticeAlerts => parseNoticeAlerts(row?.noticeAlertsJson))
             .catch((): NoticeAlerts => DEFAULT_NOTICE_ALERTS);

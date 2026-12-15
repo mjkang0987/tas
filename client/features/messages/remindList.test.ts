@@ -3,8 +3,10 @@ import {describe, expect, it} from 'vitest';
 import {
     DEFAULT_NOTICE_ALERTS,
     addDaysToKey,
+    isAlertTime,
     isValidNoticeAlerts,
     parseNoticeAlerts,
+    remindAlertLabel,
     remindProgress,
     remindTargets,
     shouldAlertRemind,
@@ -44,6 +46,19 @@ describe('isValidNoticeAlerts', () => {
 
     it('23:59·00:00 은 받는다', () => {
         expect(isValidNoticeAlerts({eve: {enabled: true, time: '23:59'}, morning: {enabled: false, time: '00:00'}})).toBe(true);
+    });
+});
+
+describe('isAlertTime·remindAlertLabel', () => {
+    it('시각 형식', () => {
+        expect(isAlertTime('18:00')).toBe(true);
+        expect(isAlertTime('7:00')).toBe(false);
+        expect(isAlertTime(1800)).toBe(false);
+    });
+
+    it('보낸 건이 있을 때만 괄호', () => {
+        expect(remindAlertLabel({total: 3, sent: 0})).toBe('내일 예약 3건, 안내 보내기 ›');
+        expect(remindAlertLabel({total: 3, sent: 1})).toBe('내일 예약 3건 (1건 보냄), 안내 보내기 ›');
     });
 });
 
