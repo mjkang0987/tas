@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 
-import {loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
+import {customerReservationsResult, loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
 import type {CustomerAggregate} from '../features/customers/aggregate';
 import {shouldUseLocalDb} from '../lib/local-db';
 import {fetchReservationList, reservationEditSeq, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
@@ -97,16 +97,10 @@ export function useCustomerReservations(customerIds: readonly number[]): Partial
 
     const loadedIds = useMemo(() => loadedReservationIds(reservationMap), [reservationMap]);
 
-    return useMemo(() => {
-        const result: Partial<Record<number, Reservation[]>> = {};
-        if (!key) return result;
-        for (const id of key.split(',').map(Number)) {
-            const rows = cache.get(id)?.rows;
-            if (remote && !rows) continue;
-            result[id] = overlayCustomerReservations(id, rows ?? [], reservationMap, loadedIds);
-        }
-        return result;
-    }, [key, remote, reservationMap, loadedIds, cache]);
+    return useMemo(
+        () => customerReservationsResult(key ? key.split(',').map(Number) : [], cache, remote, reservationMap, loadedIds),
+        [key, remote, reservationMap, loadedIds, cache],
+    );
 }
 
 /**
