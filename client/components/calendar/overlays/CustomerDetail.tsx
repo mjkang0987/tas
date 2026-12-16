@@ -39,7 +39,8 @@ import {
     PointHistoryItem,
     type MergeHistorySummary,
 } from './CustomerDetailSections';
-import {EMPTY_TEXT} from '../../settings/settings-styles';
+import {EMPTY_TEXT, StyledEmptyCard} from '../../settings/settings-styles';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {
     StyledCustomerOverlay,
     StyledCustomerDetail,
@@ -194,6 +195,8 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees), [assignees]);
 
     const ownReservations = reservationsByCustomer[customer.id];
+    // 서버 목록을 받기 전(undefined)엔 건수·노쇼·목록 대신 스피너 — 받아 둔 달 일부로 '(0)'을 먼저 그리지 않게
+    const reservationsLoaded = ownReservations !== undefined;
     const customerReservations = useMemo(
         // 최신 순 — 최근 방문이 '더 보기' 없이 맨 위에 보이게.
         () => [...(ownReservations ?? [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
@@ -515,6 +518,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                     <StyledSimilarList>
                                         {similarCustomers.map(({customer: c}) => {
                                             const {count, last} = similarSummary[c.id] ?? {count: 0, last: null};
+                                            const similarLoaded = reservationsByCustomer[c.id] !== undefined;
                                             return (
                                                 <StyledSimilarRow key={c.id}>
                                                     <StyledSimilarButton type="button"
@@ -526,7 +530,10 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                             <StyledSimilarTel>{c.tel ? formatTel(c.tel) : '연락처 없음'}</StyledSimilarTel>
                                                         </StyledSimilarHead>
                                                         <StyledSimilarMeta>
-                                                            {`예약 ${count}건 · 최근 ${last ? last.date.replace(/-/g, '.') : '없음'} · 적립금 ${formatPrice(c.points ?? 0)}`}
+                                                            {similarLoaded
+                                                                ? `예약 ${count}건 · 최근 ${last ? last.date.replace(/-/g, '.') : '없음'} · `
+                                                                : <><Spinner $delay={SPINNER_DELAY_MS} $size={10} $thickness={2} role="status" aria-label="예약 불러오는 중" />{' · '}</>}
+                                                            {`적립금 ${formatPrice(c.points ?? 0)}`}
                                                         </StyledSimilarMeta>
                                                     </StyledSimilarButton>
                                                 </StyledSimilarRow>
@@ -567,7 +574,11 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                 </>
                             )}
                             <StyledInfoTerm>노쇼</StyledInfoTerm>
-                            <StyledInfoDesc><StyledNoshowCount $hasNoshow={noshowCount > 0}>{noshowCount}회</StyledNoshowCount></StyledInfoDesc>
+                            <StyledInfoDesc>
+                                {reservationsLoaded
+                                    ? <StyledNoshowCount $hasNoshow={noshowCount > 0}>{noshowCount}회</StyledNoshowCount>
+                                    : <Spinner $delay={SPINNER_DELAY_MS} $size={14} $thickness={2} role="status" aria-label="노쇼 횟수 불러오는 중" />}
+                            </StyledInfoDesc>
                         </StyledInfoList>
                     )}
                 </StyledInfo>
@@ -603,13 +614,17 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                 </StyledPointHistorySection>
                 <StyledReservationSection>
                     <StyledReservationScroll>
-                        <StyledReservationTitle>예약 내역 ({customerReservations.length})</StyledReservationTitle>
-                        <CustomerReservationCards reservations={visibleList}
-                                                  assigneeColorMap={assigneeColorMap}
-                                                  assigneeNameMap={assigneeNameMap}
-                                                  serviceColorMap={serviceColorMap}
-                                                  today={today}
-                                                  onReservationClick={onReservationClick} />
+                        <StyledReservationTitle>예약 내역{reservationsLoaded ? ` (${customerReservations.length})` : ''}</StyledReservationTitle>
+                        {reservationsLoaded ? (
+                            <CustomerReservationCards reservations={visibleList}
+                                                      assigneeColorMap={assigneeColorMap}
+                                                      assigneeNameMap={assigneeNameMap}
+                                                      serviceColorMap={serviceColorMap}
+                                                      today={today}
+                                                      onReservationClick={onReservationClick} />
+                        ) : (
+                            <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
+                        )}
                         {hasMore && <StyledMoreButton type="button"
                                                       onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}>
                             더보기
@@ -642,7 +657,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                        </>}
                        confirmLabel="삭제"
                        confirmVariant="danger"
-                       confirmDisabled={deleteBenefitsLoading}
+                       confirmDisabled={deleteBenefitsLoading || !reservationsLoaded}
                        onConfirm={() => {
                            deleteCustomer(customer.id);
                            setIsDeleteConfirm(false);

@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 
-import {loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
+import {customerReservationsResult, loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
 import type {CustomerAggregate} from '../features/customers/aggregate';
 import {shouldUseLocalDb} from '../lib/local-db';
 import {fetchReservationList, reservationEditSeq, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
@@ -60,9 +60,10 @@ export async function loadCustomerReservations(customerIds: readonly number[]): 
 
 /**
  * 고객별 예약(전 기간). 서버 모드는 `GET /api/reservations?customerId=` 로 받아 화면 맵과 합친다 — 맵에 있는 예약은 맵 값이 이긴다.
- * 받기 전·실패 시엔 맵 값만(지금은 맵이 전부라 같은 값). 게스트는 맵이 전부라 받지 않는다.
+ * 서버 모드에서 처음 받기 전인 고객은 결과에 없다(undefined = 불러오는 중) — 받아 둔 달 일부로 '(0)'·'(1)'을 먼저 그리지 않게.
+ * 실패하면 맵 값만. 한 번 받은 뒤 다시 받는 동안엔 이전 목록을 그대로 둔다. 게스트는 맵이 전부라 받지 않고 바로 낸다.
  */
-export function useCustomerReservations(customerIds: readonly number[]): Record<number, Reservation[]> {
+export function useCustomerReservations(customerIds: readonly number[]): Partial<Record<number, Reservation[]>> {
     const key = [...new Set(customerIds)].sort((a, b) => a - b).join(',');
     // 고객이 없으면(접힌 주소록 행 등) 맵을 구독하지 않는다 — 행 수천 개가 맵이 바뀔 때마다 다시 그려지지 않게.
     const reservationMap = useCalendarStore((s) => (key ? s.reservationMap : EMPTY_MAP));
@@ -85,21 +86,21 @@ export function useCustomerReservations(customerIds: readonly number[]): Record<
                     if ((prev.get(id)?.tick ?? -1) > tick) return prev;
                     return new Map(prev).set(id, {tick, rows});
                 }))
-                .catch((error) => console.warn('[customer-reservations] 고객 예약 조회 실패:', error))
+                .catch((error) => {
+                    console.warn('[customer-reservations] 고객 예약 조회 실패:', error);
+                    // 처음 받기가 실패하면 맵 값만이라도 보인다(계속 불러오는 중으로 두지 않게). 받은 목록은 지우지 않는다
+                    setCache((prev) => (prev.has(id) ? prev : new Map(prev).set(id, {tick, rows: []})));
+                })
                 .finally(() => inflightRef.current.delete(flight));
         }
     }, [remote, key, tick, cache]);
 
     const loadedIds = useMemo(() => loadedReservationIds(reservationMap), [reservationMap]);
 
-    return useMemo(() => {
-        const result: Record<number, Reservation[]> = {};
-        if (!key) return result;
-        for (const id of key.split(',').map(Number)) {
-            result[id] = overlayCustomerReservations(id, cache.get(id)?.rows ?? [], reservationMap, loadedIds);
-        }
-        return result;
-    }, [key, reservationMap, loadedIds, cache]);
+    return useMemo(
+        () => customerReservationsResult(key ? key.split(',').map(Number) : [], cache, remote, reservationMap, loadedIds),
+        [key, remote, reservationMap, loadedIds, cache],
+    );
 }
 
 /**

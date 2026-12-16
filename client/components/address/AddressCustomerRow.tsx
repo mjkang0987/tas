@@ -9,6 +9,8 @@ import {AddressCustomerReservations} from './AddressCustomerReservations';
 import {AddressCustomerSummary} from './AddressCustomerSummary';
 import {AddressCustomerTags} from './AddressCustomerTags';
 import {useCustomerReservations} from '../../hooks/useCustomerReservations';
+import {StyledEmptyCard} from '../settings/settings-styles';
+import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import type {CustomerMemoTag} from '../../utils/customers';
 
 type CustomerStats = {
@@ -74,7 +76,8 @@ export function AddressCustomerRow({
 }: AddressCustomerRowProps) {
     const [open, setOpen] = useState(false);
     // 펼쳤을 때만 이 고객 예약을 받는다(고객별 조회).
-    const customerReservations = useCustomerReservations(open ? [customer.id] : [])[customer.id] ?? [];
+    // undefined = 아직 받는 중(받아 둔 달 일부로 '등록된 데이터가 없습니다'를 먼저 그리지 않게)
+    const customerReservations = useCustomerReservations(open ? [customer.id] : [])[customer.id];
 
     return (
         <StyledItem $open={open}>
@@ -110,14 +113,18 @@ export function AddressCustomerRow({
                         customer={customer}
                         onReservationClick={onReservationClick}
                     />
-                    <AddressCustomerReservations
-                        customerReservations={customerReservations}
-                        assigneeColorMap={assigneeColorMap}
-                        assigneeNameMap={assigneeNameMap}
-                        serviceColorMap={serviceColorMap}
-                        today={today}
-                        onReservationClick={onReservationClick}
-                    />
+                    {customerReservations ? (
+                        <AddressCustomerReservations
+                            customerReservations={customerReservations}
+                            assigneeColorMap={assigneeColorMap}
+                            assigneeNameMap={assigneeNameMap}
+                            serviceColorMap={serviceColorMap}
+                            today={today}
+                            onReservationClick={onReservationClick}
+                        />
+                    ) : (
+                        <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
+                    )}
                 </StyledExpandedContent>
             )}
         </StyledItem>
