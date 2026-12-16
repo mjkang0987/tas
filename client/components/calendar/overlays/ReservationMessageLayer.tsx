@@ -6,6 +6,7 @@ import {useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {useCalendarStore} from '../../../store/calendarStore';
+import {useToastStore} from '../../../store/toastStore';
 import {localTodayKey, type Reservation} from '../../../utils/reservations';
 import {formatTel} from '../../../utils/customers';
 import {takeMessageOffer} from '../../../utils/messageOffer';
@@ -59,9 +60,32 @@ export function ReservationMessageLayer() {
             .catch((error) => console.warn('[message-offer] 예약 조회 실패:', error));
     }, [reservationMap]);
 
-    // 보내려던 예약이 사라지면(삭제 등) 닫는다
+    // 맵에서 본 적 있는 예약 — 그 뒤 사라지면(삭제 등) 다시 받지 않고 닫는다(지운 예약을 맵에 되살리지 않게)
+    const seenIdRef = useRef<number | null>(null);
     useEffect(() => {
-        if (sheet && !reservation) closeMessageSheet();
+        if (!sheet) {
+            seenIdRef.current = null;
+            return;
+        }
+        if (reservation) {
+            seenIdRef.current = sheet.reservationId;
+            return;
+        }
+        if (seenIdRef.current === sheet.reservationId) {
+            closeMessageSheet();
+            return;
+        }
+        // 받아 둔 달 밖 예약(고객 상세의 지난 예약 등)은 그 하나만 받아 맵에 넣는다 — 넣으면 위 reservation 이 채워진다
+        let cancelled = false;
+        const fail = (message: string) => {
+            if (cancelled) return;
+            useToastStore.getState().show(message, 'error');
+            closeMessageSheet();
+        };
+        lookupReservation(sheet.reservationId)
+            .then((found) => { if (!found) fail('예약을 찾지 못했습니다.'); })
+            .catch(() => fail('예약을 불러오지 못했습니다.'));
+        return () => { cancelled = true; };
     }, [sheet, reservation, closeMessageSheet]);
 
     if (!sheet || !reservation) return null;
