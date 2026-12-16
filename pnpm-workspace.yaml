@@ -8,7 +8,7 @@ allowBuilds:
 # 보안 패치용 override — 88eaaf9(의존성 취약점 정리)에서 이전.
 overrides:
   # 규칙은 client/pnpm-workspace.yaml 과 같다(#201) — 상위가 고정해 패치본을 못 받을 때만, '하한 + 메이저 상한'·메이저 스코프.
-  # (@hono/node-server·hono 는 prisma 7.10 부터 안 끌어와 뺐다)
-  'fast-uri@3': '>=3.1.8 <4' # ajv 경유. SSRF/host confusion 다건 — 3.1.7 고정 핀이 3.1.8 패치를 막고 있었다
+  # (@hono/node-server·hono 는 prisma 7.10 부터 안 끌어와 뺐다. fast-uri 는 ajv 가 ^3.0.1 이라 override 없이 lock 만 올렸다)
   'mysql2@3': '>=3.23.1 <4' # prisma 7.10 이 3.15.3 고정 (dev 도구)
   'deepmerge-ts@7': '>=8.0.2 <9' # @prisma/config 고정, 패치본은 8 뿐 — prisma generate/validate 로 호환 확인
+  'effect@3': '>=3.22.1 <4' # @prisma/config 7.10(최신)이 3.20.0 고정. Schema.TemplateLiteral ReDoS 패치
