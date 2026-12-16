@@ -32,6 +32,7 @@ import {
     StyledOverlay,
     useDialogAccessibility,
     useLayerInstanceId,
+    useStackAbove,
 } from './ModalStyles';
 
 /**
@@ -78,6 +79,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     // 문구 틀은 오너가 고친다(멤버 메뉴엔 없다). 게스트는 자기 기기 문구. 역할을 읽는 동안엔 숨긴다.
     const canEditTemplates = status !== 'loading' && (!session?.user?.role || session.user.role === 'owner');
     const {layerId, layerDataId} = useLayerInstanceId('reservation-message');
+    const zIndex = useStackAbove(OVERLAY_Z_INDEX.confirm);
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
     const {values, tel} = useMessageValues(reservation);
     const {isMobile, canShare, send} = useMessageSend();
@@ -107,7 +109,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
 
     return (
         <StyledMessageOverlay onClick={onClose} role="dialog" aria-modal="true" aria-label="안내 보내기"
-            id={layerId} data-layer-id={layerDataId}>
+            id={layerId} data-layer-id={layerDataId} style={{zIndex}}>
             <StyledMessageDetail ref={dialogRef} tabIndex={-1} onClick={(e) => e.stopPropagation()} $width={440}>
                 <StyledHeader>
                     <StyledHeaderTitleGroup>
@@ -149,7 +151,7 @@ function MessageSheet({reservation, initialKind, onClose}: {reservation: Reserva
     );
 }
 
-// 예약 상세(detail)·고객 상세 위에 뜬다
+// 예약 상세(detail)·고객 상세 위에 뜬다. 상세가 더 올라가 있으면 useStackAbove 가 그 위로 올린다
 const StyledMessageOverlay = styled(StyledOverlay)`
     z-index: ${OVERLAY_Z_INDEX.confirm};
 `;

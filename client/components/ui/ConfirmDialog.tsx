@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import styled from 'styled-components';
 
 import {
+    OVERLAY_Z_INDEX,
     StyledActionButton,
     StyledConfirmModal,
     StyledConfirmOverlay,
@@ -14,6 +15,7 @@ import {
     StyledHeaderTitleGroupText,
     useDialogAccessibility,
     useLayerInstanceId,
+    useStackAbove,
 } from '../calendar/overlays/ModalStyles';
 import {CloseIconButton} from './CloseIconButton';
 
@@ -69,6 +71,7 @@ export const ConfirmDialog = ({
     const modalRoot = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
     const {layerId, layerDataId} = useLayerInstanceId(layerKey);
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
+    const zIndex = useStackAbove(OVERLAY_Z_INDEX.confirm);
 
     if (!modalRoot) return null;
 
@@ -86,6 +89,7 @@ export const ConfirmDialog = ({
             aria-label={ariaLabel ?? title}
             id={layerId}
             data-layer-id={layerDataId}
+            style={{zIndex}}
         >
             {confirmVariant === 'danger' || centered ? (
                 // 삭제·되돌릴 수 없는 동작: 헤더 줄 없이 가운데 아이콘 → 질문형 제목 → 설명 → 같은 너비 버튼 두 개.
