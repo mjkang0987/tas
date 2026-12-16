@@ -29,7 +29,7 @@ import {CloseIconButton} from '../ui/CloseIconButton';
 import {LabelBadge} from '../ui/LabelBadge';
 import {ReservationInfoCard} from '../ui/ReservationInfoCard';
 import {NaverBookingInfo} from '../ui/NaverBookingInfo';
-import {Spinner} from '../ui/Spinner';
+import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import {tintChip} from '../../styles/theme';
 
 interface Props {
@@ -176,7 +176,7 @@ export const CustomerMergeSuggestionModal = ({
                         <StyledDetailItem>
                             <StyledDetailLabel>예약</StyledDetailLabel>
                             <StyledDetailValue>
-                                {loaded ? `${resCount}건` : <Spinner $size={12} $thickness={2} role="status" aria-label="예약 불러오는 중" />}
+                                {loaded ? `${resCount}건` : <Spinner $delay={SPINNER_DELAY_MS} $size={12} $thickness={2} role="status" aria-label="예약 불러오는 중" />}
                             </StyledDetailValue>
                         </StyledDetailItem>
                         <StyledDetailItem>

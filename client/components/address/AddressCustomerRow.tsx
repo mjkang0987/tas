@@ -10,7 +10,7 @@ import {AddressCustomerSummary} from './AddressCustomerSummary';
 import {AddressCustomerTags} from './AddressCustomerTags';
 import {useCustomerReservations} from '../../hooks/useCustomerReservations';
 import {StyledEmptyCard} from '../settings/settings-styles';
-import {Spinner} from '../ui/Spinner';
+import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import type {CustomerMemoTag} from '../../utils/customers';
 
 type CustomerStats = {
@@ -123,7 +123,7 @@ export function AddressCustomerRow({
                             onReservationClick={onReservationClick}
                         />
                     ) : (
-                        <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $size={20} $thickness={2} /></StyledEmptyCard>
+                        <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
                     )}
                 </StyledExpandedContent>
             )}

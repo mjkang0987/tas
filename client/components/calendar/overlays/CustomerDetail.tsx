@@ -40,7 +40,7 @@ import {
     type MergeHistorySummary,
 } from './CustomerDetailSections';
 import {EMPTY_TEXT, StyledEmptyCard} from '../../settings/settings-styles';
-import {Spinner} from '../../ui/Spinner';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {
     StyledCustomerOverlay,
     StyledCustomerDetail,
@@ -532,7 +532,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                         <StyledSimilarMeta>
                                                             {similarLoaded
                                                                 ? `예약 ${count}건 · 최근 ${last ? last.date.replace(/-/g, '.') : '없음'} · `
-                                                                : <><Spinner $size={10} $thickness={2} role="status" aria-label="예약 불러오는 중" />{' · '}</>}
+                                                                : <><Spinner $delay={SPINNER_DELAY_MS} $size={10} $thickness={2} role="status" aria-label="예약 불러오는 중" />{' · '}</>}
                                                             {`적립금 ${formatPrice(c.points ?? 0)}`}
                                                         </StyledSimilarMeta>
                                                     </StyledSimilarButton>
@@ -577,7 +577,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                             <StyledInfoDesc>
                                 {reservationsLoaded
                                     ? <StyledNoshowCount $hasNoshow={noshowCount > 0}>{noshowCount}회</StyledNoshowCount>
-                                    : <Spinner $size={14} $thickness={2} role="status" aria-label="노쇼 횟수 불러오는 중" />}
+                                    : <Spinner $delay={SPINNER_DELAY_MS} $size={14} $thickness={2} role="status" aria-label="노쇼 횟수 불러오는 중" />}
                             </StyledInfoDesc>
                         </StyledInfoList>
                     )}
@@ -623,7 +623,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                       today={today}
                                                       onReservationClick={onReservationClick} />
                         ) : (
-                            <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $size={20} $thickness={2} /></StyledEmptyCard>
+                            <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
                         )}
                         {hasMore && <StyledMoreButton type="button"
                                                       onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}>
