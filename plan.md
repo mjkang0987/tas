@@ -5,7 +5,16 @@
 
 ---
 
-## PR 대기 — 보내기 창 쌓임·게스트 이전 알림 설정 (`claude/fix-send-sheet-guest-alerts`, v0.79.1)
+## PR 대기 — 고객 상세 숫자 깜빡임 + 지난 예약 안내 보내기 무반응 (`claude/fix-customer-flash-old-send`, v0.79.2)
+- PM 이 0.79.1 검증 중 로컬에서 재현(고객10·고객2906, 2026-09-18 예약).
+- 1. 원인: `useCustomerReservations` 가 `?customerId=` 응답 전에도 받아 둔 달(맵)만으로 고객 예약을 냈다 → '예약 내역 (0)'·'등록된 데이터가 없습니다'(이번 달 예약이 있으면 '(1)')가 먼저 보임.
+  고침: 서버 모드는 처음 받기 전 고객을 결과에서 뺌(undefined) → 고객 상세(예약 내역·노쇼·비슷한 고객 건수)·주소록 펼친 행·병합 제안이 기존 `Spinner`. 받기 전엔 고객 삭제 확인 버튼도 막음(문구가 예약 건수에 달림). iOS tas-ios#106 과 같은 원칙.
+- 2. 원인: `ReservationMessageLayer` 가 맵에서만 예약을 찾고 없으면 바로 닫음. 주소록 화면(`pages/address.tsx`)은 예약 상세를 열 때 맵에 넣지 않아 지난 예약이 무반응(캘린더·알림 경로는 `rememberReservation` 으로 넣는다).
+  고침: 맵에 없으면 `lookupReservation` 으로 받아 맵에 넣고 연다. 못 찾음·실패는 토스트.
+- 확인: tsc · eslint · vitest 564 · next build · takeaseat_perf 실제 클릭(전·후 스크린샷, `?customerId=` 4초 지연·`?id=` 404 주입).
+- 안드로이드는 같은 깜빡임이 남아 있을 것으로 보임(iOS 노트, 미확인).
+
+## 완료(배포 v0.79.1, #366) — 보내기 창 쌓임·게스트 이전 알림 설정 (`claude/fix-send-sheet-guest-alerts`)
 - **버그 1 보내기 창이 뒤에 깔림**: 고객 상세 → 예약 상세 → 안내 보내기. 원인은 `styles/globalStyle.ts` 형제 순서 규칙
   (`customer-detail-layer ~ reservation-detail-layer` 150, 매출 화면 뒤면 170·190)이 예약 상세를 올리는데, `_app` 의 보내기 창은 140 고정.
   같은 원인으로 예약 상세 안 '보냄 취소' 확인 창(`ConfirmDialog`, 140)도 깔렸다(리뷰 1회차에서 찾음).
