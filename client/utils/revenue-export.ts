@@ -1,6 +1,6 @@
 // 보안 참고: xlsx(SheetJS)는 npm 에 패치본이 없어(0.18.5 에서 멈춤) 공식 CDN 배포본
 // (cdn.sheetjs.com, package.json 에 tarball 주소)을 쓴다. 이 모듈은 내보내기(write)만 하고
-// 외부 파일을 읽지(XLSX.read) 않는다 — 읽기를 추가하면 그 경로의 보안 공지를 다시 확인할 것.
+// 외부 파일을 읽지(XLSX.read) 않는다. 읽기를 추가하면 그 경로의 보안 공지를 다시 확인할 것.
 import type {Reservation, ReservationMap} from './reservations';
 import type {CustomerMap} from './customers';
 import type {Assignee} from './assignees';

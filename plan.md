@@ -5,7 +5,7 @@
 
 ---
 
-## PR 대기 — Dependabot 경고 20건 정리 (`claude/dependabot-alerts`, v0.79.3)
+## PR 대기: Dependabot 경고 20건 정리 (`claude/dependabot-alerts`, v0.79.3)
 - PM 요청(2026-12-16): main 의 열린 경고 20건(critical 2·high 10·medium 6·low 2). client·루트 lock 양쪽.
 - 고친 것(패키지별 커밋)
   - xlsx 0.18.5 → SheetJS 공식 CDN 0.20.3 tarball(npm 에 패치본 없음). 매출 내보내기와 같은 API 로 만든 시트 XML 이 0.18.5 와 같고, 실제 내보내기 파일이 엑셀에서 열림.
@@ -16,7 +16,7 @@
   - fast-uri 3.1.8 → 3.1.9(루트): ajv 가 ^3.0.1 이라 낡은 override 를 지우고 lock 만.
 - lock 은 임시 override 로 그 패키지만 올린 뒤 override 를 지워 갱신(`pnpm update` 는 rolldown 등 무관한 패키지까지 다시 풀었다).
 - 확인: pnpm audit 양쪽 0 · tsc · eslint · vitest 573 · next build · pnpm 10(CI) frozen install · Docker 빌드(이미지에 xlsx 0.20.3, /login 200) · takeaseat_perf dev 서버에서 캘린더·매출·엑셀 다운로드.
-- 남은 것(별건): 낡아 보이는 override — client `postcss@8`(next 16.4.6 이 8.5.23 고정이라 같음)·루트 `mysql2@3`·`deepmerge-ts@7`(@prisma/config 7.10.1 이 이제 8.0.2). 지워도 되는지 따로 확인.
+- 남은 것(별건): 낡아 보이는 override: client `postcss@8`(next 16.4.6 이 8.5.23 고정이라 같음)·루트 `mysql2@3`·`deepmerge-ts@7`(@prisma/config 7.10.1 이 이제 8.0.2). 지워도 되는지 따로 확인.
 
 ## PR 대기 — 고객 상세 숫자 깜빡임 + 지난 예약 안내 보내기 무반응 (`claude/fix-customer-flash-old-send`, v0.79.2)
 - PM 이 0.79.1 검증 중 로컬에서 재현(고객10·고객2906, 2026-09-18 예약).

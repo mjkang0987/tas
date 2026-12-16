@@ -267,7 +267,7 @@ hair_reservations/
 | `utils/assignees.ts` | 담당자 헬퍼 (re-export from features) |
 | `utils/services.ts` | 서비스 헬퍼 (getServiceColor, sumPrice, calcEndTime) |
 | `utils/revenue.ts` | 매출 계산 — `features/reservations/revenueStats.ts` 재수출 |
-| `utils/revenue-export.ts` | 매출 Excel 내보내기 (xlsx). **xlsx 는 npm 이 아니라 SheetJS CDN tarball**(npm 은 0.18.5 에서 멈춰 보안 패치 없음) — Dependabot 이 추적하지 않으니 새 판은 cdn.sheetjs.com 에서 직접 확인, 설치·배포 빌드가 그 CDN 에 기댄다. 쓰기만 하고 읽기(`XLSX.read`)는 안 함 |
+| `utils/revenue-export.ts` | 매출 Excel 내보내기 (xlsx). **xlsx 는 npm 이 아니라 SheetJS CDN tarball**(npm 은 0.18.5 에서 멈춰 보안 패치 없음). Dependabot 이 추적하지 않으니 새 판은 cdn.sheetjs.com 에서 직접 확인, 설치·배포 빌드가 그 CDN 에 기댄다. 쓰기만 하고 읽기(`XLSX.read`)는 안 함 |
 | `utils/calendarDerived.ts` | 캘린더 파생 상태 |
 | `utils/timeRound.ts` | 시간 반올림 |
 | `utils/timelineRange.ts` | 캘린더 시간축 범위 파생 (`getTimelineRange(viewType, businessHours)`: 영업시간 기준 floor/ceil, 0~24 클램프. 뷰별 패딩 `VIEW_PADDING_HOURS`는 현재 전부 0=영업시간 그대로). Timeline·TimelineTitle이 구독 |

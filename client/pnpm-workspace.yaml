@@ -20,7 +20,7 @@ overrides:
   # 재귀 병합 스택 고갈(GHSA-ggr8-5vv4-36mx). @prisma/config 7.10 이 7.1.5 고정이고 패치본은 8 뿐이라
   # 메이저를 강제한다 — prisma generate/validate 로 호환 확인.
   'deepmerge-ts@7': '>=8.0.2 <9'
-  # Schema.TemplateLiteral ReDoS(GHSA-7589-6fvf-x4pw). @prisma/config 7.10(최신)이 3.20.0 고정 — prisma generate/validate 로 호환 확인
+  # Schema.TemplateLiteral ReDoS(GHSA-7589-6fvf-x4pw). @prisma/config 7.10(최신)이 3.20.0 고정. prisma generate/validate 로 호환 확인
   'effect@3': '>=3.22.1 <4'
   react: 19.2.7
   react-dom: 19.2.7
