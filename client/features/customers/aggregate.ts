@@ -45,6 +45,16 @@ export function firstVisitDateByCustomer(rows: Iterable<Pick<CustomerReservation
     return first;
 }
 
+/**
+ * 화면 예약으로 센 첫 방문일(`counted`)을 고객 값(`current`)에 반영할 값.
+ * `complete`(게스트: 맵이 전부)면 센 값이 정답이다. 서버 모드는 맵이 일부 달뿐이라 더 이른 방문이 생긴 경우만 확실하다 —
+ * 그 밖에는(첫 방문 예약이 안 불러온 달에 있거나, 취소·이동됐거나) 서버 값(`refreshFirstVisitDates`)이 올 때까지 지금 값을 둔다.
+ */
+export function nextFirstVisitDate(current: string | null, counted: string | null, complete: boolean): string | null {
+    if (complete) return counted;
+    return counted && (!current || counted < current) ? counted : current;
+}
+
 /** 고객별 예약 집계. `today`(YYYY-MM-DD)보다 이른 진행 예약은 완료로 센다 — 주소록 통계 규칙 */
 export function summarizeCustomers(rows: Iterable<CustomerReservationRow>, today: string): Map<number, CustomerAggregate> {
     const result = new Map<number, CustomerAggregate>();

@@ -9,7 +9,7 @@ import {hasCompletedPayment, pointRefundOnCancel} from '../utils/reservations';
 import type {Customer, CustomerMap} from '../utils/customers';
 import type {PointHistoryEntry} from '../utils/customers';
 import {anonymizeCustomer, anonymizeCustomerReservation, appendPointHistories} from '../utils/customers';
-import {firstVisitDateByCustomer} from '../features/customers/aggregate';
+import {firstVisitDateByCustomer, nextFirstVisitDate} from '../features/customers/aggregate';
 import type {ServiceItem} from '../utils/services';
 import {CATEGORY_BASE_COLOR_MAP} from '../utils/services';
 import type {DaySchedule, Assignee, AssigneeStatus} from '../utils/assignees';
@@ -591,18 +591,21 @@ function refundPointsOnCancel(reservation: Reservation): void {
 
 /**
  * 고객들(없으면 전부)의 첫 방문일을 화면에 불러온 예약으로 다시 센다. 바뀐 고객만 새 객체로 만든다.
- * 게스트는 맵이 전부라 이게 정답이다. 서버 모드에선 즉시 보이기용이고, 저장이 끝나면 `refreshFirstVisitDates` 가 서버 값으로 맞춘다.
+ * 게스트는 맵이 전부라 이게 정답이다. 서버 모드에선 더 이른 방문만 바로 반영하고(맵이 일부라 늦춰진 값은 틀릴 수 있다),
+ * 저장이 끝나면 `refreshFirstVisitDates` 가 서버 값으로 맞춘다.
  * 첫 방문일은 서버가 예약으로 계산하므로 고객 PUT 으로 저장하지 않는다.
  */
 function withFirstVisitDates(customerMap: CustomerMap, reservationMap: ReservationMap, customerIds?: number[]): CustomerMap {
     const ids = customerIds ? new Set(customerIds) : null;
     const rows = Object.values(reservationMap).flat();
     const first = firstVisitDateByCustomer(ids ? rows.filter((r) => ids.has(r.customerId)) : rows);
+    const complete = shouldUseLocalDb();
     let next: CustomerMap | null = null;
     for (const id of ids ?? Object.keys(customerMap).map(Number)) {
         const customer = customerMap[id];
-        const value = first.get(id) ?? null;
-        if (!customer || (customer.firstVisitDate ?? null) === value) continue;
+        if (!customer) continue;
+        const value = nextFirstVisitDate(customer.firstVisitDate ?? null, first.get(id) ?? null, complete);
+        if ((customer.firstVisitDate ?? null) === value) continue;
         next ??= {...customerMap};
         next[id] = {...customer, firstVisitDate: value};
     }

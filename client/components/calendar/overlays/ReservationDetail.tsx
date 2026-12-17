@@ -126,7 +126,7 @@ export const ReservationDetail = ({
         return reservation;
     }, [effectiveReservationMap, reservation]);
     // 이 예약 이력만(서버 모드는 열 때 단건 조회). 전엔 매장 전체 이력을 받아 걸렀다.
-    const history = useReservationHistory(sourceReservation.id, storeHistory);
+    const {history, count: historyCount, retry: retryHistory} = useReservationHistory(sourceReservation.id, storeHistory);
     const customer = customerMap[sourceReservation.customerId];
     const assignees = useCalendarStore((s) => s.assignees);
     const updateCustomer = useCalendarStore((s) => s.updateCustomer);
@@ -713,7 +713,8 @@ export const ReservationDetail = ({
                     isNewCustomer={isNewCustomerVisit(customer?.firstVisitDate, sourceReservation.date)}
                     paymentCompleted={paymentCompleted}
                     paymentEntries={normalizedPaymentEntries}
-                    historyCount={history.length}
+                    historyCount={historyCount}
+                    onRetryHistory={retryHistory}
                     serviceColorMap={serviceColorMap}
                     onCustomerClick={onCustomerClick}
                     onOpenHistory={() => setIsHistoryOpen(true)}

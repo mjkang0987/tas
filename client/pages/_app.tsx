@@ -113,8 +113,10 @@ function AppContent({Component, pageProps}: AppContentProps) {
     }, [status]);
 
     useEffect(() => {
+        // 세션 확인 중엔 지난 값을 둔다 — 여기서 지우면 빈 스토어로 게스트 계산이 돌아 새로고침 직후 "총 매출 0원"이 비쳤다
+        if (status === 'loading') return;
         setAuthenticated(hasApiAccess);
-    }, [hasApiAccess]);
+    }, [status, hasApiAccess]);
 
     // 게스트 → SNS 연동 시 로컬 데이터를 서버로 전체 마이그레이션
     const localSyncDone = useRef(false);

@@ -5,6 +5,14 @@
 
 ---
 
+## PR 대기: 받기 전·부분 맵 숫자 후속 3건 (`claude/fix-partial-counts`, v0.79.5)
+- #369 후속. 서버 모드에서 부분 맵으로 센 값을 맞는 값처럼 보이지 않게.
+  1. 예약 상세 '변경 이력 (n)': 받기 전 지연 스피너, 실패면 `LoadError`(다시 시도). 게스트 그대로. (`useReservationHistory` → `{history, count, retry}`)
+  2. '신규' 배지: 서버 모드 `withFirstVisitDates` 는 더 이른 방문만 반영(`nextFirstVisitDate`, 테스트), 나머지는 `refreshFirstVisitDates` 까지 지금 값.
+  3. `_app.tsx`: 세션 확인 중엔 `setAuthenticated` 를 부르지 않는다 → 새로고침 직후 '총 매출 0원' 없음.
+- 확인: tsc · eslint(오류 0) · vitest · `takeaseat_perf` 로컬 구동(이력 느림·실패·다시 시도, 저장 대기 중 첫 방문일 유지, 새로고침 전후 대조, 게스트·로그인·로그아웃). DB 쓰기 없음.
+- 남은 것: 로그인 직후 첫 로드(플래그가 원래 없던 탭)는 세션 확인 동안 여전히 게스트 계산이 돈다. 플래그를 아직 모르는 경우라 이번 범위 밖.
+
 ## PR 대기: 서버 모드에서 받기 전·실패 숫자 정리 (`claude/fix-map-fallback-loading`, v0.79.4)
 - PM 요청(2026-12-17): 서버 모드에서 서버 응답 전에 받아 둔 달(맵)로 센 숫자를 보이지 않는다. 받기 전 로딩(0.3초 지연 스피너), 받은 뒤 실제 값, 실패면 "불러오지 못했어요" + 다시 시도. 게스트는 지금처럼 바로.
 - 원인 확인(코드 기준, 아래 "남은 것" `shortcut:` 문구는 9번 뒤 일부 낡음)
@@ -21,10 +29,7 @@
   - `customerReservationsResult` 가 실패한 고객을 `failed` 로 낸다(맵 값 안 냄). 테스트 갱신.
   - 오류 표시는 공용 `LoadError`(문구 + 다시 시도 버튼, `role="alert"`).
 - 검증: 타입체크·단위 테스트 57파일 581개·`next build` 통과. 로컬 `takeaseat_perf` 에서 느린 응답·실패 응답을 만들어 연 보기·주소록·매출·담당자 건수·고객 상세·수동 병합·병합 제안을 눌러 확인(스크린샷 24장은 세션 노트 폴더, 커밋 안 함). 게스트는 요청 없이 바로.
-- 같은 종류로 찾았지만 이번에 안 고친 것(후속)
-  - 예약 상세 "변경 이력 (n)": 서버 이력 받기 전·실패 시 스토어 이력으로 센다.
-  - 서버 모드 '신규' 배지(`withFirstVisitDates`): 수정 직후 `refreshFirstVisitDates` 전까지 부분 맵으로 계산.
-  - 새로고침 직후 깜빡임: `_app.tsx` 가 세션 확인 중에 인증 플래그를 지워 빈 스토어로 게스트 계산(약 30ms "총 매출 0원"). main 에도 있음.
+- 같은 종류로 찾았지만 이번에 안 고친 것(후속): 아래 `claude/fix-partial-counts` 에서 3건 고침.
 - 영향 파일: `client/features/loading/serverValue.ts`(+test), `client/features/customers/customerReservations.ts`(+test), `client/hooks/{useServerJson,useRevenueReservations,useCustomerReservations}.ts`, `client/components/ui/LoadError.tsx`, 매출·연 보기·담당자·주소록·고객 상세·병합 제안 화면, `client/package.json`.
 
 ## PR 대기: Dependabot 경고 20건 정리 (`claude/dependabot-alerts`, v0.79.3)
