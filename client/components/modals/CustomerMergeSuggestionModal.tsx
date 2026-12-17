@@ -29,6 +29,7 @@ import {CloseIconButton} from '../ui/CloseIconButton';
 import {LabelBadge} from '../ui/LabelBadge';
 import {ReservationInfoCard} from '../ui/ReservationInfoCard';
 import {NaverBookingInfo} from '../ui/NaverBookingInfo';
+import {readyValueOr} from '../../features/loading/serverValue';
 import {LoadError} from '../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import {tintChip} from '../../styles/theme';
@@ -119,10 +120,7 @@ export const CustomerMergeSuggestionModal = ({
     );
     const {byCustomer: reservationsByCustomer, retry: retryReservations} = useCustomerReservations(customerIds);
     const reservationSummary = useMemo(
-        () => summarizeCustomerReservations(customerIds, customerIds.flatMap((id) => {
-            const state = reservationsByCustomer[id];
-            return state?.status === 'ready' ? state.value : [];
-        })),
+        () => summarizeCustomerReservations(customerIds, customerIds.flatMap((id) => readyValueOr(reservationsByCustomer[id], []))),
         [customerIds, reservationsByCustomer],
     );
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees, true), [assignees]);

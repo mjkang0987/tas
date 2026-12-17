@@ -11,3 +11,8 @@ export function resolveServerValue<T>(remote: boolean, fetched: T | undefined, f
     if (fetched !== undefined) return {status: 'ready', value: fetched};
     return failed ? {status: 'error'} : {status: 'loading'};
 }
+
+/** 받은 값, 아직 없으면(받기 전·실패) `fallback`. 계산에만 쓴다. 화면 숫자는 `status` 로 로딩·오류를 따로 그린다. */
+export function readyValueOr<T>(state: ServerValue<T> | undefined, fallback: T): T {
+    return state?.status === 'ready' ? state.value : fallback;
+}

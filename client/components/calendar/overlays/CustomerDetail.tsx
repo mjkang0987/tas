@@ -40,6 +40,7 @@ import {
     type MergeHistorySummary,
 } from './CustomerDetailSections';
 import {EMPTY_TEXT, StyledEmptyCard} from '../../settings/settings-styles';
+import {readyValueOr} from '../../../features/loading/serverValue';
 import {LoadError} from '../../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {
@@ -172,10 +173,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
     const similarSummary = useMemo(
         () => summarizeCustomerReservations(
             similarCustomers.map((m) => m.customer.id),
-            similarCustomers.flatMap((m) => {
-                const state = reservationsByCustomer[m.customer.id];
-                return state?.status === 'ready' ? state.value : [];
-            }),
+            similarCustomers.flatMap((m) => readyValueOr(reservationsByCustomer[m.customer.id], [])),
         ),
         [similarCustomers, reservationsByCustomer],
     );
@@ -204,7 +202,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
     const reservationsFailed = ownReservations?.status === 'error';
     const customerReservations = useMemo(
         // 최신 순 — 최근 방문이 '더 보기' 없이 맨 위에 보이게.
-        () => [...(ownReservations?.status === 'ready' ? ownReservations.value : [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
+        () => [...readyValueOr(ownReservations, [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
         [ownReservations],
     );
 

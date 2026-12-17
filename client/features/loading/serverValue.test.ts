@@ -2,7 +2,7 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {resolveServerValue} from './serverValue';
+import {readyValueOr, resolveServerValue} from './serverValue';
 
 const local = () => 3;
 
@@ -29,5 +29,14 @@ describe('resolveServerValue', () => {
 
     it('게스트는 받지 않고 기기 데이터로 바로 낸다', () => {
         expect(resolveServerValue(false, undefined, false, local)).toEqual({status: 'ready', value: 3});
+    });
+});
+
+describe('readyValueOr', () => {
+    it('받은 값만 쓰고 받기 전·실패·없음은 대체값', () => {
+        expect(readyValueOr({status: 'ready', value: 1}, 0)).toBe(1);
+        expect(readyValueOr({status: 'loading'}, 0)).toBe(0);
+        expect(readyValueOr({status: 'error'}, 0)).toBe(0);
+        expect(readyValueOr(undefined, 0)).toBe(0);
     });
 });
