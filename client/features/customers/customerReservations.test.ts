@@ -3,7 +3,8 @@
 
 import {describe, expect, it} from 'vitest';
 
-import {customerReservationsResult, overlayCustomerReservations} from './customerReservations';
+import {customerReservationsResult, overlayCustomerReservations, type FetchedCustomerReservations} from './customerReservations';
+import type {ServerValue} from '../loading/serverValue';
 import type {Reservation, ReservationMap} from '../reservations/model';
 
 function reservation(id: number, customerId: number, date: string, status: Reservation['status'] = 'active'): Reservation {
@@ -50,32 +51,34 @@ describe('overlayCustomerReservations', () => {
 
 describe('customerReservationsResult', () => {
     const loaded = map(reservation(1, 7, '2026-12-01'));
-    const fetched = (entries: Array<[number, Reservation[]]>) => new Map(entries.map(([id, rows]) => [id, {rows}]));
+    const fetched = (entries: Array<[number, FetchedCustomerReservations]>) => new Map(entries);
+    const value = (state: ServerValue<Reservation[]>) => (state.status === 'ready' ? ids(state.value) : state.status);
 
-    it('서버 모드에서 받기 전인 고객은 비워 둔다 — 받아 둔 달만으로 (1) 을 먼저 그리지 않게', () => {
-        const result = customerReservationsResult([7], fetched([]), true, loaded);
-        expect(result[7]).toBeUndefined();
-        expect(7 in result).toBe(false);
+    it('서버 모드에서 받기 전인 고객은 loading — 받아 둔 달만으로 (1) 을 먼저 그리지 않게', () => {
+        expect(customerReservationsResult([7], fetched([]), true, loaded)[7]).toEqual({status: 'loading'});
     });
 
     it('받은 고객은 서버 목록과 맵을 합쳐 낸다', () => {
-        const result = customerReservationsResult([7], fetched([[7, [reservation(2, 7, '2026-09-18')]]]), true, loaded);
-        expect(ids(result[7]!)).toEqual([1, 2]);
+        const result = customerReservationsResult([7], fetched([[7, {rows: [reservation(2, 7, '2026-09-18')]}]]), true, loaded);
+        expect(value(result[7])).toEqual([1, 2]);
     });
 
     it('여러 고객 중 받은 고객만 채운다', () => {
-        const result = customerReservationsResult([7, 8], fetched([[8, []]]), true, loaded);
-        expect(result[7]).toBeUndefined();
-        expect(result[8]).toEqual([]);
+        const result = customerReservationsResult([7, 8], fetched([[8, {rows: []}]]), true, loaded);
+        expect(result[7]).toEqual({status: 'loading'});
+        expect(value(result[8])).toEqual([]);
     });
 
-    it('처음 받기가 실패해 빈 목록으로 채워 두면 맵 값만 낸다(계속 불러오는 중으로 두지 않는다)', () => {
-        const result = customerReservationsResult([7], fetched([[7, []]]), true, loaded);
-        expect(ids(result[7]!)).toEqual([1]);
+    it('처음 받기가 실패하면 error — 맵 값만으로 센 숫자를 내지 않는다', () => {
+        expect(customerReservationsResult([7], fetched([[7, {failed: true}]]), true, loaded)[7]).toEqual({status: 'error'});
+    });
+
+    it('받은 뒤 다시 받다 실패하면 받은 목록을 둔다', () => {
+        const result = customerReservationsResult([7], fetched([[7, {rows: [reservation(2, 7, '2026-09-18')], failed: true}]]), true, loaded);
+        expect(value(result[7])).toEqual([1, 2]);
     });
 
     it('게스트는 받지 않으므로 맵만으로 바로 낸다', () => {
-        const result = customerReservationsResult([7], fetched([]), false, loaded);
-        expect(ids(result[7]!)).toEqual([1]);
+        expect(value(customerReservationsResult([7], fetched([]), false, loaded)[7])).toEqual([1]);
     });
 });

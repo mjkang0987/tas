@@ -11,7 +11,7 @@ import type {Reservation} from '../utils/reservations';
 import {groupByDate} from '../utils/reservations';
 import {buildAssigneeColorMap, buildAssigneeNameMap} from '../utils/assignees';
 import {buildServiceColorMap} from '../utils/services';
-import {summarizeCustomers} from '../features/customers/aggregate';
+import {summarizeCustomers, type CustomerAggregate} from '../features/customers/aggregate';
 
 import {ReservationDetail} from '../components/calendar/overlays/ReservationDetail';
 import {CustomerDetail} from '../components/calendar/overlays/CustomerDetail';
@@ -19,7 +19,7 @@ import {AddressContent} from '../components/address/AddressContent';
 import {PageHero} from '../components/ui/PageHero';
 
 import {useCalendarStore} from '../store/calendarStore';
-import {useServerCustomerSummaries} from '../hooks/useCustomerReservations';
+import {useCustomerSummaries} from '../hooks/useCustomerReservations';
 
 import {loadLocalDbSnapshot, subscribeLocalDb, type LocalDbSnapshot} from '../lib/local-db';
 import {getPageSession} from '../lib/page-data';
@@ -30,6 +30,8 @@ import {SeoHead} from '../components/ui/SeoHead';
 type AddressProps = {
     storageMode: 'remote' | 'local';
 };
+
+const EMPTY_STATS: Record<number, CustomerAggregate> = {};
 
 const TAG_COLORS = [
     '#4285F4',
@@ -128,14 +130,14 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }, []);
 
-    // 건수·최근 시술: 서버 모드는 서버 집계(`/api/customers/summary`, 받기 전·실패면 비움 — 맵은 받은 달만이라 세면 틀린다).
+    // 건수·최근 시술: 서버 모드는 서버 집계(`/api/customers/summary`, 받기 전·실패면 배지를 비우고 로딩·오류 — 맵은 받은 달만이라 세면 틀린다).
     // 게스트는 같은 규칙의 순수 함수로 로컬 예약 전부를 센다.
-    const serverStats = useServerCustomerSummaries();
     const localStats = useMemo(
-        () => (storageMode === 'local' ? Object.fromEntries(summarizeCustomers(effectiveReservations, today)) : null),
+        () => (storageMode === 'local' ? Object.fromEntries(summarizeCustomers(effectiveReservations, today)) : EMPTY_STATS),
         [storageMode, effectiveReservations, today],
     );
-    const customerStats = serverStats ?? localStats ?? {};
+    const {state: statsState, retry: retryStats} = useCustomerSummaries(() => localStats);
+    const customerStats = statsState.status === 'ready' ? statsState.value : EMPTY_STATS;
 
     const sortedCustomerList = useMemo(() => {
         const isKorean = (s: string) => /^[가-힣]/.test(s);
@@ -266,6 +268,8 @@ const Address: NextPage<AddressProps> = ({storageMode}) => {
                 assigneeNameMap={assigneeNameMap}
                 today={today}
                 customerStats={customerStats}
+                statsStatus={statsState.status}
+                onRetryStats={retryStats}
                 searchInput={searchInput}
                 searchTerm={searchTerm.trim()}
                 matchedTagsByCustomer={matchedTagsByCustomer}

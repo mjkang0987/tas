@@ -40,6 +40,7 @@ import {
     type MergeHistorySummary,
 } from './CustomerDetailSections';
 import {EMPTY_TEXT, StyledEmptyCard} from '../../settings/settings-styles';
+import {LoadError} from '../../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {
     StyledCustomerOverlay,
@@ -167,11 +168,14 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
         () => [customer.id, ...similarCustomers.map((m) => m.customer.id)],
         [customer.id, similarCustomers],
     );
-    const reservationsByCustomer = useCustomerReservations(reservationIds);
+    const {byCustomer: reservationsByCustomer, retry: retryReservations} = useCustomerReservations(reservationIds);
     const similarSummary = useMemo(
         () => summarizeCustomerReservations(
             similarCustomers.map((m) => m.customer.id),
-            similarCustomers.flatMap((m) => reservationsByCustomer[m.customer.id] ?? []),
+            similarCustomers.flatMap((m) => {
+                const state = reservationsByCustomer[m.customer.id];
+                return state?.status === 'ready' ? state.value : [];
+            }),
         ),
         [similarCustomers, reservationsByCustomer],
     );
@@ -195,11 +199,12 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees), [assignees]);
 
     const ownReservations = reservationsByCustomer[customer.id];
-    // 서버 목록을 받기 전(undefined)엔 건수·노쇼·목록 대신 스피너 — 받아 둔 달 일부로 '(0)'을 먼저 그리지 않게
-    const reservationsLoaded = ownReservations !== undefined;
+    // 서버 목록을 받기 전엔 건수·노쇼·목록 대신 스피너, 실패면 오류 — 받아 둔 달 일부로 '(0)'을 그리지 않게
+    const reservationsLoaded = ownReservations?.status === 'ready';
+    const reservationsFailed = ownReservations?.status === 'error';
     const customerReservations = useMemo(
         // 최신 순 — 최근 방문이 '더 보기' 없이 맨 위에 보이게.
-        () => [...(ownReservations ?? [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
+        () => [...(ownReservations?.status === 'ready' ? ownReservations.value : [])].sort((a, b) => b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime)),
         [ownReservations],
     );
 
@@ -518,7 +523,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                     <StyledSimilarList>
                                         {similarCustomers.map(({customer: c}) => {
                                             const {count, last} = similarSummary[c.id] ?? {count: 0, last: null};
-                                            const similarLoaded = reservationsByCustomer[c.id] !== undefined;
+                                            const similarStatus = reservationsByCustomer[c.id]?.status ?? 'loading';
                                             return (
                                                 <StyledSimilarRow key={c.id}>
                                                     <StyledSimilarButton type="button"
@@ -530,8 +535,10 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                             <StyledSimilarTel>{c.tel ? formatTel(c.tel) : '연락처 없음'}</StyledSimilarTel>
                                                         </StyledSimilarHead>
                                                         <StyledSimilarMeta>
-                                                            {similarLoaded
+                                                            {/* 버튼 안이라 다시 시도 버튼을 둘 수 없다 — 다시 시도는 아래 예약 내역의 오류에서(실패한 고객을 함께 다시 받는다) */}
+                                                            {similarStatus === 'ready'
                                                                 ? `예약 ${count}건 · 최근 ${last ? last.date.replace(/-/g, '.') : '없음'} · `
+                                                                : similarStatus === 'error' ? '예약 불러오지 못함 · '
                                                                 : <><Spinner $delay={SPINNER_DELAY_MS} $size={10} $thickness={2} role="status" aria-label="예약 불러오는 중" />{' · '}</>}
                                                             {`적립금 ${formatPrice(c.points ?? 0)}`}
                                                         </StyledSimilarMeta>
@@ -577,6 +584,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                             <StyledInfoDesc>
                                 {reservationsLoaded
                                     ? <StyledNoshowCount $hasNoshow={noshowCount > 0}>{noshowCount}회</StyledNoshowCount>
+                                    : reservationsFailed ? <LoadError size="small" onRetry={retryReservations} />
                                     : <Spinner $delay={SPINNER_DELAY_MS} $size={14} $thickness={2} role="status" aria-label="노쇼 횟수 불러오는 중" />}
                             </StyledInfoDesc>
                         </StyledInfoList>
@@ -622,6 +630,8 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                       serviceColorMap={serviceColorMap}
                                                       today={today}
                                                       onReservationClick={onReservationClick} />
+                        ) : reservationsFailed ? (
+                            <StyledEmptyCard><LoadError message="예약 내역을 불러오지 못했어요" onRetry={retryReservations} /></StyledEmptyCard>
                         ) : (
                             <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
                         )}

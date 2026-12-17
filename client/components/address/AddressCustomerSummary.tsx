@@ -21,7 +21,8 @@ type CustomerStats = {
 
 type AddressCustomerSummaryProps = {
     customer: Customer;
-    stats?: CustomerStats;
+    /** null = 아직 못 받음(받기 전·실패) — 건수를 그리지 않는다. undefined = 예약 없는 고객. */
+    stats?: CustomerStats | null;
     serviceColorMap: Record<string, string>;
     checked?: boolean;
     onCheck?: (id: number) => void;
@@ -79,18 +80,19 @@ export function AddressCustomerSummary({customer, stats, serviceColorMap, checke
             )}
             <StyledRecentService>
                 <StyledRecentServiceLabel>최근 서비스</StyledRecentServiceLabel>
-                {stats?.recentService && stats.recentService !== '-'
-                    ? <StyledServiceChips service={stats.recentService} serviceColorMap={serviceColorMap} keyPrefix={customer.id} />
-                    : '-'}
+                {stats === null ? null
+                    : stats?.recentService && stats.recentService !== '-'
+                        ? <StyledServiceChips service={stats.recentService} serviceColorMap={serviceColorMap} keyPrefix={customer.id} />
+                        : '-'}
             </StyledRecentService>
             <StyledBlockRow>
                 <StyledPrice><StyledPriceLabel>적립금</StyledPriceLabel>{formatPrice(customer.points ?? 0)}</StyledPrice>
-                <StyledStatusCounts>
+                {stats !== null && <StyledStatusCounts>
                     <ReservationStatusBadge $type="booked">예약({stats?.booked || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="cancelled">취소({stats?.cancelled || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="completed">완료({stats?.completed || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="noshow">노쇼({stats?.noshow || 0})</ReservationStatusBadge>
-                </StyledStatusCounts>
+                </StyledStatusCounts>}
             </StyledBlockRow>
         </StyledSummaryRow>
     );

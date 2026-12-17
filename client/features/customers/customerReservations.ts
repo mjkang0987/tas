@@ -1,3 +1,4 @@
+import {resolveServerValue, type ServerValue} from '../loading/serverValue';
 import type {Reservation, ReservationMap} from '../reservations/model';
 
 /**
@@ -27,22 +28,29 @@ export function loadedReservationIds(loaded: ReservationMap): Set<number> {
     return ids;
 }
 
+/** 고객별 서버 목록 받기 결과. `rows` 가 없고 `failed` 면 처음 받기부터 실패했다. */
+export type FetchedCustomerReservations = {rows?: readonly Reservation[]; failed?: boolean};
+
 /**
- * 고객 화면이 그릴 고객별 예약. 서버 모드(`remote`)에서 아직 받지 않은 고객은 결과에 넣지 않는다(undefined = 불러오는 중).
- * 받아 둔 달 일부로 그리면 '예약 내역 (0)'·'(1)' 이 먼저 보였다가 바뀐다. 게스트는 맵이 전부라 바로 낸다.
+ * 고객 화면이 그릴 고객별 예약. 서버 모드(`remote`)는 받기 전이면 `loading`, 처음 받기부터 실패면 `error` —
+ * 받아 둔 달 일부로 그리면 '예약 내역 (0)'·'(1)' 처럼 틀린 숫자가 보인다. 게스트는 맵이 전부라 바로 낸다.
  */
 export function customerReservationsResult(
     customerIds: readonly number[],
-    fetched: ReadonlyMap<number, {rows: readonly Reservation[]}>,
+    fetched: ReadonlyMap<number, FetchedCustomerReservations>,
     remote: boolean,
     loaded: ReservationMap,
     loadedIds: ReadonlySet<number> = loadedReservationIds(loaded),
-): Partial<Record<number, Reservation[]>> {
-    const result: Partial<Record<number, Reservation[]>> = {};
+): Record<number, ServerValue<Reservation[]>> {
+    const result: Record<number, ServerValue<Reservation[]>> = {};
     for (const id of customerIds) {
-        const rows = fetched.get(id)?.rows;
-        if (remote && !rows) continue;
-        result[id] = overlayCustomerReservations(id, rows ?? [], loaded, loadedIds);
+        const entry = fetched.get(id);
+        result[id] = resolveServerValue(
+            remote,
+            entry?.rows && overlayCustomerReservations(id, entry.rows, loaded, loadedIds),
+            entry?.failed ?? false,
+            () => overlayCustomerReservations(id, [], loaded, loadedIds),
+        );
     }
     return result;
 }

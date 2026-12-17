@@ -10,6 +10,7 @@ import {AddressCustomerSummary} from './AddressCustomerSummary';
 import {AddressCustomerTags} from './AddressCustomerTags';
 import {useCustomerReservations} from '../../hooks/useCustomerReservations';
 import {StyledEmptyCard} from '../settings/settings-styles';
+import {LoadError} from '../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import type {CustomerMemoTag} from '../../utils/customers';
 
@@ -29,7 +30,8 @@ type AddressCustomerRowProps = {
     /** 검색어로 매치된 메모 태그(호출부가 필터 계산 시 함께 산출) — 매치 근거 노출용 */
     matchedTags: CustomerMemoTag[];
     isEditing: boolean;
-    stats?: CustomerStats;
+    /** null = 아직 못 받음(받기 전·실패) — 건수를 그리지 않는다. undefined = 예약 없는 고객. */
+    stats?: CustomerStats | null;
     tagColors: string[];
     tagInput: string;
     selectedColor: string;
@@ -76,8 +78,9 @@ export function AddressCustomerRow({
 }: AddressCustomerRowProps) {
     const [open, setOpen] = useState(false);
     // 펼쳤을 때만 이 고객 예약을 받는다(고객별 조회).
-    // undefined = 아직 받는 중(받아 둔 달 일부로 '등록된 데이터가 없습니다'를 먼저 그리지 않게)
-    const customerReservations = useCustomerReservations(open ? [customer.id] : [])[customer.id];
+    // 받기 전·실패면 목록 대신 스피너·오류(받아 둔 달 일부로 '등록된 데이터가 없습니다'를 그리지 않게)
+    const {byCustomer, retry} = useCustomerReservations(open ? [customer.id] : []);
+    const customerReservations = byCustomer[customer.id];
 
     return (
         <StyledItem $open={open}>
@@ -113,15 +116,17 @@ export function AddressCustomerRow({
                         customer={customer}
                         onReservationClick={onReservationClick}
                     />
-                    {customerReservations ? (
+                    {customerReservations?.status === 'ready' ? (
                         <AddressCustomerReservations
-                            customerReservations={customerReservations}
+                            customerReservations={customerReservations.value}
                             assigneeColorMap={assigneeColorMap}
                             assigneeNameMap={assigneeNameMap}
                             serviceColorMap={serviceColorMap}
                             today={today}
                             onReservationClick={onReservationClick}
                         />
+                    ) : customerReservations?.status === 'error' ? (
+                        <StyledEmptyCard><LoadError message="예약 내역을 불러오지 못했어요" onRetry={retry} /></StyledEmptyCard>
                     ) : (
                         <StyledEmptyCard role="status" aria-label="예약 내역 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledEmptyCard>
                     )}

@@ -1,10 +1,12 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
-import {customerReservationsResult, loadedReservationIds, overlayCustomerReservations} from '../features/customers/customerReservations';
+import {customerReservationsResult, loadedReservationIds, overlayCustomerReservations, type FetchedCustomerReservations} from '../features/customers/customerReservations';
 import type {CustomerAggregate} from '../features/customers/aggregate';
+import {resolveServerValue, type ServerValue} from '../features/loading/serverValue';
 import {shouldUseLocalDb} from '../lib/local-db';
 import {fetchReservationList, reservationEditSeq, reservationSavesSettled, useCalendarStore} from '../store/calendarStore';
 import type {Reservation, ReservationMap} from '../utils/reservations';
+import {useServerJson} from './useServerJson';
 
 const EMPTY_MAP: ReservationMap = {};
 
@@ -44,15 +46,12 @@ export function fetchCustomerReservations(customerId: number): Promise<Reservati
 
 /**
  * 버튼을 누른 순간 한 번 쓰는 고객별 예약(병합 기준 고객 고르기 등). 서버 모드는 고객마다 받아 화면 맵과 합친다.
- * 실패하면 맵 값만 쓴다(맵이 전부인 지금은 같은 값).
+ * 받기가 실패하면 throw — 받아 둔 달만으로 고르면 틀린 기본값이 맞는 값처럼 보인다.
  */
 export async function loadCustomerReservations(customerIds: readonly number[]): Promise<Reservation[]> {
     const server = shouldUseLocalDb()
         ? customerIds.map(() => [] as Reservation[])
-        : await Promise.all(customerIds.map((id) => fetchCustomerReservations(id).catch((error) => {
-            console.warn('[customer-reservations] 고객 예약 조회 실패:', error);
-            return [] as Reservation[];
-        })));
+        : await Promise.all(customerIds.map(fetchCustomerReservations));
     const {reservationMap} = useCalendarStore.getState();
     const loadedIds = loadedReservationIds(reservationMap);
     return customerIds.flatMap((id, i) => overlayCustomerReservations(id, server[i], reservationMap, loadedIds));
@@ -60,10 +59,13 @@ export async function loadCustomerReservations(customerIds: readonly number[]): 
 
 /**
  * 고객별 예약(전 기간). 서버 모드는 `GET /api/reservations?customerId=` 로 받아 화면 맵과 합친다 — 맵에 있는 예약은 맵 값이 이긴다.
- * 서버 모드에서 처음 받기 전인 고객은 결과에 없다(undefined = 불러오는 중) — 받아 둔 달 일부로 '(0)'·'(1)'을 먼저 그리지 않게.
- * 실패하면 맵 값만. 한 번 받은 뒤 다시 받는 동안엔 이전 목록을 그대로 둔다. 게스트는 맵이 전부라 받지 않고 바로 낸다.
+ * 서버 모드에서 처음 받기 전이면 `loading`, 처음 받기부터 실패면 `error`(`retry` 로 다시) — 받아 둔 달 일부로 '(0)'·'(1)'을 그리지 않게.
+ * 한 번 받은 뒤 다시 받는 동안·다시 받다 실패해도 이전 목록을 그대로 둔다. 게스트는 맵이 전부라 받지 않고 바로 낸다.
  */
-export function useCustomerReservations(customerIds: readonly number[]): Partial<Record<number, Reservation[]>> {
+export function useCustomerReservations(customerIds: readonly number[]): {
+    byCustomer: Record<number, ServerValue<Reservation[]>>;
+    retry: () => void;
+} {
     const key = [...new Set(customerIds)].sort((a, b) => a - b).join(',');
     // 고객이 없으면(접힌 주소록 행 등) 맵을 구독하지 않는다 — 행 수천 개가 맵이 바뀔 때마다 다시 그려지지 않게.
     const reservationMap = useCalendarStore((s) => (key ? s.reservationMap : EMPTY_MAP));
@@ -71,7 +73,7 @@ export function useCustomerReservations(customerIds: readonly number[]): Partial
     const tick = useReservationsSettledTick(remote && key !== '');
 
     // 고객별로 받은 tick 과 목록. 입력 중 바뀌는 후보(비슷한 고객)를 다시 받지 않게 고객 단위로 둔다.
-    const [cache, setCache] = useState<ReadonlyMap<number, {tick: number; rows: Reservation[]}>>(() => new Map());
+    const [cache, setCache] = useState<ReadonlyMap<number, FetchedCustomerReservations & {tick: number}>>(() => new Map());
     const inflightRef = useRef(new Set<string>());
 
     useEffect(() => {
@@ -88,43 +90,43 @@ export function useCustomerReservations(customerIds: readonly number[]): Partial
                 }))
                 .catch((error) => {
                     console.warn('[customer-reservations] 고객 예약 조회 실패:', error);
-                    // 처음 받기가 실패하면 맵 값만이라도 보인다(계속 불러오는 중으로 두지 않게). 받은 목록은 지우지 않는다
-                    setCache((prev) => (prev.has(id) ? prev : new Map(prev).set(id, {tick, rows: []})));
+                    // 받은 목록이 있으면 두고, 처음부터 실패면 오류로 표시한다(맵 값으로 대신하지 않는다)
+                    setCache((prev) => (prev.get(id)?.rows ? prev : new Map(prev).set(id, {tick, failed: true})));
                 })
                 .finally(() => inflightRef.current.delete(flight));
         }
     }, [remote, key, tick, cache]);
 
+    // 실패한 고객을 캐시에서 빼면 위 effect 가 다시 받는다(그동안 loading).
+    const retry = useCallback(() => setCache((prev) => {
+        const failed = [...prev].filter(([, entry]) => !entry.rows);
+        if (failed.length === 0) return prev;
+        const next = new Map(prev);
+        for (const [id] of failed) next.delete(id);
+        return next;
+    }), []);
+
     const loadedIds = useMemo(() => loadedReservationIds(reservationMap), [reservationMap]);
 
-    return useMemo(
+    const byCustomer = useMemo(
         () => customerReservationsResult(key ? key.split(',').map(Number) : [], cache, remote, reservationMap, loadedIds),
         [key, remote, reservationMap, loadedIds, cache],
     );
+    return {byCustomer, retry};
 }
 
 /**
- * 서버 모드 주소록 통계: `GET /api/customers/summary`(고객별 건수·최근 시술). 맵이 바뀌면 저장이 끝난 뒤 다시 받는다.
- * 받기 전·실패 시엔 null — 호출 측이 화면 맵으로 센 값을 쓴다. 게스트는 받지 않는다.
+ * 주소록 고객별 건수·최근 시술. 서버 모드는 `GET /api/customers/summary`(맵이 바뀌면 저장이 끝난 뒤 다시 받는다),
+ * 게스트는 `local()`(로컬 예약 전부를 같은 규칙으로 센 값).
  */
-export function useServerCustomerSummaries(): Record<number, CustomerAggregate> | null {
+export function useCustomerSummaries(
+    local: () => Record<number, CustomerAggregate>,
+): {state: ServerValue<Record<number, CustomerAggregate>>; retry: () => void} {
     const remote = !shouldUseLocalDb();
-    const tick = useReservationsSettledTick(remote);
-    const [summary, setSummary] = useState<Record<number, CustomerAggregate> | null>(null);
-
-    useEffect(() => {
-        if (!remote) return;
-        let cancelled = false;
-        fetch('/api/customers/summary')
-            .then(async (response) => {
-                if (!response.ok) throw new Error(String(response.status));
-                const data = await response.json() as {customers: Array<CustomerAggregate & {customerId: number}>};
-                if (cancelled) return;
-                setSummary(Object.fromEntries(data.customers.map(({customerId, ...rest}) => [customerId, rest])));
-            })
-            .catch((error) => console.warn('[customer-summary] 고객 집계 조회 실패:', error));
-        return () => { cancelled = true; };
-    }, [remote, tick]);
-
-    return remote ? summary : null;
+    const server = useServerJson<{customers: Array<CustomerAggregate & {customerId: number}>}>(remote ? '/api/customers/summary' : null);
+    const fetched = useMemo(
+        () => server.data && Object.fromEntries(server.data.customers.map(({customerId, ...rest}) => [customerId, rest])),
+        [server.data],
+    );
+    return {state: resolveServerValue(remote, fetched, server.failed, local), retry: server.retry};
 }
