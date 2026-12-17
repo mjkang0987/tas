@@ -87,12 +87,13 @@ export function AddressCustomerSummary({customer, stats, serviceColorMap, checke
             </StyledRecentService>
             <StyledBlockRow>
                 <StyledPrice><StyledPriceLabel>적립금</StyledPriceLabel>{formatPrice(customer.points ?? 0)}</StyledPrice>
-                {stats !== null && <StyledStatusCounts>
+                {/* 받기 전·실패면 자리만 지키고 숨긴다(0 을 보이지 않고, 받았을 때 행 높이가 바뀌지 않게) */}
+                <StyledStatusCounts $hidden={stats === null}>
                     <ReservationStatusBadge $type="booked">예약({stats?.booked || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="cancelled">취소({stats?.cancelled || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="completed">완료({stats?.completed || 0})</ReservationStatusBadge>
                     <ReservationStatusBadge $type="noshow">노쇼({stats?.noshow || 0})</ReservationStatusBadge>
-                </StyledStatusCounts>}
+                </StyledStatusCounts>
             </StyledBlockRow>
         </StyledSummaryRow>
     );
@@ -291,7 +292,8 @@ const StyledPriceLabel = styled.span`
     color: var(--dark-gray-color);
 `;
 
-const StyledStatusCounts = styled.div`
+const StyledStatusCounts = styled.div<{$hidden: boolean}>`
+    visibility: ${(p) => (p.$hidden ? 'hidden' : 'visible')};
     display: flex;
     gap: 4px;
     flex-wrap: wrap;

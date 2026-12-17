@@ -163,6 +163,12 @@ export function AddressContent({
                             placeholder="고객명, 연락처, 메모 검색"
                         />
                     </InputWrap>
+                    {statsStatus === 'loading' && (
+                        <StyledStatsStatus role="status" aria-label="예약 건수 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={16} $thickness={2} /></StyledStatsStatus>
+                    )}
+                    {statsStatus === 'error' && (
+                        <StyledStatsStatus><LoadError message="예약 건수를 불러오지 못했어요" onRetry={onRetryStats} /></StyledStatsStatus>
+                    )}
                     {selectedIds.size >= 2 && (
                         <StyledMergeButton type="button" onClick={() => void openMergeLayer()} disabled={openingMerge}>병합({selectedIds.size}명)</StyledMergeButton>
                     )}
@@ -178,12 +184,6 @@ export function AddressContent({
                     <strong>적립금</strong>
                     <strong>예약현황</strong>
                 </StyledHeaderRow>
-                {statsStatus === 'loading' && (
-                    <StyledStatsStatus role="status" aria-label="예약 건수 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={16} $thickness={2} /></StyledStatsStatus>
-                )}
-                {statsStatus === 'error' && (
-                    <StyledStatsStatus><LoadError message="예약 건수를 불러오지 못했어요" onRetry={onRetryStats} /></StyledStatsStatus>
-                )}
             </StyledSticky>
             {filteredCustomers.length === 0 ? (
                 <StyledEmptyBase>{EMPTY_TEXT}</StyledEmptyBase>
@@ -290,12 +290,11 @@ const StyledHeaderRow = styled.div`
     display: none;
 `;
 
-// 목록 위 한 줄. 행마다 스피너·오류를 두지 않는다(행이 수천 개일 수 있다).
+// 검색칸 옆에 한 번만. 행마다 두지 않고(행이 수천 개일 수 있다), 목록 위 줄로 두지도 않는다(받으면 사라지며 목록이 밀려 올라가 누르려던 곳이 바뀐다).
 const StyledStatsStatus = styled.div`
     display: flex;
-    justify-content: center;
-    min-height: 24px;
-    padding: var(--gap-sm) 0;
+    flex-shrink: 0;
+    align-items: center;
 `;
 
 const StyledItems = styled.ul`
