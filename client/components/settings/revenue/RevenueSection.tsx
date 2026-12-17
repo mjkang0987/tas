@@ -1,7 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 
 import {PageHero} from '../../ui/PageHero';
-import {readyValueOr} from '../../../features/loading/serverValue';
 import {LoadError} from '../../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
@@ -110,7 +109,7 @@ export const RevenueSection = ({
     // 기간 예약만(서버 모드) — 기간 밖은 이전 방문일로만 본다.
     // 받기 전·실패면 빈 맵으로 계산하지만 숫자는 그리지 않는다(아래 loading·error 분기).
     const {state: revenueState, retry: retryRevenue} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
-    const {reservationMap, priorVisitDates} = readyValueOr(revenueState, EMPTY_REVENUE);
+    const {reservationMap, priorVisitDates} = revenueState.status === 'ready' ? revenueState.value : EMPTY_REVENUE;
     const ready = revenueState.status === 'ready';
 
     // 예약 밖에서 받은 돈(회원권 판매·적립금 충전)도 받은 날 매출에 더한다. 담당자가 없는 매출이라 담당자 필터 중엔 뺀다.
