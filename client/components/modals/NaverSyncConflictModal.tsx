@@ -1,4 +1,4 @@
-import React, {useCallback, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
 
 import type {Reservation, ReservationMap} from '../../utils/reservations';
@@ -7,6 +7,8 @@ import {useCalendarStore} from '../../store/calendarStore';
 import {buildServiceColorMap} from '../../utils/services';
 import {getAssigneeColor} from '../../utils/assignees';
 import {useStoreLabels} from '../../hooks/useStoreLabels';
+import {useDateMonths} from '../../hooks/useDateMonths';
+import {lookupReservation, openReservationById} from '../../hooks/useReservationLookup';
 
 import {
     OVERLAY_Z_INDEX,
@@ -23,6 +25,8 @@ import {
     useLayerInstanceId,
 } from '../calendar/overlays/ModalStyles';
 import {CloseIconButton} from '../ui/CloseIconButton';
+import {LoadError} from '../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import {ReservationInfoCard} from '../ui/ReservationInfoCard';
 import {NaverBookingInfo} from '../ui/NaverBookingInfo';
 import {
@@ -48,6 +52,7 @@ import {
     StyledReasonRadio,
     StyledReasonMemo,
     StyledReasonSummary,
+    StyledLoadStatus,
 } from './NaverSyncConflictModal.styles';
 
 interface NaverSyncConflictModalProps {
@@ -85,9 +90,11 @@ function findAllOverlapping(reservationMap: ReservationMap, ...seeds: Reservatio
     const dateReservations = reservationMap[dateKey] ?? [];
     const assigneeId = seeds[0]?.assigneeId;
 
-    // 같은 날짜, 같은 담당자에서 seeds 중 하나라도 시간이 겹치는 예약을 모두 수집
-    const ids = new Set(seeds.map((s) => s.id));
-    const result = [...seeds];
+    // 같은 날짜, 같은 담당자에서 seeds 중 하나라도 시간이 겹치는 예약을 모두 수집.
+    // 다른 날로 옮겨진 seed 는 빼고 센다 — 그 시각으로 이 날의 다른 예약을 겹친다고 잡으면 안 된다
+    const sameDay = seeds.filter((s) => s.date === dateKey);
+    const ids = new Set(sameDay.map((s) => s.id));
+    const result = [...sameDay];
 
     for (const r of dateReservations) {
         if (ids.has(r.id)) continue;
@@ -127,6 +134,38 @@ export const NaverSyncConflictModal = ({
     const serviceCatalog = useCalendarStore((s) => s.serviceCatalog);
     const categoryBaseColorMap = useCalendarStore((s) => s.categoryBaseColorMap);
     const serviceColorMap = buildServiceColorMap(serviceCatalog, categoryBaseColorMap);
+
+    // 저장된 사본은 옛 값일 수 있다. 두 예약의 지금 날짜 달을 받고(겹친 예약이 빠지지 않게), 맵에 없는 쪽은 번호로 새로 받는다.
+    // 그 전에는 해결·미해결을 판정하지 않는다
+    const currentNew = findCurrentReservation(reservationMap, conflict.newReservation) ?? conflict.newReservation;
+    const currentExisting = findCurrentReservation(reservationMap, conflict.existingReservation) ?? conflict.existingReservation;
+    const monthLoad = useDateMonths([currentNew.date, currentExisting.date]);
+    const missingKey = monthLoad.status === 'ready'
+        ? [conflict.newReservation, conflict.existingReservation]
+            .filter((r) => !findCurrentReservation(reservationMap, r)).map((r) => r.id).join(',')
+        : '';
+    // 번호로 찾기를 끝낸 missingKey(못 찾은 것 = 지워진 예약은 사본을 둔다)와 실패 여부
+    const [lookedUp, setLookedUp] = useState<{key: string; failed: boolean} | null>(null);
+    const [lookupAttempt, setLookupAttempt] = useState(0);
+    useEffect(() => {
+        if (!missingKey) return;
+        let alive = true;
+        Promise.all(missingKey.split(',').map((id) => lookupReservation(Number(id))))
+            .then(() => { if (alive) setLookedUp({key: missingKey, failed: false}); })
+            .catch(() => { if (alive) setLookedUp({key: missingKey, failed: true}); });
+        return () => { alive = false; };
+    }, [missingKey, lookupAttempt]);
+    const loadStatus = monthLoad.status !== 'ready' ? monthLoad.status
+        : !missingKey ? 'ready'
+            : lookedUp?.key !== missingKey ? 'loading'
+                : lookedUp.failed ? 'error' : 'ready';
+    const retryLoad = () => {
+        monthLoad.retry();
+        setLookedUp(null);
+        setLookupAttempt((n) => n + 1);
+    };
+    // 옛 사본을 그대로 열면 상세가 그 값을 맵에 넣는다 — 번호로 지금 값을 찾아 연다
+    const selectReservation = (reservation: Reservation) => void openReservationById(reservation.id, onSelectReservation);
 
     const [reasonOpen, setReasonOpen] = useState(false);
     const [selectedReason, setSelectedReason] = useState('');
@@ -172,9 +211,6 @@ export const NaverSyncConflictModal = ({
         );
     };
 
-    const currentNew = findCurrentReservation(reservationMap, conflict.newReservation) ?? conflict.newReservation;
-    const currentExisting = findCurrentReservation(reservationMap, conflict.existingReservation) ?? conflict.existingReservation;
-
     // 같은 날짜/담당자에서 시간이 겹치는 모든 예약을 수집
     const allOverlapping = findAllOverlapping(reservationMap, currentNew, currentExisting);
 
@@ -195,6 +231,8 @@ export const NaverSyncConflictModal = ({
         stillOverlapping
         && activeOverlapping.every((r) => r.assigneeId != null && r.assigneeId === activeOverlapping[0].assigneeId);
 
+    // 다른 날로 옮겨진 예약은 이 날 겹침에 들지 않는다(배지도 안 붙인다)
+    const movedAway = currentExisting.date !== currentNew.date;
     const isCancelledNew = currentNew.status === 'cancelled' || currentNew.status === 'noshow';
     const isCancelledExisting = currentExisting.status === 'cancelled' || currentExisting.status === 'noshow';
 
@@ -265,6 +303,11 @@ export const NaverSyncConflictModal = ({
                 <StyledScrollArea>
                     <StyledModalContent>
                         <StyledReasonSummary>{conflictSummary}</StyledReasonSummary>
+                        {loadStatus === 'loading' ? (
+                            <StyledLoadStatus aria-busy="true"><Spinner $delay={SPINNER_DELAY_MS} /></StyledLoadStatus>
+                        ) : loadStatus === 'error' ? (
+                            <StyledLoadStatus><LoadError onRetry={retryLoad} message="그 날 예약을 불러오지 못했어요" /></StyledLoadStatus>
+                        ) : <>
                         {isConflictDismissed && (
                             <StyledResolvedNotice>
                                 {cancelledReservations.map(({reservation, statusLabel}) => (
@@ -308,14 +351,14 @@ export const NaverSyncConflictModal = ({
                         </StyledGuideNotice>
                         <StyledConflictCard>
                             <StyledCancelledWrapper $cancelled={isCancelledNew}>
-                                <StyledClickableInfo onClick={() => onSelectReservation(currentNew)}>
+                                <StyledClickableInfo onClick={() => selectReservation(currentNew)}>
                                     {renderReservation(currentNew, stillOverlapping, sameAssignee)}
                                 </StyledClickableInfo>
                             </StyledCancelledWrapper>
 
                             <StyledCancelledWrapper $cancelled={isCancelledExisting}>
-                                <StyledClickableInfo onClick={() => onSelectReservation(currentExisting)}>
-                                    {renderReservation(currentExisting, stillOverlapping, sameAssignee)}
+                                <StyledClickableInfo onClick={() => selectReservation(currentExisting)}>
+                                    {renderReservation(currentExisting, movedAway ? false : stillOverlapping, movedAway ? false : sameAssignee)}
                                 </StyledClickableInfo>
                             </StyledCancelledWrapper>
 
@@ -323,13 +366,14 @@ export const NaverSyncConflictModal = ({
                                 const isCancelledExtra = extra.status === 'cancelled' || extra.status === 'noshow';
                                 return (
                                     <StyledCancelledWrapper key={extra.id} $cancelled={isCancelledExtra}>
-                                        <StyledClickableInfo onClick={() => onSelectReservation(extra)}>
+                                        <StyledClickableInfo onClick={() => selectReservation(extra)}>
                                             {renderReservation(extra, stillOverlapping, sameAssignee)}
                                         </StyledClickableInfo>
                                     </StyledCancelledWrapper>
                                 );
                             })}
                         </StyledConflictCard>
+                        </>}
                     </StyledModalContent>
                 </StyledScrollArea>
                 <StyledFooter>
@@ -338,6 +382,7 @@ export const NaverSyncConflictModal = ({
                                             onClick={onDefer}>보류</StyledActionButton>
                         <StyledActionButton type="button"
                                             $primary
+                                            disabled={loadStatus !== 'ready'}
                                             onClick={handleAdvanceClick}>확인</StyledActionButton>
                     </>}
                 </StyledFooter>

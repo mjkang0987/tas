@@ -313,3 +313,10 @@ export const StyledReasonSummary = styled.div`
         flex-shrink: 0;
     }
 `;
+
+/* 그 날 예약을 받는 동안·못 받았을 때 카드 자리 */
+export const StyledLoadStatus = styled.div`
+    display: flex;
+    justify-content: center;
+    padding: 24px;
+`;
