@@ -5,6 +5,28 @@
 
 ---
 
+## PR 대기: 서버 모드에서 받기 전·실패 숫자 정리 (`claude/fix-map-fallback-loading`, v0.79.4)
+- PM 요청(2026-12-17): 서버 모드에서 서버 응답 전에 받아 둔 달(맵)로 센 숫자를 보이지 않는다. 받기 전 로딩(0.3초 지연 스피너), 받은 뒤 실제 값, 실패면 "불러오지 못했어요" + 다시 시도. 게스트는 지금처럼 바로.
+- 원인 확인(코드 기준, 아래 "남은 것" `shortcut:` 문구는 9번 뒤 일부 낡음)
+  - 주소록 배지: `useServerCustomerSummaries` 받기 전·실패면 `{}` → 모든 행이 `예약(0)·취소(0)·완료(0)·노쇼(0)`.
+  - 매출: 받기 전 "불러오는 중"(맵은 이미 안 씀). 실패면 계속 "불러오는 중".
+  - 연 보기: 받기 전·실패면 빈 칸(예약 0건과 구분 안 됨).
+  - 담당자 예약 수: 받기 전 "(건수 확인 중)". 실패면 계속 확인 중.
+  - 고객 상세·주소록 펼친 행·병합 제안(#367): 처음 받기 실패면 맵 값만 → 받아 둔 달만 센 숫자.
+  - 수동 병합 기준 고객(`loadCustomerReservations`): 실패면 맵 값만으로 기본 기준 고객을 고름.
+  - 네이버 충돌 알림 열기: 이미 `lookupReservation`(9번에서 바뀜). 할 일 없음.
+- 구현
+  - 순수 판정 `features/loading/serverValue.ts` `resolveServerValue(remote, fetched, failed, local)` → `loading | error | ready`. 다시 받다 실패하면 이전 값 유지. 테스트.
+  - `useServerJson` 이 `{data, failed, retry}` 를 낸다. 매출·연 보기·담당자 건수·주소록 집계가 이걸로 판정.
+  - `customerReservationsResult` 가 실패한 고객을 `failed` 로 낸다(맵 값 안 냄). 테스트 갱신.
+  - 오류 표시는 공용 `LoadError`(문구 + 다시 시도 버튼, `role="alert"`).
+- 검증: 타입체크·단위 테스트 57파일 581개·`next build` 통과. 로컬 `takeaseat_perf` 에서 느린 응답·실패 응답을 만들어 연 보기·주소록·매출·담당자 건수·고객 상세·수동 병합·병합 제안을 눌러 확인(스크린샷 24장은 세션 노트 폴더, 커밋 안 함). 게스트는 요청 없이 바로.
+- 같은 종류로 찾았지만 이번에 안 고친 것(후속)
+  - 예약 상세 "변경 이력 (n)": 서버 이력 받기 전·실패 시 스토어 이력으로 센다.
+  - 서버 모드 '신규' 배지(`withFirstVisitDates`): 수정 직후 `refreshFirstVisitDates` 전까지 부분 맵으로 계산.
+  - 새로고침 직후 깜빡임: `_app.tsx` 가 세션 확인 중에 인증 플래그를 지워 빈 스토어로 게스트 계산(약 30ms "총 매출 0원"). main 에도 있음.
+- 영향 파일: `client/features/loading/serverValue.ts`(+test), `client/features/customers/customerReservations.ts`(+test), `client/hooks/{useServerJson,useRevenueReservations,useCustomerReservations}.ts`, `client/components/ui/LoadError.tsx`, 매출·연 보기·담당자·주소록·고객 상세·병합 제안 화면, `client/package.json`.
+
 ## PR 대기: Dependabot 경고 20건 정리 (`claude/dependabot-alerts`, v0.79.3)
 - PM 요청(2026-12-16): main 의 열린 경고 20건(critical 2·high 10·medium 6·low 2). client·루트 lock 양쪽.
 - 고친 것(패키지별 커밋)
@@ -134,7 +156,7 @@
   - 재조회 경로(네이버 동기화 뒤 `reloadStoreData`, 고객 병합 2곳)의 `GET /api/reservations` 전체 → `reloadVisibleMonths()`. 네이버 동기화 직후 겹침 감지는 들어온 예약 날짜의 달을 먼저 보장.
   - 겹침 검사 진입점: 새 예약 저장(`useReservationCreateForm`), 예약 수정(`ReservationDetail`), 드래그 이동(`useTimelineDrag`), 네이버 동기화 감지 → 대상 날짜 달 보장 후 검사. 새 예약·수정은 날짜를 고르면 그 달을 미리 받는다.
   - 게스트 보호: 서버 모드에서 달 단위로 받은 뒤엔 `syncReservationState` 가 로컬 스냅샷을 쓰지 않는다(지금의 `shouldUseLocalDb` 검사 + 부분 맵 표식 이중 차단). 테스트로 고정.
-  - 남은 전체 맵 의존 정리: 매출·연 보기·담당자 예약 수·주소록 건수의 "받기 전엔 스토어 맵" fallback(`shortcut:`)을 서버 모드에선 로딩/빈 값으로. 네이버 충돌 알림 열기의 맵 찾기는 단건 조회(`lookupReservation`)로.
+  - 남은 전체 맵 의존 정리: 매출·연 보기·담당자 예약 수·주소록 건수의 "받기 전엔 스토어 맵" fallback(`shortcut:`)을 서버 모드에선 로딩/빈 값으로. 네이버 충돌 알림 열기의 맵 찾기는 단건 조회(`lookupReservation`)로. → 해결(v0.79.4, 받기 전 로딩·실패 다시 시도).
   - 맵이 바뀌면 다시 받는 서버 조회(`useReservationsSettledTick`)가 **달 불러오기로 바뀐 맵엔 반응하지 않게**(안 그러면 달 넘길 때마다 매출·고객 조회가 다시 돈다).
 - **영향 파일**: `client/features/reservations/monthLoad.ts`(+test), `client/store/calendarStore.ts`, `client/store/calendarStoreHelpers.ts`(+test), `client/pages/_app.tsx`, `client/hooks/{useNaverBookingSync,useCustomerMergeSuggestion,useCustomerReservations,useRevenueReservations}.ts`, `client/components/calendar/overlays/{CustomerDetail,ReservationDetail}.tsx`, `client/components/calendar/overlays/useReservationCreateForm.ts`, `client/components/calendar/views/useTimelineDrag.ts`, `client/components/settings/AssigneeManageSection.tsx`, `client/components/settings/revenue/RevenueSection.tsx`, `client/pages/address.tsx`, `client/package.json`.
 - **예상 결과**: 첫 화면 예약 요청 1개(`?from=전달1일&to=다음달말일`, 이력 없음). 한 달씩 넘기면 새 달 1개만 받음. 게스트 동작·로컬 스냅샷 변화 없음.
@@ -154,7 +176,7 @@
   - 바뀌는 점: 오늘 전 날짜 겹침은 더는 새로 감지하지 않는다. 그래서 "감지 안 됨 = 해소" 로 자동 처리하던 미해결 충돌 알림 중 **오늘 전 날짜 것은 자동 해소하지 않는다**(범위 밖이라 해소 여부를 모름). 조회 실패면 이번 감지를 건너뛴다(부분 결과로 자동 해소하지 않게).
   - 네이버 동기화 직후 감지(`detectConflicts(synced)`)는 그 날짜만 보므로 "그 날만" 분류 — 9번에서 대상 달 보장.
   - 오너 전용이라 게스트는 해당 없음.
-- **담당자 예약 수 — 서버 건수.** `GET /api/reservations/summary?assigneeReservationCount=<번호>` → `{count}`(상태 무관 전 기간, 지금 계산과 같음). 영구 삭제 확인창이 열릴 때만 묻는다. 받기 전·실패·게스트는 스토어 맵 계산(`shortcut:`, 9번에서 로딩 표시로). 파서는 `parseReservationSummaryQuery` 에 추가 + 테스트.
+- **담당자 예약 수 — 서버 건수.** `GET /api/reservations/summary?assigneeReservationCount=<번호>` → `{count}`(상태 무관 전 기간, 지금 계산과 같음). 영구 삭제 확인창이 열릴 때만 묻는다. 받기 전 로딩, 실패면 다시 시도, 게스트만 스토어 맵 계산(v0.79.4 해결). 파서는 `parseReservationSummaryQuery` 에 추가 + 테스트.
 - **임시 예약 번호 음수화.** 서버 모드 새 예약은 `-1, -2, …`(세션 안에서 계속 줄어드는 번호, 맵 안 음수 최솟값보다도 작게) — 서버 번호(양수)와 절대 겹치지 않는다. 서버 POST 는 번호가 양의 정수가 아니면 처음부터 DB 최대+1(`createWithFreeLegacyId` 의 `preferredFree=false`). 게스트는 번호가 최종이라 지금처럼 맵 최댓값+1. 앱(양수 전송)은 그대로.
   - 저장 뒤 번호 옮기기(`mapReservationIds`)·저장 대기 줄은 이미 번호가 바뀌는 걸 전제로 돈다(지금도 겹치면 바뀜). 음수 번호는 화면에 표시되지 않는다(키로만 씀).
 - 더 찾은 "오늘 이후 전체" 의존: 없음. 맵 전체를 도는 나머지(`findReservationInMap` 류 찾기, 패치·알림 이름 보정, 날짜 하나 보기, 첫 방문일 즉시 표시 등)는 "예약 하나 찾기"·"그 날만"·"쓰기" 분류로 6·9번 범위.
@@ -169,7 +191,7 @@
   - 게스트(이 탭 로그인 표식만 잠깐 빼고, localStorage 백업·복구): 담당자 창 16건·요청 0, 서비스 수정 "1건 반영"·요청 0, 새 예약 번호 31002(맵 최댓값+1, 양수)·요청 0.
   - 오늘 전 알림 해소는 브라우저 패널이 숨겨져 페이지가 느려(타이머 지연) 화면으로 확인 못 함 → `isOverlapGone` 단위 테스트로 확인.
   - perf DB: 시험 예약 31001·그 이력 지움, 남성커트 18,000 복구. 예약 300,074·이력 100,045 원래대로.
-- 남은 것: 담당자 건수 받기 전 맵 fallback(`shortcut:`, 9번). 다른 "맵 최댓값+1"(고객·담당자 번호)은 그 맵이 계속 전부라 해당 없음. 오늘 날짜를 손으로 조립하는 기존 코드(약 10곳)는 이번에 안 바꿈.
+- 남은 것: 담당자 건수 받기 전 맵 fallback 은 v0.79.4 에서 해결. 다른 "맵 최댓값+1"(고객·담당자 번호)은 그 맵이 계속 전부라 해당 없음. 오늘 날짜를 손으로 조립하는 기존 코드(약 10곳)는 이번에 안 바꿈.
 
 ---
 
@@ -193,7 +215,7 @@
   - 게스트: 이 탭의 로그인 표식만 잠깐 빼고 매출·연 보기 진입 → `/api/reservations*` 요청 0건, 같은 숫자. 표식 복구.
   - 응답(dev, 로컬): 전체 응답 738ms, 연 요약 127~231ms, 1년 이전 방문일 255~300ms.
   - `develop` 통합: `origin/develop` + `origin/main` + 이 브랜치 머지 충돌 없음, 타입체크 0·테스트 488 통과(임시 worktree). `main` 은 분기 뒤 안 움직임.
-- 남은 것: 받기 전엔 스토어 맵으로 계산(`shortcut:`) — 9번에서 로딩 표시로. 첫 화면에서 전체 맵이 도착하면 한 번 더 받는다(고객 화면 훅과 같은 동작). 엑셀 다운로드 버튼은 파일을 내려받아야 해 누르지 않음(행 입력은 스크립트로 대조).
+- 받기 전 맵 계산은 v0.79.4 에서 로딩·실패 다시 시도로 해결. 첫 화면에서 전체 맵이 도착하면 한 번 더 받는다(고객 화면 훅과 같은 동작). 엑셀 다운로드 버튼은 파일을 내려받아야 해 누르지 않음(행 입력은 스크립트로 대조).
 
 ## PR 대기 — 예약 하나 찾기 전환 (`claude/issue-resv-find-one`, #348, v0.71.1)
 > 아래 기획의 구현 순서 6번. 전체 맵은 그대로(9번에서 끊음). "맵에 있으면 맵, 없으면 `GET /api/reservations?id=`" 라 어느 단계에서 멈춰도 안전. 게스트는 서버 요청 없이 지금 계산 그대로.
