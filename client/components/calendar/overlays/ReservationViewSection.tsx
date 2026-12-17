@@ -23,6 +23,9 @@ import type {MessageKind} from '../../../features/messages/template';
 import {localTodayKey} from '../../../utils/reservations';
 import {useToastStore} from '../../../store/toastStore';
 import {ConfirmDialog} from '../../ui/ConfirmDialog';
+import {LoadError} from '../../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
+import type {ServerValue} from '../../../features/loading/serverValue';
 
 interface ReservationViewSectionProps {
     reservation: Reservation;
@@ -33,7 +36,8 @@ interface ReservationViewSectionProps {
     isNewCustomer: boolean;
     paymentCompleted: boolean;
     paymentEntries: PaymentEntry[];
-    historyCount: number;
+    historyCount: ServerValue<number>;
+    onRetryHistory: () => void;
     serviceColorMap: Record<string, string>;
     onCustomerClick: (customerId: number) => void;
     onOpenHistory: () => void;
@@ -49,6 +53,7 @@ export function ReservationViewSection({
     paymentCompleted,
     paymentEntries,
     historyCount,
+    onRetryHistory,
     serviceColorMap,
     onCustomerClick,
     onOpenHistory,
@@ -248,10 +253,20 @@ export function ReservationViewSection({
                         onClose={() => setUndoKind(null)}
                     />
                 )}
-                {historyCount > 0 && (
+                {historyCount.status === 'loading' && (
+                    <StyledHistorySection role="status" aria-label="변경 이력 불러오는 중">
+                        <Spinner $delay={SPINNER_DELAY_MS} $size={16} $thickness={2} />
+                    </StyledHistorySection>
+                )}
+                {historyCount.status === 'error' && (
+                    <StyledHistorySection>
+                        <LoadError size="small" message="변경 이력을 불러오지 못했어요" onRetry={onRetryHistory} />
+                    </StyledHistorySection>
+                )}
+                {historyCount.status === 'ready' && historyCount.value > 0 && (
                     <StyledHistorySection>
                         <StyledHistoryButton type="button" onClick={onOpenHistory}>
-                            변경 이력 ({historyCount})
+                            변경 이력 ({historyCount.value})
                         </StyledHistoryButton>
                     </StyledHistorySection>
                 )}
