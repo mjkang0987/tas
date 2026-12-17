@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 
 import type {ReservationStatus} from '../reservations/model';
-import {type CustomerReservationRow, firstVisitDateByCustomer, isVisitStatus, summarizeCustomers} from './aggregate';
+import {type CustomerReservationRow, firstVisitDateByCustomer, isVisitStatus, nextFirstVisitDate, summarizeCustomers} from './aggregate';
 
 const row = (customerId: number, date: string, status?: ReservationStatus, startTime = '10:00', service = '커트'): CustomerReservationRow =>
     ({customerId, date, status, startTime, service});
@@ -111,5 +111,24 @@ describe('고객 집계', () => {
                 expect(firstVisitDate).toBe(legacyFirst.get(id) ?? null);
             }
         }
+    });
+});
+
+describe('화면 예약으로 센 첫 방문일 반영', () => {
+    it('게스트는 맵이 전부라 센 값 그대로(늦춰지거나 없어져도)', () => {
+        expect(nextFirstVisitDate('2026-01-05', '2026-03-01', true)).toBe('2026-03-01');
+        expect(nextFirstVisitDate('2026-01-05', null, true)).toBeNull();
+    });
+
+    it('서버 모드: 더 이른 방문이 생기면 바로 반영', () => {
+        expect(nextFirstVisitDate('2026-03-01', '2026-01-05', false)).toBe('2026-01-05');
+        expect(nextFirstVisitDate(null, '2026-01-05', false)).toBe('2026-01-05');
+    });
+
+    it('서버 모드: 맵이 일부라 늦춰진 값·없는 값은 믿지 않고 지금 값을 둔다', () => {
+        // 첫 방문 예약이 안 불러온 달에 있으면 맵으로 센 값은 더 늦다 — 반영하면 엉뚱한 예약에 신규 배지가 붙는다
+        expect(nextFirstVisitDate('2024-05-01', '2026-03-01', false)).toBe('2024-05-01');
+        expect(nextFirstVisitDate('2024-05-01', null, false)).toBe('2024-05-01');
+        expect(nextFirstVisitDate(null, null, false)).toBeNull();
     });
 });
