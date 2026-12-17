@@ -1,9 +1,10 @@
-import {useEffect, useRef, useState} from 'react';
+import {useRef, useState} from 'react';
 
 import {createPortal} from 'react-dom';
 import styled from 'styled-components';
 
-import {ensureDateMonths, useCalendarStore} from '../../../store/calendarStore';
+import {useCalendarStore} from '../../../store/calendarStore';
+import {useDateMonths} from '../../../hooks/useDateMonths';
 import {useToastStore} from '../../../store/toastStore';
 import {localTodayKey, type Reservation} from '../../../utils/reservations';
 import {fillMessageTemplate, formatMessageDate, isMobileUserAgent, templateFor} from '../../../features/messages/template';
@@ -12,7 +13,8 @@ import {addDaysToKey, morningTargets, remindProgress, remindTargets, remindTextF
 import {useMessageSend, useMessageValues} from '../../../hooks/useMessageSend';
 import {ConfirmDialog} from '../../ui/ConfirmDialog';
 import {CloseIconButton} from '../../ui/CloseIconButton';
-import {Spinner} from '../../ui/Spinner';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
+import {LoadError} from '../../ui/LoadError';
 import {
     OVERLAY_Z_INDEX,
     StyledActionButton,
@@ -55,15 +57,8 @@ function NoticeList({date, onClose}: {date: string; onClose: () => void}) {
     const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose);
     const listRef = useRef<HTMLUListElement>(null);
     const isMobile = isMobileUserAgent(navigator.userAgent, navigator.maxTouchPoints);
-    // 그 날의 달을 받아야 목록이 맞다(맵은 받은 달만 들고 있다)
-    const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
-    useEffect(() => {
-        let alive = true;
-        ensureDateMonths([date])
-            .then(() => { if (alive) setLoadState('ready'); })
-            .catch(() => { if (alive) setLoadState('failed'); });
-        return () => { alive = false; };
-    }, [date]);
+    // 그 날의 달을 받아야 목록이 맞다(맵은 받은 달만 들고 있다). 단건 조회로 맵에 든 예약 하나로 '1건 중 0건'을 세지 않게
+    const monthLoad = useDateMonths([date]);
 
     // 오늘이면 아침 배너와 같은 기준(시작한 예약은 빠진다). 열려 있는 동안엔 다시 그릴 때의 시각
     const isToday = date === localTodayKey();
@@ -89,10 +84,10 @@ function NoticeList({date, onClose}: {date: string; onClose: () => void}) {
                 </StyledHeader>
                 <StyledBody>
                     <StyledBodyInner>
-                        {loadState === 'loading' && !reservations ? (
-                            <StyledCenter><Spinner /></StyledCenter>
-                        ) : loadState === 'failed' && !reservations ? (
-                            <StyledEmpty role="alert">예약을 불러오지 못했어요. 닫았다가 다시 열어 주세요.</StyledEmpty>
+                        {monthLoad.status === 'loading' ? (
+                            <StyledCenter><Spinner $delay={SPINNER_DELAY_MS} /></StyledCenter>
+                        ) : monthLoad.status === 'error' ? (
+                            <StyledCenter><LoadError onRetry={monthLoad.retry} message="예약을 불러오지 못했어요" /></StyledCenter>
                         ) : (
                             <>
                                 <StyledProgress aria-live="polite">
