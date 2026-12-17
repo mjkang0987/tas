@@ -14,6 +14,9 @@ import {setRouter} from '../../../utils/router';
 import {formatPrice} from '../../../utils/services';
 import {useYearSummary} from '../../../hooks/useRevenueReservations';
 
+import {LoadError} from '../../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
+
 import {Num} from './Num';
 
 export const Year = () => {
@@ -30,9 +33,11 @@ export const Year = () => {
 
     const months = Array.from({length: 12}, (_, index) => index);
 
-    const monthly = useYearSummary(fullYear, calendarAssigneeId ?? null);
+    // 서버 모드는 요약을 받기 전·실패면 칸을 비운다. 빈 칸이 '예약 0건'으로 읽히지 않게 로딩·오류를 따로 보인다.
+    const {state: yearState, retry: retryYear} = useYearSummary(fullYear, calendarAssigneeId ?? null);
+    const monthly = yearState.status === 'ready' ? yearState.value : null;
 
-    return (<StyledYear>
+    return (<StyledYear aria-busy={yearState.status === 'loading'}>
         {today && months.map((m) =>
             <StyledMonth key={`${fullYear}_${m}`}
                          $active={reservationListFilter?.type === 'month' && reservationListFilter.year === fullYear && reservationListFilter.month === m}>
@@ -44,7 +49,8 @@ export const Year = () => {
                          isToday={isTodayValue(today, +fullYear, m, today.getDate())}
                          isSelected={reservationListFilter?.type === 'month' && reservationListFilter.year === fullYear && reservationListFilter.month === m}>{m + 1}</Num>
                 </StyledMonthHeader>
-                {monthly[m].count > 0 && (
+                {yearState.status === 'loading' && <StyledMonthLoading aria-hidden><Spinner $delay={SPINNER_DELAY_MS} $size={12} $thickness={2} /></StyledMonthLoading>}
+                {monthly && monthly[m].count > 0 && (
                     <StyledMonthSummary type="button"
                                         aria-label={`${m + 1}월 예약 ${monthly[m].count}건 보기`}
                                         onClick={() => setReservationListFilter({type: 'month', year: fullYear, month: m})}>
@@ -67,6 +73,9 @@ export const Year = () => {
                                        });
                                    }}>자세히</StyledMonthDetail>
             </StyledMonth>
+        )}
+        {yearState.status === 'error' && (
+            <StyledYearError><LoadError message="달별 예약을 불러오지 못했어요" onRetry={retryYear} /></StyledYearError>
         )}
     </StyledYear>);
 };
@@ -113,7 +122,28 @@ const StyledMonthRevenue = styled.span`
     font-size: var(--tiny-font);
 `;
 
+// 달 칸 사이에 끼지 않게 격자 위 가운데에 띄운다(절대 위치라 격자 칸을 차지하지 않는다).
+const StyledYearError = styled.li`
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: var(--gap-md) var(--gap-lg);
+    border: 1px solid var(--danger-border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-color);
+    list-style: none;
+`;
+
+// 요약 버튼과 같은 자리(높이)를 지킨다
+const StyledMonthLoading = styled.span`
+    display: flex;
+    justify-content: center;
+    padding-top: 2px;
+`;
+
 const StyledYear = styled.ul`
+    position: relative;
     display: grid;
     /* 한 줄에 4개월씩 3줄. */
     grid-template-columns: repeat(4, 1fr);

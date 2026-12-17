@@ -29,6 +29,8 @@ import {CloseIconButton} from '../ui/CloseIconButton';
 import {LabelBadge} from '../ui/LabelBadge';
 import {ReservationInfoCard} from '../ui/ReservationInfoCard';
 import {NaverBookingInfo} from '../ui/NaverBookingInfo';
+import {readyValueOr} from '../../features/loading/serverValue';
+import {LoadError} from '../ui/LoadError';
 import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
 import {tintChip} from '../../styles/theme';
 
@@ -116,9 +118,9 @@ export const CustomerMergeSuggestionModal = ({
         () => [...(selection.maskedSource ? [selection.maskedSource.id] : []), ...targetChoices.map((c) => c.id)],
         [selection.maskedSource, targetChoices],
     );
-    const reservationsByCustomer = useCustomerReservations(customerIds);
+    const {byCustomer: reservationsByCustomer, retry: retryReservations} = useCustomerReservations(customerIds);
     const reservationSummary = useMemo(
-        () => summarizeCustomerReservations(customerIds, customerIds.flatMap((id) => reservationsByCustomer[id] ?? [])),
+        () => summarizeCustomerReservations(customerIds, customerIds.flatMap((id) => readyValueOr(reservationsByCustomer[id], []))),
         [customerIds, reservationsByCustomer],
     );
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees, true), [assignees]);
@@ -159,8 +161,9 @@ export const CustomerMergeSuggestionModal = ({
 
     const renderCustomerDetail = (customer: Customer) => {
         const {count: resCount, last: lastRes} = reservationSummary[customer.id] ?? {count: 0, last: null};
-        // 고객별 목록을 받기 전엔 건수 대신 스피너(받아 둔 달 일부로 세지 않게)
-        const loaded = reservationsByCustomer[customer.id] !== undefined;
+        // 고객별 목록을 받기 전엔 건수 대신 스피너, 실패면 오류(받아 둔 달 일부로 세지 않게)
+        const loadStatus = reservationsByCustomer[customer.id]?.status ?? 'loading';
+        const loaded = loadStatus === 'ready';
         const hasTags = customer.memoTags && customer.memoTags.length > 0;
         const assigneeName = lastRes?.assigneeId
             ? (assigneeNameMap[lastRes.assigneeId] ?? '미지정')
@@ -176,7 +179,9 @@ export const CustomerMergeSuggestionModal = ({
                         <StyledDetailItem>
                             <StyledDetailLabel>예약</StyledDetailLabel>
                             <StyledDetailValue>
-                                {loaded ? `${resCount}건` : <Spinner $delay={SPINNER_DELAY_MS} $size={12} $thickness={2} role="status" aria-label="예약 불러오는 중" />}
+                                {loaded ? `${resCount}건`
+                                    : loadStatus === 'error' ? <LoadError size="small" onRetry={retryReservations} />
+                                    : <Spinner $delay={SPINNER_DELAY_MS} $size={12} $thickness={2} role="status" aria-label="예약 불러오는 중" />}
                             </StyledDetailValue>
                         </StyledDetailItem>
                         <StyledDetailItem>

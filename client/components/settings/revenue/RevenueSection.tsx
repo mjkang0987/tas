@@ -1,6 +1,8 @@
 import {useEffect, useMemo, useState} from 'react';
 
 import {PageHero} from '../../ui/PageHero';
+import {LoadError} from '../../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
 import {useStoreLabels} from '../../../hooks/useStoreLabels';
 import {useRevenueReservations} from '../../../hooks/useRevenueReservations';
 import {
@@ -16,7 +18,7 @@ import {
 import {formatPrice, getServiceColor, parseServiceString} from '../../../utils/services';
 import type {Assignee} from '../../../utils/assignees';
 import {getAssigneeColor, getAssigneeStatus} from '../../../utils/assignees';
-import type {PaymentMethod, Reservation} from '../../../utils/reservations';
+import type {PaymentMethod, Reservation, ReservationMap} from '../../../utils/reservations';
 import {toDateKey} from '../../../utils/reservations';
 import type {CustomerMap} from '../../../utils/customers';
 
@@ -48,6 +50,8 @@ import {
 
 export type RevenueAssigneeKey = 'all' | `${number}`;
 export type RevenueQuickRange = 'month' | 'week' | 'today';
+
+const EMPTY_REVENUE: {reservationMap: ReservationMap; priorVisitDates: ReadonlyMap<number, string>} = {reservationMap: {}, priorVisitDates: new Map()};
 
 interface RevenueSectionProps {
     assignees: Assignee[];
@@ -103,7 +107,10 @@ export const RevenueSection = ({
         ? [startDateKey, endDateKey]
         : [endDateKey, startDateKey];
     // 기간 예약만(서버 모드) — 기간 밖은 이전 방문일로만 본다.
-    const {reservationMap, priorVisitDates, loading} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    // 받기 전·실패면 빈 맵으로 계산하지만 숫자는 그리지 않는다(아래 loading·error 분기).
+    const {state: revenueState, retry: retryRevenue} = useRevenueReservations(fromDateKey, toDateKeyValue, selectedAssigneeId, revenueFilterMode);
+    const {reservationMap, priorVisitDates} = revenueState.status === 'ready' ? revenueState.value : EMPTY_REVENUE;
+    const ready = revenueState.status === 'ready';
 
     // 예약 밖에서 받은 돈(회원권 판매·적립금 충전)도 받은 날 매출에 더한다. 담당자가 없는 매출이라 담당자 필터 중엔 뺀다.
     // 회원권은 서버 전용 — 게스트는 충전분만.
@@ -458,7 +465,9 @@ export const RevenueSection = ({
                 setRevenueViewTab={setRevenueViewTab}
                 revenueFilterMode={revenueFilterMode}
                 setRevenueFilterMode={setRevenueFilterMode}
-                onExport={() => (loading ? toast('매출을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.', 'info') : exportRevenueToExcel({
+                onExport={() => (revenueState.status === 'loading' ? toast('매출을 불러오는 중입니다. 잠시 뒤 다시 눌러 주세요.', 'info')
+                    : revenueState.status === 'error' ? toast('매출을 불러오지 못했습니다. 다시 시도해 주세요.', 'error')
+                    : exportRevenueToExcel({
                     reservationMap,
                     customerMap,
                     assignees,
@@ -469,9 +478,14 @@ export const RevenueSection = ({
                 }).catch(() => toast('엑셀 파일을 만들지 못했습니다. 다시 눌러 주세요.', 'error')))}
             />
 
-            {loading && <StyledRevenueEmpty role="status">매출을 불러오는 중…</StyledRevenueEmpty>}
+            {revenueState.status === 'loading' && (
+                <StyledRevenueEmpty role="status" aria-label="매출 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={20} $thickness={2} /></StyledRevenueEmpty>
+            )}
+            {revenueState.status === 'error' && (
+                <StyledRevenueEmpty><LoadError message="매출을 불러오지 못했어요" onRetry={retryRevenue} /></StyledRevenueEmpty>
+            )}
 
-            {!loading && (revenueViewTab === 'all' || revenueViewTab === 'chart') && (
+            {ready && (revenueViewTab === 'all' || revenueViewTab === 'chart') && (
                 <StyledDashboard>
                     <RevenueKpiGrid
                         total={rangeRevenue.total}
@@ -507,7 +521,7 @@ export const RevenueSection = ({
                 </StyledDashboard>
             )}
 
-            {!loading && (revenueViewTab === 'all' || revenueViewTab === 'list') && (
+            {ready && (revenueViewTab === 'all' || revenueViewTab === 'list') && (
                 <StyledDailyCard>
                     <RevenueDailyList
                         days={days}

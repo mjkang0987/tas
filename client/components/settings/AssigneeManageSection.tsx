@@ -12,6 +12,8 @@ import {ButtonSquare} from '../ui/Buttons';
 import {useAutoTranslate, AUTO_TRANSLATE_UNSUPPORTED} from '../../hooks/useAutoTranslate';
 import {useStoreLabels} from '../../hooks/useStoreLabels';
 import {useServerJson} from '../../hooks/useServerJson';
+import {resolveServerValue} from '../../features/loading/serverValue';
+import {LoadError} from '../ui/LoadError';
 import {shouldUseLocalDb} from '../../lib/local-db';
 import {EMPTY_TEXT, StyledEditBtn, StyledDeleteBtn, StyledSaveBtn, StyledCancelBtn, StyledServiceFooter, StyledSettingsHint} from './settings-styles';
 import {
@@ -353,17 +355,20 @@ export const AssigneeManageSection = () => {
     const [permanentTarget, setPermanentTarget] = useState<Assignee | null>(null);
     const {active: activeAssignees, onLeave: onLeaveAssignees, resigned: resignedAssignees} = splitAssigneesByStatus(assignees);
 
-    // 서버 모드는 서버 건수(맵은 받은 달만이라 셀 수 없다, 받기 전·실패면 null), 게스트는 로컬 맵이 전부.
+    // 서버 모드는 서버 건수(맵은 받은 달만이라 셀 수 없다), 게스트는 로컬 맵이 전부.
     const remoteCount = !shouldUseLocalDb();
     const serverCount = useServerJson<{count: number}>(permanentTarget && remoteCount
         ? `/api/reservations/summary?assigneeReservationCount=${permanentTarget.id}`
         : null);
-    const permanentTargetReservationCount: number | null = !permanentTarget ? 0
-        : remoteCount ? serverCount?.count ?? null
-        : Object.values(reservationMap).reduce(
+    const permanentTargetCount = resolveServerValue(
+        remoteCount,
+        serverCount.data?.count,
+        serverCount.failed,
+        () => (permanentTarget ? Object.values(reservationMap).reduce(
             (sum, list) => sum + list.filter((r) => r.assigneeId === permanentTarget.id).length,
             0
-        );
+        ) : 0),
+    );
 
     const handleAdd = () => {
         const name = newName.trim();
@@ -527,11 +532,12 @@ export const AssigneeManageSection = () => {
                     title={`${permanentTarget.name} 삭제할까요?`}
                     icon="trash"
                     message={<>
-                        {permanentTargetReservationCount === null
-                            ? <>이 {labels.assignee}의 예약(건수 확인 중)은 <Emphasis>미지정</Emphasis>으로 남고, </>
-                            : permanentTargetReservationCount > 0 && <>이 {labels.assignee}의 예약 {permanentTargetReservationCount}건은 <Emphasis>미지정</Emphasis>으로 남고, </>}
+                        {permanentTargetCount.status === 'loading' && <>이 {labels.assignee}의 예약(건수 확인 중)은 <Emphasis>미지정</Emphasis>으로 남고, </>}
+                        {permanentTargetCount.status === 'error' && <>이 {labels.assignee}의 예약은 <Emphasis>미지정</Emphasis>으로 남고, </>}
+                        {permanentTargetCount.status === 'ready' && permanentTargetCount.value > 0 && <>이 {labels.assignee}의 예약 {permanentTargetCount.value}건은 <Emphasis>미지정</Emphasis>으로 남고, </>}
                         <Emphasis>{labels.assignee} 정보와 근무 일정</Emphasis>은 완전히 삭제됩니다.{'\n'}
                         <Emphasis $tone="danger">되돌릴 수 없습니다.</Emphasis>
+                        {permanentTargetCount.status === 'error' && <>{'\n'}<LoadError size="small" message="예약 건수를 불러오지 못했어요" onRetry={serverCount.retry} /></>}
                     </>}
                     confirmLabel="삭제"
                     confirmVariant="danger"

@@ -14,6 +14,9 @@ import {loadCustomerReservations} from '../../hooks/useCustomerReservations';
 import {AddressCustomerRow} from './AddressCustomerRow';
 import {EMPTY_TEXT, StyledEmpty as StyledEmptyBase} from '../settings/settings-styles';
 import {InputWrap} from '../ui/Input';
+import {LoadError} from '../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../ui/Spinner';
+import {useToastStore} from '../../store/toastStore';
 
 type CustomerStats = {
     recentService: string;
@@ -34,6 +37,9 @@ type AddressContentProps = {
     assigneeNameMap: Record<number, string>;
     today: string;
     customerStats: Record<number, CustomerStats>;
+    /** 건수 집계 상태. ready 가 아니면 행 배지를 비우고(0 으로 그리지 않는다) 목록 위에 로딩·오류를 한 번만 보인다. */
+    statsStatus: 'loading' | 'error' | 'ready';
+    onRetryStats: () => void;
     searchInput: string;
     /** 트림된 실제 필터 검색어(디바운스 반영) — 결과 행 이름 하이라이트에 쓴다 */
     searchTerm: string;
@@ -63,6 +69,8 @@ export function AddressContent({
     assigneeNameMap,
     today,
     customerStats,
+    statsStatus,
+    onRetryStats,
     searchInput,
     searchTerm,
     matchedTagsByCustomer,
@@ -104,7 +112,15 @@ export function AddressContent({
         // 기준 고객 기본값은 자동 제안과 같은 규칙을 쓴다(`selectManualMergeTarget`).
         // 두 경로가 다른 기본값을 내놓으면 같은 고객을 두고 판단이 갈린다. 고른 고객 예약만 받아 센다.
         setOpeningMerge(true);
-        const rows = await loadCustomerReservations(ids).finally(() => setOpeningMerge(false));
+        // 받지 못하면 열지 않는다. 받아 둔 달만으로 고른 기준 고객이 맞는 값처럼 보이지 않게
+        const rows = await loadCustomerReservations(ids)
+            .catch((error) => {
+                console.warn('[address] 병합 고객 예약 조회 실패:', error);
+                useToastStore.getState().show('고객 예약을 불러오지 못했습니다. 다시 눌러 주세요.', 'error');
+                return null;
+            })
+            .finally(() => setOpeningMerge(false));
+        if (!rows) return;
         const summary = summarizeCustomerReservations(ids, rows);
         setMergeSelection({
             // `buildMergeGroupKey` 를 쓰지 않는다 — 그 키는 "다시 띄우지 않음"
@@ -147,6 +163,12 @@ export function AddressContent({
                             placeholder="고객명, 연락처, 메모 검색"
                         />
                     </InputWrap>
+                    {statsStatus === 'loading' && (
+                        <StyledStatsStatus role="status" aria-label="예약 건수 불러오는 중"><Spinner $delay={SPINNER_DELAY_MS} $size={16} $thickness={2} /></StyledStatsStatus>
+                    )}
+                    {statsStatus === 'error' && (
+                        <StyledStatsStatus><LoadError message="예약 건수를 불러오지 못했어요" onRetry={onRetryStats} /></StyledStatsStatus>
+                    )}
                     {selectedIds.size >= 2 && (
                         <StyledMergeButton type="button" onClick={() => void openMergeLayer()} disabled={openingMerge}>병합({selectedIds.size}명)</StyledMergeButton>
                     )}
@@ -170,7 +192,7 @@ export function AddressContent({
                     {filteredCustomers.map((customer) => {
                         const isEditing = editingId === customer.id;
                         const customerTags = customer.memoTags ?? [];
-                        const stats = customerStats[customer.id];
+                        const stats = statsStatus === 'ready' ? customerStats[customer.id] : null;
 
                         return (
                             <AddressCustomerRow
@@ -266,6 +288,13 @@ const StyledMergeHint = styled.span`
 
 const StyledHeaderRow = styled.div`
     display: none;
+`;
+
+// 검색칸 옆에 한 번만. 행마다 두지 않고(행이 수천 개일 수 있다), 목록 위 줄로 두지도 않는다(받으면 사라지며 목록이 밀려 올라가 누르려던 곳이 바뀐다).
+const StyledStatsStatus = styled.div`
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
 `;
 
 const StyledItems = styled.ul`
