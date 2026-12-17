@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 
-import {ensureDateMonths, useCalendarStore} from '../store/calendarStore';
+import {useCalendarStore} from '../store/calendarStore';
+import {useDateMonths} from './useDateMonths';
 import {localTodayKey} from '../utils/reservations';
 import {addDaysToKey, morningTargets, remindProgress, remindTargets, shouldAlertRemind} from '../features/messages/remindList';
 
@@ -30,16 +31,13 @@ export function useRemindAlert(kind: RemindAlertKind): {date: string; total: num
     const reservations = useCalendarStore((s) => (date ? s.reservationMap[date] : undefined));
     const customerMap = useCalendarStore((s) => s.customerMap);
 
-    // 서버 모드에서 그 날 달이 맵에 없으면 받는다. 첫 달 받기가 시작된 뒤에만(게스트는 맵 전체라 loadedMonths 가 비어 있다),
-    // 재조회(탭 복귀·네이버 동기화)가 받은 달을 비우면 다시 받는다
-    const needMonth = useCalendarStore((s) => !!date && s.loadedMonths.length > 0 && !s.loadedMonths.includes(date.slice(0, 7)));
-    useEffect(() => {
-        if (needMonth && alert.enabled) ensureDateMonths([date]).catch(() => {}); // 못 받으면 배너를 안 띄울 뿐, 다음 재조회 때 다시
-    }, [needMonth, date, alert.enabled]);
+    // 서버 모드는 그 날 달을 받은 뒤에만 센다 — 단건 조회로 맵에 든 예약 하나로 '내일 예약 1건'을 띄우지 않게.
+    // 못 받으면 배너를 안 띄울 뿐, 재조회(탭 복귀·동기화)가 받은 달을 비우면 다시 받는다
+    const monthLoad = useDateMonths([date], !!date && alert.enabled);
 
     const targets = kind === 'eve' || !now
         ? remindTargets(reservations, customerMap)
         : morningTargets(reservations, customerMap, now);
     const progress = remindProgress(targets);
-    return {date, ...progress, show: !!now && shouldAlertRemind(alert, now, progress)};
+    return {date, ...progress, show: !!now && monthLoad.status === 'ready' && shouldAlertRemind(alert, now, progress)};
 }

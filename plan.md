@@ -5,6 +5,18 @@
 
 ---
 
+## PR 대기: 달을 받기 전 부분 맵 숫자 3건 (`claude/fix-load-states`, v0.79.6)
+- PM 요청(2026-12-17). #369·#370 과 같은 규칙: 서버 모드에서 그 날의 달을 받기 전·실패면 맵으로 센 숫자·빈 상태를 보이지 않는다. 받는 중은 0.3초 지연 스피너, 실패면 `LoadError`(다시 시도). 게스트 그대로.
+- 공용: `hooks/useDateMonths.ts` — 그 날짜들의 달을 `ensureDateMonths` 로 받고 `loading | error | ready` + `retry`. 판정은 `resolveServerValue`, "달을 받았나"는 순수 `features/loading/monthsLoaded.ts`(테스트). 한 번 받은 뒤 재조회(탭 복귀)가 `loadedMonths` 를 비워도 ready 유지(맵엔 옛 전체 값).
+  1. `ReservationListSection`: 고른 날·달을 받기 전엔 '0건 · 0원'·'예약이 없습니다' 대신 스피너, 실패면 `LoadError`.
+  2. `NaverSyncConflictModal`: 지금 값의 두 예약 날짜 달을 받고, 맵에 없는 쪽은 `lookupReservation` 으로 새 값. 그 전엔 스피너·확인 버튼 막음, 실패면 `LoadError`. 카드 클릭은 `openReservationById` 로 열어 옛 사본을 맵에 넣지 않는다(`rememberReservation(옛 사본)` 이 문제였다).
+  3. `NoticeListLayer`·`useRemindAlert`: `!reservations` 대신 달을 받았는지로. 배너·알림 종은 받기 전·실패면 안 띄운다(전과 같이 다음 재조회 때 다시).
+  4. 충돌 창: 다른 날로 옮겨진 예약을 겹침 계산 seed 에서 뺀다(그 시각으로 이 날 다른 예약을 겹친다고 잡았다). 옮겨진 카드엔 중복 배지 안 붙임.
+  5. 공용 `StyledActionButton:disabled` 흐리게(확인 창 막힌 버튼도 같이).
+- 확인: vitest 58파일 588 · tsc · eslint(오류 0) · `takeaseat_perf` 로컬(`[::1]:3100`)에서 지연·실패 주입: 목록(스피너 → 오류 → 다시 시도 → 값), 안내 목록(오류 → 다시 시도 → 지연 스피너 → '8건 중 0건'), 충돌 창(옛 사본 15:00 → 지금 13:00 + 겹친 4건, 실패·다시 시도, 다른 달로 옮겨진 예약은 번호로 받아 그 달까지 받음, 카드 클릭이 지금 값 상세). DB 쓰기 없음. 네이버 노출은 로컬에서만 허용 슬러그를 잠깐 고쳐 확인(커밋 안 함).
+- 게스트는 브라우저로 못 봤다(세션 쿠키가 httpOnly 로 다시 써져 JS 로 못 지움). 코드상 `resolveServerValue` 의 게스트 분기라 요청 없이 바로 `ready`.
+- 남은 것(범위 밖): 월 보기 칸의 'N일 예약 0건 보기'(aria)·칸 내용도 달을 받기 전엔 맵 기준. 충돌 창에서 담당자가 바뀐 예약도 seed 로 남아 '미해결'로 볼 수 있다(전부터).
+
 ## PR 대기: 받기 전·부분 맵 숫자 후속 3건 (`claude/fix-partial-counts`, v0.79.5)
 - #369 후속. 서버 모드에서 부분 맵으로 센 값을 맞는 값처럼 보이지 않게.
   1. 예약 상세 '변경 이력 (n)': 받기 전 지연 스피너, 실패면 `LoadError`(다시 시도). 게스트 그대로. (`useReservationHistory` → `{history, count, retry}`)

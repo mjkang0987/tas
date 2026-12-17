@@ -619,6 +619,12 @@ export const StyledActionButton = styled.button<{ $primary?: boolean; $danger?: 
         }
     }
 
+    /* 막힌 버튼(받는 중·처리 중)이 눌리는 버튼처럼 보이지 않게 */
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
     @media (max-width: 640px) {
         min-height: var(--modal-button-height);
         padding: 0 var(--modal-button-padding-x);
