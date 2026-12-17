@@ -20,6 +20,9 @@ import {
 } from '../overlays/ModalStyles';
 import {ReservationInfoCard} from '../../ui/ReservationInfoCard';
 import {ButtonAdd} from '../../ui/Buttons';
+import {LoadError} from '../../ui/LoadError';
+import {Spinner, SPINNER_DELAY_MS} from '../../ui/Spinner';
+import {useDateMonths} from '../../../hooks/useDateMonths';
 
 import type {Reservation} from '../../../utils/reservations';
 import {hasCompletedPayment} from '../../../utils/reservations';
@@ -122,6 +125,12 @@ export const ReservationListSection = () => {
             : getMonthlyRevenue(reservationMap, filter.year, filter.month, calendarAssigneeId ?? null, 'booked').total;
     }, [filter, reservationMap, calendarAssigneeId]);
 
+    // 서버 모드는 그 날·달을 받기 전·실패면 맵이 일부라('0건 · 0원', '예약이 없습니다', 단건 조회 한 건) 숫자를 보이지 않는다
+    const monthDate = !filter ? '' : filter.type === 'date'
+        ? filter.dateKey
+        : `${filter.year}-${String(filter.month + 1).padStart(2, '0')}-01`;
+    const monthLoad = useDateMonths([monthDate], !!monthDate);
+
     const getStatusType = (r: Reservation) => {
         if (r.status === 'cancelled') return 'cancelled';
         if (r.status === 'noshow') return 'noshow';
@@ -147,7 +156,7 @@ export const ReservationListSection = () => {
             <StyledListHeader>
                 <StyledListTitle>{title}</StyledListTitle>
                 {/* 0건일 때도 자리를 지킨다 — 빠지면 아래 추가 버튼이 제목 옆으로 붙는다. */}
-                <StyledHeaderSummary>{reservations.length}건 · {formatPrice(total)}</StyledHeaderSummary>
+                <StyledHeaderSummary>{monthLoad.status === 'ready' && `${reservations.length}건 · ${formatPrice(total)}`}</StyledHeaderSummary>
                 {/* 이 머리줄은 이미 날짜를 들고 있다. 헤더의 ＋예약 은 언제나 '오늘'로 열려
                     고른 날짜에 넣을 수 없다(모바일 칸에는 버튼을 둘 자리가 없다). */}
                 {filter?.type === 'date' && (
@@ -155,9 +164,13 @@ export const ReservationListSection = () => {
                                      aria-label={`${title} 예약 추가`}/>
                 )}
             </StyledListHeader>
-            <StyledListBody>
+            <StyledListBody aria-busy={monthLoad.status === 'loading'}>
                 <StyledListBodyInner>
-                    {reservations.length === 0 ? (
+                    {monthLoad.status === 'loading' ? (
+                        <StyledStatus><Spinner $delay={SPINNER_DELAY_MS} /></StyledStatus>
+                    ) : monthLoad.status === 'error' ? (
+                        <StyledStatus><LoadError onRetry={monthLoad.retry} message={`${title} 예약을 불러오지 못했어요`} /></StyledStatus>
+                    ) : reservations.length === 0 ? (
                         <StyledEmpty>{title} 예약이 없습니다.</StyledEmpty>
                     ) : (
                         grouped.map((group) => (
@@ -292,6 +305,12 @@ const StyledListBodyInner = styled(StyledBodyInner)`
 `;
 
 const StyledEmpty = styled(StyledEmptyBase)`
+    padding: 24px;
+`;
+
+const StyledStatus = styled.div`
+    display: flex;
+    justify-content: center;
     padding: 24px;
 `;
 
