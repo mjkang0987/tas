@@ -10,7 +10,7 @@ interface LoadErrorProps {
 }
 
 /**
- * 서버에서 받아야 맞는 값을 받지 못했을 때 숫자 대신 보인다 — 받아 둔 일부로 센 숫자가 맞는 숫자처럼 보이지 않게.
+ * 서버에서 받아야 맞는 값을 받지 못했을 때 숫자 대신 보인다. 받아 둔 일부로 센 숫자가 맞는 숫자처럼 보이지 않게.
  * 다시 시도는 네이티브 버튼이라 키보드(Enter·Space)로도 눌린다.
  */
 export function LoadError({onRetry, size = 'default', message = '불러오지 못했어요', className}: LoadErrorProps) {

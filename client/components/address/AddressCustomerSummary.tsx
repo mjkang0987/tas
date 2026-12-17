@@ -21,7 +21,7 @@ type CustomerStats = {
 
 type AddressCustomerSummaryProps = {
     customer: Customer;
-    /** null = 아직 못 받음(받기 전·실패) — 건수를 그리지 않는다. undefined = 예약 없는 고객. */
+    /** null = 아직 못 받음(받기 전·실패). 건수를 그리지 않는다. undefined = 예약 없는 고객. */
     stats?: CustomerStats | null;
     serviceColorMap: Record<string, string>;
     checked?: boolean;

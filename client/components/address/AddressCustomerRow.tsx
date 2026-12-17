@@ -30,7 +30,7 @@ type AddressCustomerRowProps = {
     /** 검색어로 매치된 메모 태그(호출부가 필터 계산 시 함께 산출) — 매치 근거 노출용 */
     matchedTags: CustomerMemoTag[];
     isEditing: boolean;
-    /** null = 아직 못 받음(받기 전·실패) — 건수를 그리지 않는다. undefined = 예약 없는 고객. */
+    /** null = 아직 못 받음(받기 전·실패). 건수를 그리지 않는다. undefined = 예약 없는 고객. */
     stats?: CustomerStats | null;
     tagColors: string[];
     tagInput: string;

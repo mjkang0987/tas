@@ -7,7 +7,7 @@ import {resolveServerValue} from './serverValue';
 const local = () => 3;
 
 describe('resolveServerValue', () => {
-    it('서버 모드에서 받기 전이면 loading — 맵으로 센 값을 내지 않는다', () => {
+    it('서버 모드에서 받기 전이면 loading. 맵으로 센 값을 내지 않는다', () => {
         expect(resolveServerValue(true, undefined, false, local)).toEqual({status: 'loading'});
     });
 
@@ -19,7 +19,7 @@ describe('resolveServerValue', () => {
         expect(resolveServerValue(true, 0, false, local)).toEqual({status: 'ready', value: 0});
     });
 
-    it('받은 값 없이 실패하면 error — 맵 값으로 대신하지 않는다', () => {
+    it('받은 값 없이 실패하면 error. 맵 값으로 대신하지 않는다', () => {
         expect(resolveServerValue(true, undefined, true, local)).toEqual({status: 'error'});
     });
 

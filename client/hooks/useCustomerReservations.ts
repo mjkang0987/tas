@@ -46,7 +46,7 @@ export function fetchCustomerReservations(customerId: number): Promise<Reservati
 
 /**
  * 버튼을 누른 순간 한 번 쓰는 고객별 예약(병합 기준 고객 고르기 등). 서버 모드는 고객마다 받아 화면 맵과 합친다.
- * 받기가 실패하면 throw — 받아 둔 달만으로 고르면 틀린 기본값이 맞는 값처럼 보인다.
+ * 받기가 실패하면 throw. 받아 둔 달만으로 고르면 틀린 기본값이 맞는 값처럼 보인다.
  */
 export async function loadCustomerReservations(customerIds: readonly number[]): Promise<Reservation[]> {
     const server = shouldUseLocalDb()
@@ -59,7 +59,7 @@ export async function loadCustomerReservations(customerIds: readonly number[]): 
 
 /**
  * 고객별 예약(전 기간). 서버 모드는 `GET /api/reservations?customerId=` 로 받아 화면 맵과 합친다 — 맵에 있는 예약은 맵 값이 이긴다.
- * 서버 모드에서 처음 받기 전이면 `loading`, 처음 받기부터 실패면 `error`(`retry` 로 다시) — 받아 둔 달 일부로 '(0)'·'(1)'을 그리지 않게.
+ * 서버 모드에서 처음 받기 전이면 `loading`, 처음 받기부터 실패면 `error`(`retry` 로 다시). 받아 둔 달 일부로 '(0)'·'(1)'을 그리지 않게.
  * 한 번 받은 뒤 다시 받는 동안·다시 받다 실패해도 이전 목록을 그대로 둔다. 게스트는 맵이 전부라 받지 않고 바로 낸다.
  */
 export function useCustomerReservations(customerIds: readonly number[]): {

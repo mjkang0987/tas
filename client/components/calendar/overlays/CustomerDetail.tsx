@@ -199,7 +199,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
     const assigneeNameMap = useMemo(() => buildAssigneeNameMap(assignees), [assignees]);
 
     const ownReservations = reservationsByCustomer[customer.id];
-    // 서버 목록을 받기 전엔 건수·노쇼·목록 대신 스피너, 실패면 오류 — 받아 둔 달 일부로 '(0)'을 그리지 않게
+    // 서버 목록을 받기 전엔 건수·노쇼·목록 대신 스피너, 실패면 오류. 받아 둔 달 일부로 '(0)'을 그리지 않게
     const reservationsLoaded = ownReservations?.status === 'ready';
     const reservationsFailed = ownReservations?.status === 'error';
     const customerReservations = useMemo(
@@ -535,7 +535,7 @@ export const CustomerDetail = ({customer, onClose, onReservationClick}: Customer
                                                             <StyledSimilarTel>{c.tel ? formatTel(c.tel) : '연락처 없음'}</StyledSimilarTel>
                                                         </StyledSimilarHead>
                                                         <StyledSimilarMeta>
-                                                            {/* 버튼 안이라 다시 시도 버튼을 둘 수 없다 — 다시 시도는 아래 예약 내역의 오류에서(실패한 고객을 함께 다시 받는다) */}
+                                                            {/* 버튼 안이라 다시 시도 버튼을 둘 수 없다. 다시 시도는 아래 예약 내역의 오류에서(실패한 고객을 함께 다시 받는다) */}
                                                             {similarStatus === 'ready'
                                                                 ? `예약 ${count}건 · 최근 ${last ? last.date.replace(/-/g, '.') : '없음'} · `
                                                                 : similarStatus === 'error' ? '예약 불러오지 못함 · '

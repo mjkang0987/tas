@@ -54,7 +54,7 @@ describe('customerReservationsResult', () => {
     const fetched = (entries: Array<[number, FetchedCustomerReservations]>) => new Map(entries);
     const value = (state: ServerValue<Reservation[]>) => (state.status === 'ready' ? ids(state.value) : state.status);
 
-    it('서버 모드에서 받기 전인 고객은 loading — 받아 둔 달만으로 (1) 을 먼저 그리지 않게', () => {
+    it('서버 모드에서 받기 전인 고객은 loading. 받아 둔 달만으로 (1) 을 먼저 그리지 않게', () => {
         expect(customerReservationsResult([7], fetched([]), true, loaded)[7]).toEqual({status: 'loading'});
     });
 
@@ -69,7 +69,7 @@ describe('customerReservationsResult', () => {
         expect(value(result[8])).toEqual([]);
     });
 
-    it('처음 받기가 실패하면 error — 맵 값만으로 센 숫자를 내지 않는다', () => {
+    it('처음 받기가 실패하면 error. 맵 값만으로 센 숫자를 내지 않는다', () => {
         expect(customerReservationsResult([7], fetched([[7, {failed: true}]]), true, loaded)[7]).toEqual({status: 'error'});
     });
 

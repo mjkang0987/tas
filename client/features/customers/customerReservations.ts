@@ -32,7 +32,7 @@ export function loadedReservationIds(loaded: ReservationMap): Set<number> {
 export type FetchedCustomerReservations = {rows?: readonly Reservation[]; failed?: boolean};
 
 /**
- * 고객 화면이 그릴 고객별 예약. 서버 모드(`remote`)는 받기 전이면 `loading`, 처음 받기부터 실패면 `error` —
+ * 고객 화면이 그릴 고객별 예약. 서버 모드(`remote`)는 받기 전이면 `loading`, 처음 받기부터 실패면 `error`.
  * 받아 둔 달 일부로 그리면 '예약 내역 (0)'·'(1)' 처럼 틀린 숫자가 보인다. 게스트는 맵이 전부라 바로 낸다.
  */
 export function customerReservationsResult(

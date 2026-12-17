@@ -33,7 +33,7 @@ export const Year = () => {
 
     const months = Array.from({length: 12}, (_, index) => index);
 
-    // 서버 모드는 요약을 받기 전·실패면 칸을 비운다 — 빈 칸이 '예약 0건'으로 읽히지 않게 로딩·오류를 따로 보인다.
+    // 서버 모드는 요약을 받기 전·실패면 칸을 비운다. 빈 칸이 '예약 0건'으로 읽히지 않게 로딩·오류를 따로 보인다.
     const {state: yearState, retry: retryYear} = useYearSummary(fullYear, calendarAssigneeId ?? null);
     const monthly = yearState.status === 'ready' ? yearState.value : null;
 

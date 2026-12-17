@@ -112,7 +112,7 @@ export function AddressContent({
         // 기준 고객 기본값은 자동 제안과 같은 규칙을 쓴다(`selectManualMergeTarget`).
         // 두 경로가 다른 기본값을 내놓으면 같은 고객을 두고 판단이 갈린다. 고른 고객 예약만 받아 센다.
         setOpeningMerge(true);
-        // 받지 못하면 열지 않는다 — 받아 둔 달만으로 고른 기준 고객이 맞는 값처럼 보이지 않게
+        // 받지 못하면 열지 않는다. 받아 둔 달만으로 고른 기준 고객이 맞는 값처럼 보이지 않게
         const rows = await loadCustomerReservations(ids)
             .catch((error) => {
                 console.warn('[address] 병합 고객 예약 조회 실패:', error);
