@@ -3,3 +3,8 @@ export function monthsLoaded(loadedMonths: readonly string[], dateKeys: readonly
     const dates = dateKeys.filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key));
     return dates.length > 0 && dates.every((key) => loadedMonths.includes(key.slice(0, 7)));
 }
+
+/** 월 보기 날짜 칸 이름(`month` 는 1~12). 그 달을 다 받기 전(`count` null)엔 건수를 빼 '0건'으로 읽히지 않게 한다. */
+export function dateCellLabel(month: number, date: number, count: number | null): string {
+    return count == null ? `${month}월 ${date}일 예약 보기` : `${month}월 ${date}일 예약 ${count}건 보기`;
+}

@@ -6,6 +6,10 @@ import styled from 'styled-components';
 import {useCalendarStore} from '../../../store/calendarStore';
 
 import {computeTargetDerived} from '../../../utils/calendarDerived';
+import {toDateKey} from '../../../utils/reservations';
+import {useDateMonths} from '../../../hooks/useDateMonths';
+
+import {LoadError} from '../../ui/LoadError';
 
 import {Month} from './Month';
 
@@ -14,6 +18,7 @@ export const MonthWrap = () => {
     const curr = useMemo(() => computeTargetDerived(target), [target])!;
 
     const {
+        fullYear,
         month,
         monthFirstDay,
         monthPrevLastNumber,
@@ -33,15 +38,41 @@ export const MonthWrap = () => {
         return +monthLastDay < 6 && new Array(6 - +monthLastDay).fill(0).reduce((acc, _, i) => [...acc, i + 1], []);
     };
 
-    return (<StyledMonthWrap>
-            {arrayPrev() && <Month monthDates={arrayPrev()} currMonth={month - 1} type="prev"/>}
-            <Month monthDates={arrayCurrent()} currMonth={month} type="current"/>
-            {arrayNext() && <Month monthDates={arrayNext()} currMonth={month + 1} type="next"/>}
+    // 격자에 보이는 달(앞뒤 달 꼬리 포함)을 다 받아야 칸의 건수를 그린다. 게스트는 바로 ready.
+    const monthLoad = useDateMonths([
+        ...(arrayPrev() ? [toDateKey(fullYear, month - 1, 1)] : []),
+        toDateKey(fullYear, month, 1),
+        ...(arrayNext() ? [toDateKey(fullYear, month + 1, 1)] : []),
+    ]);
+    const loaded = monthLoad.status === 'ready';
+
+    return (<StyledMonthWrap aria-busy={monthLoad.status === 'loading'}>
+            {arrayPrev() && <Month monthDates={arrayPrev()} currMonth={month - 1} type="prev" loaded={loaded}/>}
+            <Month monthDates={arrayCurrent()} currMonth={month} type="current" loaded={loaded}/>
+            {arrayNext() && <Month monthDates={arrayNext()} currMonth={month + 1} type="next" loaded={loaded}/>}
+            {monthLoad.status === 'error' && (
+                <StyledMonthError><LoadError message={`${month + 1}월 예약을 불러오지 못했어요`} onRetry={monthLoad.retry}/></StyledMonthError>
+            )}
         </StyledMonthWrap>
     );
 };
 
+// 칸 사이에 끼지 않게 격자 위 가운데에 띄운다(연 보기 StyledYearError 와 같은 처리).
+const StyledMonthError = styled.li`
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  padding: var(--gap-md) var(--gap-lg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-color);
+  list-style: none;
+`;
+
 const StyledMonthWrap = styled.ul`
+  position: relative;
   /* 아래에 예약 목록이 붙어도 달력이 자리를 내주며 눌리지 않게.
      flex: 1 은 basis 0 이라 형제가 생기면 0 까지 쪼그라든다 — basis 를 auto 로 둔다.
      **바닥을 min-height: 100% 로 깔지 않는다.** 100% 는 부모 **전체** 높이인데,
