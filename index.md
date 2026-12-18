@@ -293,6 +293,7 @@ NextAuth 5.0 설정. Google·Kakao·Naver OAuth 지원.
 - **계정 연동/병합**: 기존 로그인 상태에서 타 프로바이더 연결(`/api/account/link`). 해당 계정이 다른 유저 소유면 `pendingMerge`를 세션에 실어 병합 플로우(merge-preview → merge) 유도
 - **멀티매장**: `preferredStoreId`(세션 update로 갱신) 기반으로 `resolveUserMembership()`이 활성 매장 결정. jwt 콜백이 매 요청 `role`/`storeId`/`onboarded`를 DB에서 재조회
 - `authorized` 콜백: `loginError='no-account'` 시 `/login`으로 리다이렉트
+- **Apple 로그인(iOS 앱 전용, 웹 버튼 없음)**: 웹 OAuth 를 거치지 않고 `POST /api/mobile-auth/apple` 이 identityToken 을 직접 검증해 앱 토큰을 준다. provider `apple`, providerSub = 토큰 `sub`. 사용자 찾기·만들기는 다른 SNS 와 같은 `syncAuthUser`(이메일 자동 연결 포함) — 단 `email_verified` 인 이메일만 넘긴다(비공개 릴레이 주소면 어차피 안 맞는다). 이름은 첫 로그인에만 온다. nonce 는 앱이 원래 값의 SHA256(16진 소문자)을 Apple 에 주고 서버엔 원래 값을 보낸다. 웹 SNS 연동 화면(`SNSLinkingSection`)은 고정 목록이라 Apple 행이 없고, `unlink` 도 Apple 을 받지 않는다. 환경변수 `APPLE_BUNDLE_ID`(기본 `kr.co.takeaseat.app`)·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`(뒤 셋이 없으면 토큰 교환·철회만 건너뜀). refresh token 은 기존 `AuthAccount.refreshToken` 칸(스키마 변경 없음)
 - **약관 동의 게이트**: jwt 콜백이 매 요청 `User.agreedTermsVersion`을 `token.termsVersion`으로 노출. `CURRENT_TERMS_VERSION`(`utils/terms.ts`)과 불일치 시 `/consent`에서 재동의 유도 (게스트는 localStorage 기반)
 
 ### 부팅/마이그레이션 (`client/pages/_app.tsx`)
@@ -356,7 +357,8 @@ NextAuth 5.0 설정. Google·Kakao·Naver OAuth 지원.
 | `/api/account/unlink` | DELETE | 로그인 | 프로바이더 연결 해제 (마지막 계정 해제 시 로그아웃) |
 | `/api/account/merge-preview` | GET | 로그인 | 계정 병합 미리보기 (충돌 유저의 멤버십 목록) |
 | `/api/account/merge` | POST | 로그인 | 계정 병합 (AuthAccount·Membership 이전, 동일 매장은 상위 역할 유지) |
-| `/api/account/delete` | DELETE | 로그인 | 회원탈퇴 |
+| `/api/account/delete` | DELETE | 로그인 | 회원탈퇴. Apple 계정에 저장된 refresh token 이 있으면 삭제 **뒤** Apple 에 철회(`/auth/revoke`, App Store 5.1.1(v)). 철회 실패·환경변수 없음은 경고 로그만, 탈퇴는 성공 |
+| `/api/mobile-auth/apple` | POST | 없음 | iOS 네이티브 Apple 로그인. `{identityToken, authorizationCode, nonce, fullName?}` → `exchange` 와 같은 `{accessToken, expiresAt}`. 아래 Apple 로그인 참고 |
 | `/api/user/stores` | GET | 로그인 | 멤버십 매장 목록 (StoreSwitcher용) |
 | `/api/user/nickname` | - | 로그인 | 닉네임 변경 (중복체크) |
 
@@ -389,6 +391,7 @@ NextAuth 5.0 설정. Google·Kakao·Naver OAuth 지원.
 | `roles.ts` | 역할 3단계: **owner(오너) > manager(매니저) > staff(멤버)**. ROLE_PRIORITY로 비교. manager=운영+예약삭제, 초대·네이버·멤버·설정·고객삭제는 owner 전용 |
 | `sync-auth-user.ts` | OAuth 로그인 후 DB User/AuthAccount 동기화. 계정 연결(linkUserId)·병합 충돌(pendingMerge) 처리. 초대코드 없이 신규가입 시 매장+owner 자동 생성 |
 | `invite.ts` | 초대 코드 생성·검증·사용 |
+| `apple.ts` | iOS 네이티브 Apple 로그인: identityToken 검증(Apple 공개키 RS256, iss·aud=번들 ID·만료·nonce), client secret(ES256) 서명, authorizationCode→refresh token 교환·철회. `node:crypto` 만 씀(`jose` 는 next-auth 하위 의존성이라 `server/` 에서 못 집는다) |
 | `resolve-user-membership.ts` | 사용자의 매장 멤버십 해석 (preferredStoreId 우선, 복수 매장 시 우선순위) |
 
 ### DB (`server/db/`)
