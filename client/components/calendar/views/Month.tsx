@@ -13,6 +13,7 @@ import {
 } from '../../../utils/constants';
 
 import {toDateKey} from '../../../utils/reservations';
+import {dateCellLabel} from '../../../features/loading/monthsLoaded';
 
 import {getStoreClosedKind, STORE_CLOSED_LABEL, type StoreClosedKind} from '../../../features/store-settings/model';
 import {storeClosedCss} from './storeClosedCss';
@@ -25,12 +26,15 @@ interface MonthType {
     monthDates: number[];
     currMonth: number;
     type: string;
+    /** 이 칸들의 달을 서버에서 다 받았나(게스트는 늘 true). 아니면 건수·이름을 그리지 않는다. */
+    loaded: boolean;
 }
 
 export const Month = ({
                           monthDates,
                           currMonth,
-                          type
+                          type,
+                          loaded
                       }: MonthType) => {
     const today = useCalendarStore((s) => s.today);
     const target = useCalendarStore((s) => s.target);
@@ -52,7 +56,8 @@ export const Month = ({
         {monthDates.map((val, index) => {
             const normalizedDate = new Date(fullYear, currMonth, val);
             const dateKey = toDateKey(fullYear, currMonth, val);
-            const dateReservations = (reservationMap[dateKey] || []).filter((reservation) => (
+            // 다 받기 전엔 맵에 단건 조회로 들어온 일부만 있을 수 있다 — 그걸로 센 숫자를 보이지 않는다.
+            const dateReservations = !loaded ? [] : (reservationMap[dateKey] || []).filter((reservation) => (
                 calendarAssigneeId == null || (calendarAssigneeId === 0 ? !reservation.assigneeId : reservation.assigneeId === calendarAssigneeId)
             ));
             const isAdjacentMonth = type === 'prev' || type === 'next';
@@ -74,7 +79,7 @@ export const Month = ({
                 {closedKind && <span className="a11y">{STORE_CLOSED_LABEL[closedKind]}</span>}
                 <StyledDateHeader>
                     <Num onClick={() => setReservationListFilter({type: 'date', dateKey})}
-                         aria-label={`${normalizedDate.getMonth() + 1}월 ${normalizedDate.getDate()}일 예약 ${dateReservations.length}건 보기`}
+                         aria-label={dateCellLabel(normalizedDate.getMonth() + 1, normalizedDate.getDate(), loaded ? dateReservations.length : null)}
                          isToday={isTodayDate}
                          isSelected={isActive}
                          compact={isAdjacentMonth}
@@ -90,7 +95,7 @@ export const Month = ({
                     dateReservations.length > maxNames
                         ? (
                             <StyledCountButton type="button"
-                                               aria-label={`${normalizedDate.getMonth() + 1}월 ${normalizedDate.getDate()}일 예약 ${dateReservations.length}건 보기`}
+                                               aria-label={dateCellLabel(normalizedDate.getMonth() + 1, normalizedDate.getDate(), dateReservations.length)}
                                                onClick={(e) => {
                                                    e.stopPropagation();
                                                    setReservationListFilter({type: 'date', dateKey});
