@@ -25,6 +25,8 @@ interface ToastStore {
     toasts: Toast[];
     show: (message: string, type?: ToastType, action?: ToastAction) => void;
     dismiss: (id: string) => void;
+    /** 그 `action.key` 토스트를 닫는다(예: 다시 받아 성공했으면 실패 안내를 거둔다) */
+    dismissKey: (key: string) => void;
 }
 
 export const useToastStore = create<ToastStore>((set, get) => ({
@@ -42,4 +44,5 @@ export const useToastStore = create<ToastStore>((set, get) => ({
         set((s) => ({toasts: [...s.toasts, {id, message, type, ...(action ? {action} : {})}]}));
     },
     dismiss: (id) => set((s) => ({toasts: s.toasts.filter((t) => t.id !== id)})),
+    dismissKey: (key) => set((s) => ({toasts: s.toasts.filter((t) => t.action?.key !== key)})),
 }));

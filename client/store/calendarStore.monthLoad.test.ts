@@ -2,7 +2,8 @@
 // 받는 사이 저장이 시작되면 그 응답으로 덮지 않으며, 게스트는 서버에 묻지 않는다.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-import {ensureDateMonths, ensureMonths, ensureVisibleMonths, reloadVisibleMonths, reservationEditSeq, useCalendarStore} from './calendarStore';
+import {ensureDateMonths, ensureMonths, ensureVisibleMonths, MONTH_LOAD_FAILED_TOAST_KEY, reloadVisibleMonths, reservationEditSeq, useCalendarStore} from './calendarStore';
+import {useToastStore} from './toastStore';
 import type {Reservation} from '../features/reservations/model';
 import {addMonths, monthOf} from '../features/reservations/monthLoad';
 import {localTodayKey} from '../utils/reservations';
@@ -234,5 +235,33 @@ describe('reservationEditSeq', () => {
         const before = reservationEditSeq();
         await reloadVisibleMonths();
         expect(reservationEditSeq()).toBeGreaterThan(before);
+    });
+});
+
+describe('달 불러오기 실패 토스트', () => {
+    function showFailedToast(): void {
+        useToastStore.setState({toasts: []});
+        useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => {}, key: MONTH_LOAD_FAILED_TOAST_KEY});
+        useToastStore.getState().show('다른 안내', 'info');
+    }
+    const failedToastShown = () => useToastStore.getState().toasts.some((t) => t.action?.key === MONTH_LOAD_FAILED_TOAST_KEY);
+
+    it('보이는 달을 다른 길로 받아 성공하면 닫힌다(다른 토스트는 둔다)', async () => {
+        setTarget(new Date(2033, 2, 10), ViewType.Month);
+        showFailedToast();
+        vi.stubGlobal('fetch', respond({reservations: []}));
+
+        await ensureDateMonths(['2033-03-10']);
+        expect(failedToastShown()).toBe(false);
+        expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(['다른 안내']);
+    });
+
+    it('보이지 않는 달만 받았으면 그대로 둔다', async () => {
+        setTarget(new Date(2033, 2, 10), ViewType.Month);
+        showFailedToast();
+        vi.stubGlobal('fetch', respond({reservations: []}));
+
+        await ensureMonths('2034-01', '2034-01');
+        expect(failedToastShown()).toBe(true);
     });
 });
