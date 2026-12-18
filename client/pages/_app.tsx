@@ -13,7 +13,7 @@ import {SessionProvider, signOut, useSession} from 'next-auth/react';
 import styled from 'styled-components';
 
 import {GlobalStyle} from '../styles/globalStyle';
-import {ensureVisibleMonths, reloadVisibleMonths, useCalendarStore, visibleMonths} from '../store/calendarStore';
+import {ensureVisibleMonths, MONTH_LOAD_FAILED_TOAST_KEY, reloadVisibleMonths, useCalendarStore, visibleMonths} from '../store/calendarStore';
 import {useToastStore} from '../store/toastStore';
 import type {ServiceItem} from '../utils/services';
 import type {Assignee} from '../utils/assignees';
@@ -425,7 +425,7 @@ function AppContent({Component, pageProps}: AppContentProps) {
     useEffect(() => {
         if (!hasApiAccess || !reservationsReady) return;
         ensureVisibleMonths().catch(() => {
-            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths(), key: 'month-load-failed'});
+            useToastStore.getState().show('예약을 불러오지 못했습니다.', 'error', {label: '다시 시도', onClick: () => void reloadVisibleMonths(), key: MONTH_LOAD_FAILED_TOAST_KEY});
         });
     }, [hasApiAccess, reservationsReady, visibleKey]);
 

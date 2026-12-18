@@ -450,6 +450,9 @@ async function loadMonthRun(run: {from: string; to: string; months: string[]}, c
             if (!countAsEdit) monthLoadedMaps.add(reservationMap);
             return {reservationMap, loadedMonths: [...new Set([...state.loadedMonths, ...run.months])].sort()};
         });
+        // 보이는 달을 다 받았으면 앞선 실패 안내를 거둔다(다른 묶음만 성공했으면 실패한 달 안내는 둔다)
+        const state = useCalendarStore.getState();
+        if (visibleMonths(state).every((m) => state.loadedMonths.includes(m))) useToastStore.getState().dismissKey(MONTH_LOAD_FAILED_TOAST_KEY);
         return;
     }
     // shortcut: 쓰기가 계속 이어지면 이번엔 그 달을 안 받은 채로 둔다 — 다음 ensure 가 다시 받는다.
@@ -494,6 +497,9 @@ export async function ensureDateMonths(dateKeys: readonly string[]): Promise<Res
 export async function findOverlapLoaded(dateKey: string, startTime: string, endTime: string, excludeId?: number): Promise<Reservation | undefined> {
     return findOverlap(await ensureDateMonths([dateKey]), dateKey, startTime, endTime, excludeId);
 }
+
+/** 보이는 달을 못 받았을 때 뜨는 전역 토스트의 key(`_app`). */
+export const MONTH_LOAD_FAILED_TOAST_KEY = 'month-load-failed';
 
 export const MONTH_LOAD_FAILED = '그 날 예약을 불러오지 못했습니다. 다시 시도해 주세요.';
 
