@@ -1,6 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {auth} from '../../../client/auth';
+import {revokeAppleToken} from '../../auth/apple';
 import {getApiSession, getApiUserId} from '../../auth/api-session';
 import {prisma} from '../../db/prisma';
 import {notifySlackOpsError} from '../../notify/slack';
@@ -28,6 +29,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const role = app?.role ?? session?.user?.role;
 
     try {
+        // 사용자를 지우면 AuthAccount 도 cascade 로 사라지니 철회할 Apple 토큰을 먼저 읽어 둔다.
+        const apple = await prisma.authAccount.findUnique({
+            where: {userId_provider: {userId, provider: 'apple'}},
+            select: {refreshToken: true},
+        });
+
         await prisma.$transaction(async (tx) => {
             if (role === 'owner' && storeId) {
                 // 삭제된 온라인 예약의 흔적은 FK 가 없어 store cascade 로 지워지지 않는다.
@@ -38,6 +45,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
             await tx.user.delete({where: {id: userId}});
         });
+
+        // Apple 연결 해제(App Store 5.1.1(v)). 삭제가 끝난 뒤에만, 실패해도 탈퇴는 성공으로 둔다(revokeAppleToken 은 throw 하지 않는다).
+        if (apple?.refreshToken) {
+            await revokeAppleToken(apple.refreshToken);
+        }
 
         res.status(200).json({ok: true});
     } catch (error) {
