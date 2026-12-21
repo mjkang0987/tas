@@ -27,6 +27,7 @@ import {reservationSelectWithNames} from '../db/prisma-includes';
 import {calcEndTime, getLastNaverSyncTimestamp, markNaverSyncCompleted} from './gmail/helpers';
 import {findByNameContains} from '../utils/string-matching';
 import {notifySlackOps} from '../notify/slack';
+import {errorSummary} from '../../client/features/notify/slack-text';
 import {recordSyncNotifications} from '../db/sync-notifications';
 
 const DEFAULT_DURATION = 30;
@@ -246,7 +247,7 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
                 skipped.push(booking.bookingId);
             }
         } catch (err) {
-            errors.push(`예약 메일 처리 오류 ${bookingMessageIds[i]}: ${String(err)}`);
+            errors.push(`예약 메일 처리 오류 ${bookingMessageIds[i]}: ${errorSummary(err)}`);
         }
     }
 
@@ -287,7 +288,7 @@ export async function syncNaverBookingsForStore(storeId: string): Promise<NaverS
                 skipped.push(cancellation.bookingId);
             }
         } catch (err) {
-            errors.push(`취소 메일 처리 오류 ${cancelMessageIds[i]}: ${String(err)}`);
+            errors.push(`취소 메일 처리 오류 ${cancelMessageIds[i]}: ${errorSummary(err)}`);
             cancelFailureCount++;
         }
     }
