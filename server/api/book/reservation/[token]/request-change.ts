@@ -114,9 +114,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         await notifySlackForStore(storeId,
-            `🔔 *예약 변경 요청*\n• 기존: ${toDateKey(reservation.date)} ${reservation.startTime}~${reservation.endTime} (${reservation.serviceSummary})`
+            `🔔 *예약 변경 요청*${reservation.legacyId ? `\n• 예약 번호: ${reservation.legacyId}` : ''}\n• 기존: ${toDateKey(reservation.date)} ${reservation.startTime}~${reservation.endTime} (${reservation.serviceSummary})`
             + `\n• 변경: ${dateStr} ${startTime}~${endTime} (${serviceSummary})`
-            + `\n• 고객: ${reservation.customer?.name ?? ''}${reservation.customer?.tel ? ` (${reservation.customer.tel})` : ''}`
             + `\n앱에서 수락/거절해 주세요.`,
         );
     } catch { /* 알림 실패는 무시 */ }

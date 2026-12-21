@@ -1,6 +1,7 @@
 import type {NextApiRequest, NextApiResponse} from 'next';
 
 import {notifySlackOps} from '../notify/slack';
+import {safePath} from '../../client/features/notify/slack-text';
 
 // 브라우저에서 터진 렌더 오류를 ops 채널로 올린다.
 //
@@ -45,7 +46,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const layer = clip(req.body?.layer, LIMIT.layer) || '알 수 없음';
-    const path = clip(req.body?.path, LIMIT.path);
+    // 쿼리·예약 확인 토큰 같은 값은 버린다(개인정보·링크 열쇠가 Slack 으로 나가지 않게).
+    const path = safePath(clip(req.body?.path, LIMIT.path));
     const stack = clip(req.body?.stack, LIMIT.stack);
     const userAgent = clip(req.headers['user-agent'], LIMIT.userAgent);
 

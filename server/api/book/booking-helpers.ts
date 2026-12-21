@@ -92,6 +92,7 @@ export async function findReservationByPublicToken(token: string) {
         where: {publicToken: token},
         select: {
             id: true,
+            legacyId: true,
             storeId: true,
             status: true,
             date: true,

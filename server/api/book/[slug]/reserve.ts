@@ -15,6 +15,7 @@ import {
     type SlotReservation,
 } from '../../../../client/features/booking/availability';
 import {notifySlackForStore} from '../../../notify/slack';
+import {reservationAlert} from '../../../../client/features/notify/slack-text';
 import {syncNaverBookingsForStore} from '../../naver-booking-sync';
 import {
     dayIndexOf,
@@ -99,6 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const date = new Date(`${dateStr}T00:00:00`);
 
     // 겹침 재검증 + 생성을 원자화(Serializable). legacyId/token 충돌 시 재시도.
+    let reservationNo: number | null = null;
     let publicToken: string | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
@@ -163,15 +165,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                         publicToken: newPublicToken(),
                         ...(memo ? {memo} : {}),
                     },
-                    select: {publicToken: true},
+                    select: {publicToken: true, legacyId: true},
                 });
 
-                return {status: 'ok' as const, publicToken: created.publicToken};
+                return {status: 'ok' as const, publicToken: created.publicToken, legacyId: created.legacyId};
             }, {isolationLevel: 'Serializable'});
 
             if (result.status === 'slot_taken') return res.status(409).json({error: 'slot_taken'});
             if (result.status === 'duplicate') return res.status(409).json({error: 'duplicate'});
             publicToken = result.publicToken;
+            reservationNo = result.legacyId;
             break;
         } catch (e) {
             const code = (e as {code?: string}).code;
@@ -185,14 +188,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // 알림은 커밋 성공 후 별도 격리 — 실패해도 예약 성공(201)에는 영향 주지 않는다.
     try {
-        await notifySlackForStore(store.id,
-            `🔔 *온라인 예약 신청*\n• 날짜: ${dateStr}`
-            + `\n• 시간: ${startTime}~${endTime}`
-            + `\n• 시술: ${serviceSummary}`
-            + `\n• 고객: ${name} (${tel})`
-            + (memo ? `\n• 요청사항: ${memo}` : '')
-            + `\n앱에서 확정/거절해 주세요.`,
-        );
+        // 손님 이름·연락처·요청사항은 Slack(국외)에 보내지 않는다. 앱에서 예약 번호로 확인.
+        await notifySlackForStore(store.id, reservationAlert('🔔 *온라인 예약 신청*',
+            {no: reservationNo, date: dateStr, startTime, endTime, service: serviceSummary},
+            '앱에서 확정/거절해 주세요.'));
     } catch { /* 알림 실패는 무시 */ }
 
     // 네이버 예약 겹침 2중 검증: 신청 접수 후 백그라운드로 매장 Gmail 동기화(비동기, 실패 무시).

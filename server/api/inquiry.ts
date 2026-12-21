@@ -48,7 +48,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const trimmedEmail = typeof email === 'string' ? email.trim() : '';
     const trimmedContent = content.trim();
 
-    await prisma.inquiry.create({
+    const inquiry = await prisma.inquiry.create({
+        select: {id: true},
         data: {
             storeId,
             name: trimmedName,
@@ -65,10 +66,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         await notifySlackOpsError('POST /api/inquiry (메일 발송)', err);
     }
 
+    // 이름·이메일·문의 내용은 Slack(국외)에 보내지 않는다. 내용은 문의 메일에서 확인.
     await notifySlack(
-        `📩 *새 문의*\n• 이름: ${trimmedName}`
-        + (trimmedEmail ? `\n• 이메일: ${trimmedEmail}` : '')
-        + `\n• 내용: ${trimmedContent}`
+        `📩 *새 문의*\n• 문의 ID: ${inquiry.id}`
+        + (storeId ? `\n• 매장 ID: ${storeId}` : '')
+        + '\n내용은 문의 메일에서 확인해 주세요.'
     );
 
     return res.status(200).json({ok: true});

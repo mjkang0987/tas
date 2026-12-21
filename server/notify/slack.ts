@@ -1,4 +1,5 @@
 import {prisma} from '../db/prisma';
+import {errorSummary, redactContacts} from '../../client/features/notify/slack-text';
 
 // Slack 채널 분기.
 // - biz: 예약·문의 등 매장 비즈니스 알림. 운영(production)은 SLACK_WEBHOOK_URL,
@@ -17,12 +18,13 @@ function resolveWebhookUrl(channel: SlackChannel): string | undefined {
 }
 
 // 실제 전송. 전송 실패는 호출부 동작에 영향을 주지 않도록 삼킨다.
+// 모든 알림이 여기를 지나므로 연락처·이메일 마스킹 안전망을 여기 둔다(slack-text.ts 참고).
 async function postToSlack(url: string, text: string): Promise<void> {
     try {
         await fetch(url, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({text}),
+            body: JSON.stringify({text: redactContacts(text)}),
         });
     } catch (err) {
         console.error('[slack] 알림 전송 실패:', err);
@@ -48,18 +50,8 @@ export async function notifySlackOps(text: string): Promise<void> {
 // context: 발생 위치(예: 'PUT /api/customers'), err: 잡은 예외.
 export async function notifySlackOpsError(context: string, err: unknown): Promise<void> {
     const env = process.env.NODE_ENV === 'production' ? 'prod' : 'dev';
-    const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    const detail = errorSummary(err);
     await notifySlackOps(`🛑 *운영 에러* \`${env}\`\n• 위치: ${context}\n• 내용: ${detail}`);
-}
-
-// 예약 알림에 붙일 고객 식별 줄: "• 고객: 이름 (연락처)".
-// customerId(cuid)로 조회하며, 미존재/미지정 시 빈 문자열(알림은 그대로 나간다).
-// 사고 복구 교훈: 알림에 고객명·연락처가 없으면 로그만으로 예약을 되살릴 수 없다.
-export async function customerNoteLine(customerId: string | null | undefined): Promise<string> {
-    if (!customerId) return '';
-    const c = await prisma.customer.findUnique({where: {id: customerId}, select: {name: true, tel: true}});
-    if (!c) return '';
-    return `\n• 고객: ${c.name}${c.tel ? ` (${c.tel})` : ''}`;
 }
 
 // 지정한 매장(SLACK_STORE_ID)의 알림만 biz 채널로 전송. 웹훅이 전역(단일 채널)이라
