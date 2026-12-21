@@ -5,6 +5,12 @@
 
 ---
 
+## PR 대기: iOS 네이티브 Apple 로그인 API (`feature/mobile-apple-signin`, v0.80.0)
+- 배경: iOS 앱이 카카오·구글만 있어 App Store 4.8(동등한 개인정보 보호 로그인) 대응. 앱 쪽은 다른 세션이 이 계약으로 만든다. 웹 로그인 화면 Apple 버튼은 범위 밖.
+- 구현: `server/auth/apple.ts`(identityToken 검증·client secret·교환·철회, `node:crypto`), `server/api/mobile-auth/apple.ts`(+`client/pages/api/mobile-auth/apple.ts`), `server/api/account/delete.ts`(삭제 뒤 Apple 철회). 사용자 처리는 `syncAuthUser` 그대로. 응답은 `exchange.ts` 와 같은 `{accessToken, expiresAt}`.
+- 환경변수: `APPLE_BUNDLE_ID`(선택)·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`. 없으면 교환·철회만 건너뛰고 경고. 스키마 변경 없음(`AuthAccount.refreshToken` 사용).
+- 확인: `features/account/apple-signin.test.ts`(검증 거절 사례·응답 모양·환경변수 유무·철회 실패) · vitest · tsc · eslint · next build. 실제 Apple 공개키(`/auth/keys`)가 `createPublicKey` 로 읽히는 것 확인. 진짜 Apple 토큰으로 끝까지는 앱이 붙은 뒤에 확인.
+
 ## PR 대기: 달을 받기 전 부분 맵 숫자 3건 (`claude/fix-load-states`, v0.79.6)
 - PM 요청(2026-12-17). #369·#370 과 같은 규칙: 서버 모드에서 그 날의 달을 받기 전·실패면 맵으로 센 숫자·빈 상태를 보이지 않는다. 받는 중은 0.3초 지연 스피너, 실패면 `LoadError`(다시 시도). 게스트 그대로.
 - 공용: `hooks/useDateMonths.ts` — 그 날짜들의 달을 `ensureDateMonths` 로 받고 `loading | error | ready` + `retry`. 판정은 `resolveServerValue`, "달을 받았나"는 순수 `features/loading/monthsLoaded.ts`(테스트). 한 번 받은 뒤 재조회(탭 복귀)가 `loadedMonths` 를 비워도 ready 유지(맵엔 옛 전체 값).
