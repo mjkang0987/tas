@@ -5,6 +5,9 @@
 
 ---
 
+## PR 대기: 운영 DB 일일 백업 (`feature/db-daily-backup`)
+- 매일 04:00 Asia/Seoul Cloud Scheduler → Cloud Run Job `tas-db-backup` 이 `pg_dump -Fc` 를 `gs://tas-db-backup-8b4b4c0c` 에 올리고 30일 뒤 삭제. GCP 리소스는 이미 만들어 첫 실행 성공(2026-12-22), PR 은 `infra/db-backup/`(스크립트·Dockerfile·README) 기록용이라 머지해도 앱 배포 내용은 같다.
+
 ## PR 대기: iOS 네이티브 Apple 로그인 API (`feature/mobile-apple-signin`, v0.80.0)
 - 배경: iOS 앱이 카카오·구글만 있어 App Store 4.8(동등한 개인정보 보호 로그인) 대응. 앱 쪽은 다른 세션이 이 계약으로 만든다. 웹 로그인 화면 Apple 버튼은 범위 밖.
 - 구현: `server/auth/apple.ts`(identityToken 검증·client secret·교환·철회, `node:crypto`), `server/api/mobile-auth/apple.ts`(+`client/pages/api/mobile-auth/apple.ts`), `server/api/account/delete.ts`(삭제 뒤 Apple 철회). 사용자 처리는 `syncAuthUser` 그대로. 응답은 `exchange.ts` 와 같은 `{accessToken, expiresAt}`.
