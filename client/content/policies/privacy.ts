@@ -2,7 +2,7 @@
 // 문서 제목(h1)은 메타 레지스트리에서 주입되므로 본문에는 포함하지 않는다.
 // 앱(iOS·안드로이드) 스토어 심사에도 이 주소(/privacy)를 제출한다. 웹과 앱 모두를 설명해야 한다.
 export const PRIVACY_BODY = `
-<p><strong>버전:</strong> v1.1 · YYYY-MM-DD 시행</p>
+<p><strong>버전:</strong> v1.1 · 2026-12-21 시행</p>
 <p>TAS(이하 "서비스" 또는 "회사")는 「개인정보 보호법」 등 관련 법령을 준수하며, 이용자의 개인정보를 보호하고 관련 고충을 신속하게 처리하기 위하여 다음과 같이 개인정보 처리방침을 수립·공개합니다. 본 방침은 TAS 웹사이트와 TAS 앱(iOS·안드로이드)에 함께 적용됩니다.</p>
 <blockquote>
 <p>※ 본 서비스는 현재 사업자등록 전 개인이 운영하고 있으며, 사업자등록 완료 시 상호·대표자·주소 등 운영자 정보를 본 방침에 반영하여 갱신합니다.</p>
@@ -215,7 +215,7 @@ export const PRIVACY_BODY = `
 <tbody>
 <tr>
 <td>v1.1</td>
-<td>YYYY-MM-DD</td>
+<td>2026-12-21</td>
 <td>앱(iOS·안드로이드) 적용, 로그인 시 받는 정보와 Apple 로그인, 이용자 입력 정보·문의 정보 추가, 손님 정보 처리 범위 확대, 보유 기간·탈퇴 시 처리 구체화, 처리 위탁 업체 정정(Google Cloud·Cloudflare·Slack), 광고 쿠키·앱 토큰·게스트 데이터 이전 안내 추가</td>
 </tr>
 <tr>
@@ -226,5 +226,5 @@ export const PRIVACY_BODY = `
 </tbody>
 </table>
 <hr>
-<p><strong>시행일:</strong> YYYY년 MM월 DD일</p>
+<p><strong>시행일:</strong> 2026년 12월 21일</p>
 `;
