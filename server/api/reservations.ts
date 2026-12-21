@@ -12,7 +12,8 @@ import {
     frontendChannelToDb,
 } from '../db/mappers';
 import {reservationSelect} from '../db/prisma-includes';
-import {notifySlackForStore, customerNoteLine} from '../notify/slack';
+import {notifySlackForStore} from '../notify/slack';
+import {reservationAlert} from '../../client/features/notify/slack-text';
 import type {Reservation, ReservationStatus} from '../../client/features/reservations/model';
 import {hasCompletedPayment} from '../../client/features/reservations/model';
 import {parseReservationListQuery} from '../../client/features/reservations/listQuery';
@@ -138,10 +139,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         await notifySlackForStore(session.storeId,
-            `🗓️ *새 예약*\n• 날짜: ${reservation.date}`
-            + `\n• 시간: ${reservation.startTime}~${reservation.endTime}`
-            + `\n• 시술: ${reservation.service ?? '-'}`
-            + await customerNoteLine(customerId)
+            reservationAlert('🗓️ *새 예약*', {...reservation, no: created.legacyId}),
         );
 
         return res.status(201).json({reservation: dbReservationToFrontend(created)});
@@ -271,11 +269,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             || prev.assigneeId !== updated.assigneeId;
         if (scheduleChanged) {
             await notifySlackForStore(session.storeId,
-                `✏️ *예약 변경*\n• 날짜: ${updated.date}`
-                + `\n• 시간: ${updated.startTime}~${updated.endTime}`
-                + `\n• 시술: ${updated.service ?? '-'}`
-                + await customerNoteLine(customerId)
-                + `\n• (이전) ${prev.date} ${prev.startTime}~${prev.endTime} ${prev.service ?? '-'}`
+                reservationAlert('✏️ *예약 변경*', {...updated, no: updated.id}, `• (이전) ${prev.date} ${prev.startTime}~${prev.endTime} ${prev.service ?? '-'}`),
             );
         }
 
@@ -341,17 +335,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (after.status === 'cancelled') {
             await notifySlackForStore(session.storeId,
-                `❌ *예약 취소*\n• 날짜: ${after.date}`
-                + `\n• 시간: ${after.startTime}~${after.endTime}`
-                + `\n• 시술: ${after.service ?? '-'}`
-                + await customerNoteLine(dbReservation.customerId)
+                reservationAlert('❌ *예약 취소*', {...after, no: after.id}),
             );
         } else if (after.status === 'noshow') {
             await notifySlackForStore(session.storeId,
-                `🚫 *노쇼*\n• 날짜: ${after.date}`
-                + `\n• 시간: ${after.startTime}~${after.endTime}`
-                + `\n• 시술: ${after.service ?? '-'}`
-                + await customerNoteLine(dbReservation.customerId)
+                reservationAlert('🚫 *노쇼*', {...after, no: after.id}),
             );
         }
 
@@ -408,10 +396,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         });
 
         await notifySlackForStore(session.storeId,
-            `🗑️ *예약 삭제*\n• 날짜: ${deleted.date}`
-            + `\n• 시간: ${deleted.startTime}~${deleted.endTime}`
-            + `\n• 시술: ${deleted.service ?? '-'}`
-            + await customerNoteLine(dbReservation.customerId)
+            reservationAlert('🗑️ *예약 삭제*', {...deleted, no: deleted.id}),
         );
 
         // 돌려준 적립금 — 화면이 잔액·이력을 이 값으로 맞춘다(다시 저장하지 않는다).
