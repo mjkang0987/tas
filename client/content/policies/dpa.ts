@@ -1,7 +1,7 @@
 // 개인정보 처리 위탁계약(DPA) 본문 (단일 소스). 인라인 페이지(/dpa)와 풀페이지(/policies/dpa)가 공유.
 // 문서 제목(h1)은 메타 레지스트리에서 주입되므로 본문에는 포함하지 않는다.
 export const DPA_BODY = `
-<p><strong>버전:</strong> v1.0 · 2026-06-16 시행</p>
+<p><strong>버전:</strong> v1.1 · 2026-12-22 시행</p>
 <p>본 개인정보 처리 위탁계약(이하 "본 계약")은 TAS 예약 관리 서비스(이하 "서비스")를 이용하는 이용자(이하 "위탁자")와 서비스 운영자 TAS(이하 "수탁자") 사이에 체결됩니다. 위탁자가 서비스에 가입하고 메일 연동에 동의함으로써 본 계약에 동의한 것으로 봅니다.</p>
 <blockquote>
 <p>※ 본 계약은 「개인정보 보호법」 제26조에 따른 개인정보 처리 위탁에 관한 사항을 정합니다. 운영자는 사업자등록 완료 시 상호·대표자·주소 등을 본 계약에 반영하여 갱신합니다.</p>
@@ -55,9 +55,14 @@ export const DPA_BODY = `
 <td>대한민국(서울, ap-northeast-2 리전)</td>
 </tr>
 <tr>
-<td>Vercel</td>
-<td>애플리케이션 호스팅·운영</td>
-<td>대한민국(서울 리전)</td>
+<td>Google Cloud (Cloud Run)</td>
+<td>애플리케이션 서버 호스팅·운영</td>
+<td>대한민국(서울, asia-northeast3 리전)</td>
+</tr>
+<tr>
+<td>Cloudflare</td>
+<td>도메인(DNS) 운영 및 웹 요청 전달</td>
+<td>각 제공자 정책에 따름</td>
 </tr>
 </tbody>
 </table>
@@ -106,6 +111,11 @@ export const DPA_BODY = `
 </thead>
 <tbody>
 <tr>
+<td>v1.1</td>
+<td>2026-12-22</td>
+<td>재수탁자 정정(Vercel → Google Cloud(Cloud Run), Cloudflare 추가)</td>
+</tr>
+<tr>
 <td>v1.0</td>
 <td>2026-06-16</td>
 <td>제정·시행</td>
@@ -113,5 +123,5 @@ export const DPA_BODY = `
 </tbody>
 </table>
 <hr>
-<p><strong>시행일:</strong> 2026년 6월 16일</p>
+<p><strong>시행일:</strong> 2026년 12월 22일</p>
 `;
