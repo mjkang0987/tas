@@ -57,8 +57,8 @@
     (`git checkout develop && git merge origin/main`). 안 하면 계속 벌어진다.
   - **여기 통과가 곧 배포 승인은 아니다.** `develop`에서 본 것은 `내 것 + 남의 미출시분`이고, 실제로 나가는 것은
     `main + 내 것 하나`다. **배포될 조합의 최종 확인은 아래 `Main 재동기화`가 담당한다.**
-  - 배포 환경은 `main`(Cloud Run) 하나뿐이다. `dev.takeaseat.co.kr`은 배포된 스테이징이 아니라
-    **로컬 HTTPS 개발용 호스트명**(`client/README.md`)이다. 스테이징 구축은 미완(`docs/service-launch-plan.md` Phase 6).
+  - 운영 배포는 `main`(Cloud Run `tas`) 하나뿐이다. 운영 앞에서 실제 서버로 확인할 곳은 **스테이징**(`staging` 브랜치 → Cloud Run `tas-staging`, DB 는 Neon 무료)이다.
+    쓰는 법은 `index.md` 환경 설정의 "스테이징". `dev.takeaseat.co.kr`은 스테이징이 아니라 **로컬 HTTPS 개발용 호스트명**(`client/README.md`)이다.
 - **Main 재동기화 (필수):** PR 직전 `origin/main`을 병합하고 **검증을 다시 통과**시킬 것.
   브랜치를 딴 뒤 `main`이 움직였으면 검증 기준이 낡은 것이다. **이 단계가 이 워크플로의 안전핀이다.**
 - **Main 배포:** feature 브랜치에서 `main`으로 PR을 생성하고 머지를 **요청**할 것.
