@@ -47,11 +47,18 @@ Allow: /
 Disallow: /api/
 `;
 
+// 스테이징처럼 검색에 나오면 안 되는 배포. 같은 이미지를 쓰므로 빌드가 아니라 런타임 env 로 켠다.
+const NOINDEX_ROBOTS = `User-agent: *
+Disallow: /
+`;
+
 export const getServerSideProps: GetServerSideProps = async ({req, res}) => {
     const host = resolveHostFromHeaders(req.headers);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
-    res.write(isBookingHost(host) ? BOOKING_ROBOTS : MAIN_ROBOTS);
+    res.write(
+        process.env.SITE_NOINDEX === 'true' ? NOINDEX_ROBOTS : isBookingHost(host) ? BOOKING_ROBOTS : MAIN_ROBOTS,
+    );
     res.end();
     return {props: {}};
 };
