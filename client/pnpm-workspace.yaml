@@ -16,7 +16,7 @@ overrides:
   # - 키에는 메이저 스코프(@N)를 붙인다 — 스코프 없이 걸면 구버전 메이저를 요구하는 의존성까지
   #   조용히 끌어올려 깨뜨린다(예: brace-expansion 단일 버전 강제 → minimatch@3 `expand is not a function`).
   'postcss@8': '>=8.5.23 <9' # next 16.2.10 이 8.4.31 고정. previous source map 경로탐색 패치
-  'mysql2@3': '>=3.23.1 <4' # prisma 7.10 이 3.15.3 고정 (dev 도구)
+  'mysql2@3': '>=3.25.0 <4' # prisma 가 버전을 고정해 패치본을 못 받음 (dev 도구)
   # 재귀 병합 스택 고갈(GHSA-ggr8-5vv4-36mx). @prisma/config 7.10 이 7.1.5 고정이고 패치본은 8 뿐이라
   # 메이저를 강제한다 — prisma generate/validate 로 호환 확인.
   'deepmerge-ts@7': '>=8.0.2 <9'
