@@ -8,7 +8,8 @@
 ## PR 대기: 스테이징 환경 (`feature/staging-env`, v0.80.1)
 - `staging` 브랜치 → 트리거 `tas-staging` → Cloud Run `tas-staging`(Neon 무료 DB, min 0). 코드 변경은 `SITE_NOINDEX` 로 robots.txt 전체 차단뿐. 쓰는 법은 `index.md` 환경 설정 "스테이징". 남은 것: 카카오·구글 콘솔에 스테이징 리디렉트 주소 등록(사용자).
 
-## PR 대기: 운영 DB 일일 백업 (`feature/db-daily-backup`)
+## 머지 완료 #380: 운영 DB 일일 백업 (`feature/db-daily-backup`)
+- 후속(`feature/db-backup-alert`, v0.80.3, PR 대기): 백업이 실패하면 Slack ops 채널로 알린다. 복원 시험은 2026-12-24 성공(README). 남은 것: Job 이 아예 뜨지 못한 실패는 못 알림.
 - 매일 04:00 Asia/Seoul Cloud Scheduler → Cloud Run Job `tas-db-backup` 이 `pg_dump -Fc` 를 `gs://tas-db-backup-8b4b4c0c` 에 올리고 30일 뒤 삭제. GCP 리소스는 이미 만들어 첫 실행 성공(2026-12-22), PR 은 `infra/db-backup/`(스크립트·Dockerfile·README) 기록용이라 머지해도 앱 배포 내용은 같다.
 
 ## PR 대기: iOS 네이티브 Apple 로그인 API (`feature/mobile-apple-signin`, v0.80.0)
