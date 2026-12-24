@@ -4,6 +4,19 @@
 # pg_dump 는 transaction 모드에서 못 도니 같은 호스트의 session 모드(5432)로 바꾸고 ?pgbouncer=true 를 뗀다.
 set -eu
 
+# 실패로 끝나면 Slack ops 채널에 알린다. 오류 원문은 접속 정보가 섞일 수 있어 보내지 않는다.
+# shortcut: 스크립트가 뜨지도 못한 실패(스케줄러·이미지·메모리 초과·시간 초과)는 못 알린다. 그런 일이 생기면 Cloud Monitoring 알림을 붙인다.
+notify_failure() {
+  code=$?
+  [ "$code" -eq 0 ] && return
+  [ -n "${SLACK_WEBHOOK_URL_OPS:-}" ] || { echo "SLACK_WEBHOOK_URL_OPS 없음, 알림 생략" >&2; exit "$code"; }
+  TEXT="[TAS] DB 백업 실패 ($(TZ=Asia/Seoul date '+%m-%d %H:%M'), $((${CLOUD_RUN_TASK_ATTEMPT:-0} + 1))번째 시도). 첫 시도면 자동으로 한 번 더 돕니다. 로그: Cloud Run Job tas-db-backup"
+  wget -q -T 10 -O /dev/null --header 'Content-Type: application/json' \
+    --post-data "{\"text\":\"$TEXT\"}" "$SLACK_WEBHOOK_URL_OPS" 2>/dev/null || echo "Slack 알림 전송 실패" >&2
+  exit "$code"
+}
+trap notify_failure EXIT
+
 : "${DATABASE_URL:?DATABASE_URL 없음}"
 OUT_DIR="${OUT_DIR:-/backup}"
 URL=$(printf '%s' "$DATABASE_URL" | sed -e 's#:6543/#:5432/#' -e 's#?.*$##')

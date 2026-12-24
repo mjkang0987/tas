@@ -10,11 +10,12 @@
 | 이미지 | `asia-northeast3-docker.pkg.dev/project-8b4b4c0c-12be-4870-883/cloud-run-source-deploy/tas-db-backup:latest` | `postgres:18-alpine` + `backup.sh` |
 | Cloud Run Job | `tas-db-backup` (asia-northeast3) | 1 CPU · 512Mi · 제한 10분 · 재시도 1, 버킷을 `/backup` 에 마운트 |
 | Cloud Scheduler | `tas-db-backup-daily` | 매일 04:00 Asia/Seoul, Job 실행 API 호출 |
-| 서비스 계정 | `tas-db-backup@project-8b4b4c0c-12be-4870-883.iam.gserviceaccount.com` | 시크릿 `tas-database-url` accessor, 버킷 objectCreator·objectViewer, Job run.invoker. **삭제 권한 없음** |
+| 서비스 계정 | `tas-db-backup@project-8b4b4c0c-12be-4870-883.iam.gserviceaccount.com` | 시크릿 `tas-database-url`·`tas-slack-webhook-ops` accessor, 버킷 objectCreator·objectViewer, Job run.invoker. **삭제 권한 없음** |
 
 - 접속: 앱이 쓰는 시크릿 `tas-database-url`(transaction pooler 6543)을 그대로 받고, 스크립트가 **같은 호스트의 session 모드 5432** 로 바꿔 `?pgbouncer=true` 를 뗀다. 새 시크릿 없음.
 - 세션을 `default_transaction_read_only=on` 으로 열어 쓰기를 막는다.
 - 덤프를 `/tmp` 에 받아 `pg_restore --list` 로 읽히는지 확인한 뒤 버킷에 복사한다. 확인·복사·크기 중 하나라도 실패하면 exit != 0.
+- 실패하면 Slack ops 채널에 알린다(시도마다 1건, 첫 실패 뒤 자동 재시도 1회). 스크립트가 뜨지도 못한 실패(스케줄러·이미지·메모리 초과·시간 초과)는 알리지 못한다.
 - 파일 이름: `tas-YYYYMMDD-HHMM.dump`(서울 시각).
 - pg_dump 는 서버 버전 이상이어야 한다. 운영은 2026-12 기준 17.6, 이미지는 18. Supabase 가 19 로 올리면 Job 이 실패하니 `Dockerfile` 의 메이저를 올리고 다시 빌드한다.
 - 비용: 덤프 약 0.5MB × 30개 + Job 하루 1회 약 10초 + Scheduler 1개(계정당 3개 무료). 사실상 0원.
@@ -35,12 +36,13 @@ gcloud iam service-accounts create tas-db-backup --project $P
 gcloud storage buckets add-iam-policy-binding gs://$B --member serviceAccount:$SA --role roles/storage.objectCreator
 gcloud storage buckets add-iam-policy-binding gs://$B --member serviceAccount:$SA --role roles/storage.objectViewer
 gcloud secrets add-iam-policy-binding tas-database-url --project $P --member serviceAccount:$SA --role roles/secretmanager.secretAccessor
+gcloud secrets add-iam-policy-binding tas-slack-webhook-ops --project $P --member serviceAccount:$SA --role roles/secretmanager.secretAccessor
 
 # infra/db-backup 에서
 gcloud builds submit . --project $P --region $R --tag $IMG
 
 gcloud run jobs create tas-db-backup --project $P --region $R --image $IMG \
-  --service-account $SA --set-secrets DATABASE_URL=tas-database-url:latest \
+  --service-account $SA --set-secrets DATABASE_URL=tas-database-url:latest,SLACK_WEBHOOK_URL_OPS=tas-slack-webhook-ops:latest \
   --execution-environment gen2 --cpu 1 --memory 512Mi --task-timeout 10m --max-retries 1 \
   --add-volume name=backup,type=cloud-storage,bucket=$B --add-volume-mount volume=backup,mount-path=/backup
 gcloud run jobs add-iam-policy-binding tas-db-backup --project $P --region $R --member serviceAccount:$SA --role roles/run.invoker
@@ -62,6 +64,8 @@ gcloud storage ls -l gs://$B/
 ```
 
 로그에 `backup ok: tas-...dump size=...B toc_entries=...` 가 찍히면 성공이다.
+실패 알림 시험(운영 DB 는 읽기만, 파일은 남지 않음): `gcloud run jobs execute tas-db-backup --project $P --region $R --update-env-vars OUT_DIR=/no-such-dir --wait`
+
 덤프에는 손님 개인정보가 들어 있다. **개인 PC 로 내려받지 않는다.**
 
 ## 복구
@@ -83,3 +87,5 @@ gcloud storage ls -l gs://$B/
    - pg_restore 는 덤프를 만든 pg_dump(18) 이상이어야 한다. Cloud Shell 버전이 낮으면 `docker run --rm -v $PWD:/d --entrypoint pg_restore postgres:18-alpine ...` 로.
    - `--schema=public` 은 앱 테이블만 복구한다. Supabase 내부 스키마(auth·storage 등)는 새 Supabase 프로젝트에 이미 있어 충돌하므로 뺀다.
 3. 행 수·최근 예약 날짜를 확인하고 나서 다음 단계를 정한다. 다 쓴 덤프 파일은 지운다.
+
+복원 시험: 2026-12-24 `tas-20261224-0400.dump` 를 Cloud Run 임시 Job 안의 빈 Postgres 18 에 복구, 오류 0건·테이블 35개. 앱 연결과 새 Supabase 프로젝트로의 복구는 아직 해 보지 않았다.
