@@ -5,6 +5,12 @@
 
 ---
 
+## PR 대기: 개인정보처리방침에 앱 네이버 로그인 추가 (`fix/privacy-app-naver-login`, v0.80.5)
+- 배경: App Store 심사 제출 준비 중 발견. 방침 제2조는 앱 로그인을 카카오·구글(+iOS Apple)로만 적는데, iOS·안드로이드 앱 모두 네이버 로그인을 제공한다.
+- 구현: `client/content/policies/privacy.ts` 제2조 첫 문장, 버전 v1.2 · 시행일 2026-12-27 · 개정 이력. 받는 정보 항목은 이미 네이버를 포함해 그대로다.
+- 재동의 없음: `CURRENT_TERMS_VERSION` 은 올리지 않는다(수집 항목·목적 변화 없음).
+- 범위 밖: `terms.ts` 도 Apple 로그인이 빠져 있고, 이름·닉네임을 수집하지 않는다고 적어 방침과 다르다.
+
 ## PR 대기: 스테이징 환경 (`feature/staging-env`, v0.80.1)
 - `staging` 브랜치 → 트리거 `tas-staging` → Cloud Run `tas-staging`(Neon 무료 DB, min 0). 코드 변경은 `SITE_NOINDEX` 로 robots.txt 전체 차단뿐. 쓰는 법은 `index.md` 환경 설정 "스테이징". 남은 것: 카카오·구글 콘솔에 스테이징 리디렉트 주소 등록(사용자).
 
